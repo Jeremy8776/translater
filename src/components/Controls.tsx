@@ -1,0 +1,95 @@
+import React, { useState } from 'react';
+import { ActivityIndicator, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
+import { useAppTheme } from '../theme/ThemeContext';
+import { AppTheme } from '../theme/theme';
+
+type Icon = React.ComponentProps<typeof Ionicons>['name'];
+interface ActionProps {
+    label: string; onPress: () => void; icon?: Icon; secondary?: boolean; disabled?: boolean; loading?: boolean;
+    /** A short action at the end of a settings row. Still a full-height touch target. */
+    compact?: boolean;
+    /** For a short visible label ("Download") that needs its subject read out. */
+    accessibilityLabel?: string;
+}
+
+/** Consistent labels, focus semantics and generous touch targets for primary actions. */
+export function Action({ label, onPress, icon, secondary, disabled, loading, compact, accessibilityLabel }: ActionProps) {
+    const { theme } = useAppTheme();
+    const styles = createStyles(theme);
+    const color = secondary ? theme.colors.textPrimary : theme.colors.onAccent;
+    return <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? label} accessibilityState={{ disabled: Boolean(disabled), busy: Boolean(loading) }}
+        disabled={disabled} onPress={onPress} style={({ pressed }) => [styles.action, compact && styles.compact, secondary && styles.secondary, disabled && styles.disabled, pressed && styles.pressed]}>
+        {loading ? <ActivityIndicator color={color} /> : icon ? <Ionicons name={icon} size={theme.layout.icon} color={color} /> : null}
+        <Text style={[styles.actionText, compact && styles.compactText, secondary && styles.secondaryText]}>{label}</Text>
+    </Pressable>;
+}
+
+/** Every icon-only action exposes a meaningful screen-reader name. */
+export function IconButton({ label, onPress, icon, disabled }: { label: string; onPress: () => void; icon: Icon; disabled?: boolean }) {
+    const { theme } = useAppTheme();
+    const styles = createStyles(theme);
+    return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: Boolean(disabled) }}
+        disabled={disabled} onPress={onPress} style={({ pressed }) => [styles.iconButton, disabled && styles.disabled, pressed && styles.pressed]}>
+        <Ionicons name={icon} size={theme.layout.icon} color={theme.colors.textSecondary} />
+    </Pressable>;
+}
+
+/** Native Modal supplies focus isolation and Android back dismissal; content remains scrollable with the keyboard. */
+export function Sheet({ visible, title, onClose, children }: { visible: boolean; title: string; onClose: () => void; children: React.ReactNode }) {
+    const { theme } = useAppTheme();
+    const styles = createStyles(theme);
+    const insets = useSafeAreaInsets();
+    return <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
+        {/* A modal window is never resized for the keyboard or the system bars, so both are padded here. */}
+        <KeyboardAvoidingView behavior="padding" style={[styles.backdrop, { paddingTop: insets.top + theme.spacing.md, paddingBottom: insets.bottom + theme.spacing.md }]}>
+            <View style={styles.sheet} accessibilityViewIsModal>
+                <View style={styles.sheetHeader}>
+                    <Text accessibilityRole="header" style={styles.title}>{title}</Text>
+                    <IconButton label={'Close ' + title.toLowerCase()} icon="close" onPress={onClose} />
+                </View>
+                <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.sheetBody}>{children}</ScrollView>
+            </View>
+        </KeyboardAvoidingView>
+    </Modal>;
+}
+
+/** A titled row that renders its children only when opened, so rarely used tools cost nothing. It sits in a settings card like any other row. */
+export function Collapsible({ title, value, children }: { title: string; value?: string; children: React.ReactNode }) {
+    const { theme } = useAppTheme();
+    const styles = createStyles(theme);
+    const [open, setOpen] = useState(false);
+    return <View style={styles.collapsible}>
+        <Pressable accessibilityRole="button" accessibilityLabel={value ? `${title}, ${value}` : title} accessibilityState={{ expanded: open }}
+            onPress={() => setOpen(!open)} style={({ pressed }) => [styles.collapsibleHeader, pressed && styles.pressed]}>
+            <Text style={styles.collapsibleTitle}>{title}</Text>
+            {!!value && <Text numberOfLines={1} style={styles.collapsibleValue}>{value}</Text>}
+            <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={theme.layout.icon} color={theme.colors.textSecondary} />
+        </Pressable>
+        {open && <View style={styles.collapsibleBody}>{children}</View>}
+    </View>;
+}
+
+const createStyles = (t: AppTheme) => StyleSheet.create({
+    collapsible: { borderTopWidth: t.layout.stroke, borderColor: t.colors.border },
+    collapsibleHeader: { minHeight: t.layout.touch + t.spacing.sm, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: t.spacing.md, paddingHorizontal: t.spacing.md },
+    collapsibleTitle: { fontSize: t.typography.sizes.body, color: t.colors.textPrimary, flexShrink: 1 },
+    collapsibleValue: { flex: 1, textAlign: 'right', fontSize: t.typography.sizes.small, color: t.colors.textSecondary },
+    collapsibleBody: { gap: t.spacing.md, paddingHorizontal: t.spacing.md, paddingBottom: t.spacing.md },
+    compact: { minHeight: t.layout.touch, paddingHorizontal: t.spacing.md, paddingVertical: t.spacing.sm },
+    compactText: { fontSize: t.typography.sizes.small },
+    action: { minHeight: t.layout.touch + t.spacing.sm, paddingHorizontal: t.spacing.lg, paddingVertical: t.spacing.md, backgroundColor: t.colors.accent, borderRadius: t.borderRadius.round, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: t.spacing.sm },
+    secondary: { backgroundColor: t.colors.surface, borderWidth: t.layout.stroke, borderColor: t.colors.border },
+    actionText: { fontSize: t.typography.sizes.body, fontWeight: t.typography.weight.medium, letterSpacing: t.typography.tracking.lead, color: t.colors.onAccent, flexShrink: 1, textAlign: 'center' },
+    secondaryText: { color: t.colors.textPrimary },
+    disabled: { opacity: t.opacity.disabled },
+    pressed: { opacity: t.opacity.pressed },
+    iconButton: { minWidth: t.layout.touch, minHeight: t.layout.touch, alignItems: 'center', justifyContent: 'center', borderRadius: t.borderRadius.md },
+    backdrop: { flex: 1, backgroundColor: t.colors.overlay, justifyContent: 'center', alignItems: 'center', padding: t.spacing.md },
+    sheet: { width: '100%', maxWidth: t.layout.sheetMax, maxHeight: '90%', backgroundColor: t.colors.background, borderRadius: t.borderRadius.lg, borderWidth: t.layout.stroke, borderColor: t.colors.border, overflow: 'hidden' },
+    sheetHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: t.spacing.md, borderBottomWidth: t.layout.stroke, borderColor: t.colors.border },
+    title: { fontSize: t.typography.sizes.h2, fontWeight: t.typography.weight.bold, color: t.colors.textPrimary, flexShrink: 1 },
+    sheetBody: { padding: t.spacing.lg, gap: t.spacing.lg },
+});
+

@@ -1,0 +1,305 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState } from 'react-native';
+import { RecognitionService } from '../services/recognitionService';
+import { RecognitionInstallService } from '../services/recognitionInstallService';
+import { ConversationEntry, ConversationSession } from '../services/conversationSession';
+import { ConversationCapture } from '../services/conversationCapture';
+import { EngineRegistry } from '../services/translationEngine';
+import { createOnDeviceEngine } from '../services/engines/onDeviceEngine';
+import { createLlmEngine } from '../services/engines/llmEngine';
+import { isRequestingPermission } from '../services/permissionService';
+import { OfflineSpeechService } from '../services/offlineSpeechService';
+import { LiveCaption, LiveLine } from '../services/liveCaption';
+import { waitForQuiet } from '../services/quietGate';
+import { SpeakerTracker } from '../services/speakerTracker';
+import { PreferencesService } from '../services/preferencesService';
+import { preference } from '../config/voiceChoice';
+import { DEFAULT_MICROPHONE_PROCESSING, MicrophoneProcessing } from '../config/microphone';
+import { SpeechJob } from '../services/outputRouter';
+import { ScreenAwake } from '../services/screenAwake';
+import { languageCode, speechCode } from '../config/languages';
+import { RoomLevel } from '../services/roomLevel';
+import { SpeakerVerifier } from '../services/speakerVerification';
+import { SpeakerProfileService } from '../services/speakerProfileService';
+import { TranscriptKeeper, transcriptFiles } from '../services/transcriptStore';
+
+/** Durations only, never phrase text; readable with `adb logcat -s ReactNativeJS`. */
+function timingLog(message: string): void {
+    // eslint-disable-next-line no-console
+    console.log(`[timing] ${message}`);
+}
+
+/** Settings, not speech: voice identifiers chosen or assigned by hand, so a phone's setup can be read back. */
+function settingsLog(message: string): void {
+    // eslint-disable-next-line no-console
+    console.log(`[settings] ${message}`);
+}
+
+export interface ConversationOptions {
+    selfLanguage: string; otherLanguage: string;
+    /** False keeps translations meant for the phone speaker on screen only; read at each utterance. */
+    speakerAllowed?: boolean;
+    /** One way: the other language is heard and translated into yours, in headphones only. Read at start. */
+    listen?: boolean;
+}
+
+/** The recogniser language for one-way listening, or '' when no installed model hears it. */
+const listenLanguage = speechCode;
+
+/** Adapt the tested capture lifetime to React without depending on render callback identity. */
+export function useConversation(options: ConversationOptions) {
+    const [entries, setEntries] = useState<ConversationEntry[]>([]);
+    const [listening, setListening] = useState(false);
+    const [starting, setStarting] = useState(false);
+    const [error, setError] = useState('');
+    const [backlog, setBacklog] = useState(0);
+    /** True when the room is too quiet for recognition to work; see RoomLevel. */
+    const [quiet, setQuiet] = useState(false);
+    const roomLevel = useRef(new RoomLevel()).current;
+    const [available, setAvailable] = useState(false);
+    const [input, setInput] = useState<{ name: string; phoneMicrophone: boolean } | null>(null);
+    /** Uncommitted recognition text; short phrases otherwise show nothing until the speaker pauses. */
+    const [hearing, setHearing] = useState('');
+    /** True while the running session saves audio for replay, so the screen can say so. */
+    const [recording, setRecording] = useState(false);
+    /** Live translation of the words still arriving, per language run. */
+    const [live, setLive] = useState<LiveLine[]>([]);
+    const captionRef = useRef<LiveCaption | null>(null);
+    /** The running session, so live text passes the same own-voice filter as committed phrases. */
+    const sessionRef = useRef<ConversationSession | null>(null);
+    const service = useRef(new RecognitionService()).current;
+    const mounted = useRef(true);
+    const optionsRef = useRef(options);
+    optionsRef.current = options;
+    /** Phrase id to the moment it was published, then translated; content-free latency evidence. */
+    const timings = useRef(new Map<string, number>()).current;
+    /** Metadata-only speaker updates must not look like a second translation completion. */
+    const settledTranslations = useRef(new Set<string>()).current;
+    /** Do not duplicate a recorded screen entry when its speaker label arrives later. */
+    const recordedEntries = useRef(new Map<string, string>()).current;
+    /** Processing used by the running capture, read when speaking. */
+    const processingRef = useRef<MicrophoneProcessing>(DEFAULT_MICROPHONE_PROCESSING);
+    const recordingRef = useRef(false);
+    /** Voices chosen in Settings, per language and gender; read at each start so a change applies next session. */
+    const chosenVoices = useRef<Record<string, string>>({});
+    /** The cloud voices switch, read with them: off means no translated text leaves the phone to be spoken. */
+    const cloudVoices = useRef(false);
+    /** Whether the voice detector hears someone talking right now. */
+    const roomSpeaking = useRef(false);
+    /**
+     * Whether the display is being held on. False means the phone sleeps at its own timeout and
+     * takes the session with it, which is a build without the native bridge, so say so on screen.
+     */
+    const [awake, setAwake] = useState(true);
+    /** Writes the transcript to the phone, so it outlives Stop, a mode switch and the app being killed. */
+    const keeper = useRef<TranscriptKeeper | null>(null);
+    if (!keeper.current) keeper.current = new TranscriptKeeper(transcriptFiles(), { report: timingLog });
+    const transcript = keeper.current;
+
+    /** Device speech currently follows system output; destination-specific native routing is pending. */
+    const speak = useCallback(async (job: SpeechJob): Promise<boolean> => {
+        const translated = timings.get(job.id);
+        // A test recording stands in for the room; speaking would put sound in the room it replaces.
+        // Listen plays only in headphones (never the room), so a test recording still exercises its speech and voices.
+        if (processingRef.current === 'file' && !optionsRef.current.listen) { timingLog('speech skipped for test input'); timings.delete(job.id); return false; }
+        // With the phone speaker switched off, the other person reads the translation on screen instead.
+        if (job.destination === 'speaker' && optionsRef.current.speakerAllowed === false) { timingLog('speech kept on screen, speaker off'); timings.delete(job.id); return false; }
+        const began = Date.now();
+        // Audio waits for a gap so the phone never talks over someone mid-sentence; captions do not wait.
+        // Bounded tightly: a 4 s limit let waits add tens of seconds of lag over a two-minute conversation.
+        // Listening one way plays only in headphones, which cannot mask the room for the microphone, so waiting
+        // for a gap there only delays the wearer: at a busy table it added the full 1.5 s to nearly every line.
+        const gap = optionsRef.current.listen ? 0 : await waitForQuiet(() => roomSpeaking.current, { maxWaitMs: 1500 });
+        // Recognition keeps listening while the phone speaks; native echo cancellation removes our own playback.
+        // The wearer's translations go to their headphones when connected; the other party's to the phone speaker.
+        // Speaker off: the other person's words, translated for you, still reach your headphones but never fall back to the speaker.
+        // Listening one way, translations are only ever for the wearer's headphones.
+        const destination = optionsRef.current.listen || (job.destination === 'earbuds' && optionsRef.current.speakerAllowed === false) ? 'earbuds-private' : job.destination;
+        let route: string | null = null;
+        const voices = preference(chosenVoices.current, languageCode(job.language).toLowerCase(), job.gender, cloudVoices.current);
+        try { route = await OfflineSpeechService.speak(job.text, job.language, destination, job.rate ?? 1, voices, cloudVoices.current); }
+        finally {
+            timingLog(`speech for ${destination} waited ${translated === undefined ? '?' : began - translated} ms, gap ${gap} ms, played ${Date.now() - began - gap} ms via ${route ?? 'unreported route'}`);
+            timings.delete(job.id);
+        }
+        return route !== 'no headphones';
+    }, [timings]);
+
+    const build = useCallback(async () => {
+        const selected = { ...optionsRef.current };
+        const speakers = new SpeakerTracker();
+        const engines = new EngineRegistry();
+        const local = createOnDeviceEngine(() => ({ from: selected.selfLanguage, to: selected.otherLanguage }));
+        await local.prepare?.();
+        // Hy-MT2 translates committed phrases when its model is installed; ML Kit covers anything it cannot.
+        const offline = createLlmEngine(() => ({ from: selected.selfLanguage, to: selected.otherLanguage }), local);
+        await offline.prepare?.();
+        engines.register(offline);
+        // Live captions use ML Kit directly: it is fast enough to retranslate a growing line, which Hy-MT2 is not.
+        captionRef.current = local.isReady()
+            ? new LiveCaption(async (text, from, to) => (await local.translate({ text, from, to })).text,
+                { self: selected.selfLanguage, other: selected.otherLanguage },
+                lines => { if (mounted.current) setLive(lines); })
+            : null;
+        try { engines.select(true); }
+        catch { throw new Error('Download the translation packs in Settings before starting a conversation.'); }
+        await OfflineSpeechService.prepare(selected.listen ? [selected.selfLanguage] : [selected.selfLanguage, selected.otherLanguage]);
+        // The wearer's taught voice, used in Listen only: two-way routing by voice has not been measured.
+        const verifier = new SpeakerVerifier(selected.listen ? await SpeakerProfileService.load() : null);
+        settingsLog(`wearer voice ${verifier.enrolled ? 'taught' : selected.listen ? 'not taught: Listen will translate the wearer too' : 'not used in this mode'}`);
+        const identify = (embedding: number[]): boolean | null => {
+            if (!verifier.enrolled) return null;
+            try {
+                const wearer = verifier.identify(embedding);
+                // A similarity score, never speech: the evidence for setting the match threshold.
+                timingLog(`voice match ${verifier.lastScore?.toFixed(2) ?? '?'}: ${wearer === true ? 'wearer' : wearer === false ? 'someone else' : 'unsure'}`);
+                return wearer;
+            } catch { return null; }
+        };
+        const session = new ConversationSession(
+            {
+                selfLanguage: selected.selfLanguage, otherLanguage: selected.otherLanguage,
+                preferOffline: true,
+                commit: { stabilityMs: 1000, minUnits: 10 }, maxQueueDepth: 4,
+                // Silero has already heard the end of the phrase. Holding every sentence for a
+                // second join window made 30 of 31 turns slower while joining only one pair.
+                stitchMs: 0,
+                // A short piece ending in a comma ("Okay,", "妈，") waits to join what follows instead of being its own
+                // translation. Its continuation arrived 0.5 to 1.6 s later on the S24; 0.8 s missed most of them.
+                shortStitchMs: 1700,
+                listenOnly: selected.listen === true,
+            },
+            { engines, speak, identify, track: embedding => speakers.identify(embedding), now: () => Date.now(), report: timingLog },
+            {
+                onEntry: entry => {
+                    // Screen entries go into the opted-in recording, so scoring matches what the reader saw.
+                    if (entry.status === 'complete' && recordingRef.current) {
+                        // The voice gender is appended last, so scorers reading the first four fields are unaffected.
+                        const value = `${entry.id}|${entry.from}>${entry.to}|${entry.original}|${entry.translated}|${entry.voiceGender ?? ''}`;
+                        if (recordedEntries.get(entry.id) !== value) {
+                            recordedEntries.set(entry.id, value);
+                            void service.recordEvent('entry', value).catch(() => undefined);
+                        }
+                    }
+                    const published = timings.get(entry.id);
+                    if (entry.status === 'pending' && published === undefined) timings.set(entry.id, Date.now());
+                    else if (entry.status !== 'pending' && published !== undefined && !settledTranslations.has(entry.id)) {
+                        settledTranslations.add(entry.id);
+                        timingLog(`translation ${entry.status} in ${Date.now() - published} ms`);
+                        if (entry.status === 'complete') timings.set(entry.id, Date.now()); else timings.delete(entry.id);
+                    }
+                    if (!mounted.current) return;
+                    setEntries(current => {
+                        const index = current.findIndex(item => item.id === entry.id);
+                        if (index === -1) return [...current, entry];
+                        const next = current.slice(); next[index] = entry; return next;
+                    });
+                },
+                onError: message => { if (mounted.current) setError(message); },
+                onBacklog: depth => { if (mounted.current) setBacklog(depth); },
+            },
+        );
+        sessionRef.current = session;
+        return session;
+    }, [speak, timings, service, recordedEntries, settledTranslations]);
+    const buildRef = useRef(build);
+    buildRef.current = build;
+    const captureRef = useRef<ConversationCapture | null>(null);
+    if (!captureRef.current) captureRef.current = new ConversationCapture({
+        // The stored microphone processing is read at each start, so a Settings change applies next time.
+        capture: {
+            start: async (seconds, callbacks) => {
+                const [processing, record, voices, cloud] = await Promise.all([PreferencesService.getMicrophoneProcessing(), PreferencesService.getRecordSessions(), PreferencesService.getChosenVoices(), PreferencesService.getCloudVoices()]);
+                chosenVoices.current = voices;
+                cloudVoices.current = cloud;
+                // A chosen neural voice loads its model now, while recognition starts, not on the first line.
+                void OfflineSpeechService.warm(Object.values(voices));
+                const summary = Object.entries(voices).map(([key, value]) => `${key}=${value}`).join(', ');
+                settingsLog(`voices ${summary || 'all automatic'}, cloud voices ${cloud ? 'on' : 'off'}`);
+                processingRef.current = processing;
+                recordingRef.current = record;
+                if (mounted.current) setRecording(record);
+                const { listen, selfLanguage, otherLanguage } = optionsRef.current;
+                // Listening one way expects only their language; two-way expects both. Native keeps sentences in these.
+                const expected = (listen ? [otherLanguage] : [selfLanguage, otherLanguage]).map(speechCode).filter(Boolean).join(',');
+                return service.start(seconds, callbacks, processing, record, listen ? listenLanguage(otherLanguage) : '', expected);
+            },
+            stop: () => service.stop(),
+        },
+        createSession: () => buildRef.current(),
+        stopOutput: () => OfflineSpeechService.stop(),
+        // Held through start-up on every build: Android only grants a background microphone to a start
+        // made while the app is visible. Once listening, Listen lets the display sleep where the build
+        // can listen in the background (see onListening); Face to face is read, so it stays held.
+        keepAwake: wants => void ScreenAwake.set(wants).then(held => {
+            if (!wants) return;
+            settingsLog(`display ${held ? 'held on for this session' : 'not held: the screen will sleep and stop listening'}`);
+            if (mounted.current) setAwake(held);
+        }),
+        onActivity: speaking => { roomSpeaking.current = speaking; },
+        onListening: value => {
+            if (value && optionsRef.current.listen) void service.holdsBackground().then(held => {
+                if (!held) return;
+                settingsLog('listening continues with the screen off');
+                void ScreenAwake.set(false);
+            });
+            if (!value) roomSpeaking.current = false; roomLevel.reset(); if (mounted.current) { setListening(value); setQuiet(false); if (!value) { setBacklog(0); setInput(null); setHearing(''); captionRef.current?.clear(); setLive([]); } }
+        },
+        onHypothesis: value => {
+            // The screen never shows the phone hearing its own playback.
+            const text = value.isFinal ? '' : sessionRef.current?.audible(value.text) ?? value.text;
+            if (text) captionRef.current?.update(text); else captionRef.current?.clear();
+            if (mounted.current) setHearing(text);
+        },
+        onStarting: value => { if (mounted.current) setStarting(value); },
+        report: timingLog,
+        onError: message => { if (mounted.current) setError(message); },
+        onMetrics: value => {
+            if (!mounted.current) return;
+            if (value.input) setInput({ name: value.input, phoneMicrophone: Boolean(value.phoneMicrophone) });
+            setQuiet(roomLevel.update(value.inputDb, value.noiseFloorDb, Date.now()));
+        },
+    });
+    const capture = captureRef.current;
+
+    useEffect(() => {
+        mounted.current = true;
+        const check = () => void service.ready().then(ready => { if (mounted.current) setAvailable(ready); }).catch(() => undefined);
+        check();
+        const unsubscribe = RecognitionInstallService.onInstalled(check);
+        const subscription = AppState.addEventListener('change', state => {
+            // A conversation held by the background listening service carries on; any other capture
+            // has already been silenced by Android, so the session ends rather than listen to nothing.
+            if (state !== 'active' && !isRequestingPermission()) void service.holdsBackground().then(held => {
+                // Whether the session survived leaving the foreground; the evidence the endurance run reads.
+                if (capture.active) timingLog(`app ${state}, listening ${held ? 'continues in the background' : 'stops: no background service'}`);
+                if (!held) void capture.stop();
+            });
+            // Android may kill a background app without warning, so nothing waits in memory.
+            if (state !== 'active') void transcript.flush();
+        });
+        return () => { mounted.current = false; unsubscribe(); subscription.remove(); void capture.stop(); void transcript.flush(); };
+    }, [capture, service, transcript]);
+
+    // The sentence recogniser is loaded when the screen opens, not when Start is pressed.
+    useEffect(() => {
+        if (available) void RecognitionService.warm(options.listen ? listenLanguage(options.otherLanguage) : '');
+    }, [available, options.listen, options.otherLanguage]);
+
+    // The last conversation in this mode and language pair comes back, unless one is already on screen.
+    useEffect(() => {
+        let wanted = true;
+        void transcript.restore({ listen: options.listen === true, selfLanguage: options.selfLanguage, otherLanguage: options.otherLanguage })
+            .then(kept => { if (wanted && mounted.current && kept.length) setEntries(current => current.length ? current : kept); });
+        return () => { wanted = false; };
+    }, [transcript, options.listen, options.selfLanguage, options.otherLanguage]);
+    // The scope is read from a ref: only a changed transcript is worth a write.
+    useEffect(() => { transcript.update({ listen: optionsRef.current.listen === true, selfLanguage: optionsRef.current.selfLanguage, otherLanguage: optionsRef.current.otherLanguage }, entries); }, [transcript, entries]);
+
+    return {
+        entries, listening, starting, error, backlog, available, input, hearing, live, recording, quiet, awake,
+        start: () => { setError(''); return capture.start(); },
+        stop: () => { void transcript.flush(); return capture.stop(); },
+        clear: () => { setEntries([]); void transcript.clear(); }, dismissError: () => setError(''),
+    };
+}

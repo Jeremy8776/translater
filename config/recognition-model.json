@@ -1,0 +1,11 @@
+{
+  "id": "zipformer-zh-en-2023-02-20-int8",
+  "revision": "98590b7ed6443e77b714204da2757d75e1a642f4",
+  "baseUrl": "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-bilingual-zh-en-2023-02-20/resolve/98590b7ed6443e77b714204da2757d75e1a642f4/",
+  "files": [
+    { "name": "encoder-epoch-99-avg-1.int8.onnx", "bytes": 181895032, "sha256": "8fa764187a261844f859d7143ebaa563af5d10adfece4c18a8f414c88cba2a9b" },
+    { "name": "decoder-epoch-99-avg-1.int8.onnx", "bytes": 13091040, "sha256": "1a70c593d71e53f023f5f55b0b4cfff5055abb786ee3992e5f63dc2e273cc4fa" },
+    { "name": "joiner-epoch-99-avg-1.int8.onnx", "bytes": 3228404, "sha256": "1ed689c5ed19dbaa725d9d191bb4822b5f4855a39e1ffd28cbc1f340d25b2ee0" },
+    { "name": "tokens.txt", "bytes": 56317, "sha256": "a8e0e4ec53810e433789b54a5c0134a7eaa2ffca595a6334d54c00da858841d3" }
+  ]
+}

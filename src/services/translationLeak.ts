@@ -1,0 +1,34 @@
+/**
+ * Whether a translation repeats an earlier translation, which is how Hy-MT2 leaks its context: given a
+ * garbled or near-empty clause it renders the reference lines instead. Both leaks measured on the S24
+ * (docs/FLUID_INTERPRETATION.md) copied the translations just before them:
+ * - "中午吃的撒。" as "It's time to eat lunch. Alright, you must be hungry now." after "Then you must be hungry."
+ * - "那天我这好就不题，我就接吧。" as "On the afternoon of the 18th at around 3 PM, Gao Hong Station." after
+ *   "At around 3 p.m. on the 18th," and "Gao Hong Station."
+ * An earlier translation counts when it has at least three units and most of them reappear. Units are words
+ * in English and overlapping character pairs in Chinese: split on spaces, a whole Chinese translation was
+ * one "word", so leaks in English-to-Chinese translation could never be caught.
+ */
+const MIN_WORDS = 3;
+const SHARED = 0.6;
+const HAN = /[㐀-䶿一-鿿豈-﫿]/;
+
+function words(text: string): string[] {
+    const units: string[] = [];
+    for (const chunk of text.toLowerCase().replace(/\./g, '').split(/[^\p{L}\p{N}']+/u).filter(Boolean)) {
+        const han = [...chunk].filter(character => HAN.test(character));
+        if (!han.length) { units.push(chunk); continue; }
+        if (han.length === 1) units.push(han[0]);
+        for (let index = 0; index + 1 < han.length; index++) units.push(han[index] + han[index + 1]);
+    }
+    return units;
+}
+
+export function repeatsEarlier(output: string, earlier: string[]): boolean {
+    const heard = new Set(words(output));
+    return earlier.some(previous => {
+        const previousWords = words(previous);
+        if (previousWords.length < MIN_WORDS) return false;
+        return previousWords.filter(word => heard.has(word)).length / previousWords.length >= SHARED;
+    });
+}

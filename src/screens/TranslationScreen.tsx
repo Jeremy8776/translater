@@ -1,0 +1,188 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Keyboard, KeyboardAvoidingView, Pressable, Text, TextInput, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
+import { StatusBar } from 'expo-status-bar';
+import { useAppTheme } from '../theme/ThemeContext';
+import { useTranslation } from '../hooks/useTranslation';
+import { IconButton } from '../components/Controls';
+import { SettingsModal } from '../components/SettingsModal';
+import { ConversationMode, TypeOnlyNotice } from '../components/ConversationMode';
+import { Conversation } from '../components/Conversation';
+import { LanguagePicker } from '../components/LanguagePicker';
+import { ListeningPulse } from '../components/ListeningPulse';
+import { getLanguage, typeOnlyNotice } from '../config/languages';
+import { createStyles } from './translationStyles';
+import { PreferencesService } from '../services/preferencesService';
+import { DEFAULT_SILENCE_WINDOW_MS } from '../services/sttService';
+import { warmLlm } from '../services/engines/llmEngine';
+import { setKeyboardLanguage } from '../services/keyboardLanguage';
+
+type Mode = 'listen' | 'face' | 'type';
+type IconName = React.ComponentProps<typeof Ionicons>['name'];
+
+/** The ways to use the app are peers, so they sit side by side rather than behind one another. */
+const MODES: { id: Mode; label: string; description: string; icon: IconName }[] = [
+    { id: 'listen', label: 'Listen', description: 'What they say, translated into your headphones', icon: 'ear-outline' },
+    { id: 'face', label: 'Face to face', description: 'Split screen for two people across a table', icon: 'people-outline' },
+    { id: 'type', label: 'Type', description: 'Type a message', icon: 'keypad-outline' },
+];
+
+const STATUS: Record<string, string> = {
+    starting: 'Opening the microphone…',
+    listening: 'Listening',
+    translating: 'Translating…',
+    speaking: 'Reading the translation…',
+};
+
+/** Mode switch, languages, then the chosen mode. Everything else lives in Settings. */
+export default function TranslationScreen() {
+    const { theme, mode: themeMode, width } = useAppTheme();
+    const wide = width >= theme.layout.wideBreakpoint;
+    const styles = createStyles(theme, wide);
+    const [mode, setMode] = useState<Mode>('listen');
+    const [speakerOn, setSpeakerOn] = useState(true);
+    const [leftLang, setLeftLang] = useState('ENGLISH');
+    const [rightLang, setRightLang] = useState('CHINESE');
+    const [autoSpeak, setAutoSpeak] = useState(true);
+    const [settings, setSettings] = useState(false);
+    const [picker, setPicker] = useState<'you' | 'them' | null>(null);
+    const [draft, setDraft] = useState('');
+    const latestDraft = useRef('');
+    const [typeAsYou, setTypeAsYou] = useState(true);
+    // While typing, the language pickers give way to the conversation; the composer's chip shows the direction.
+    const [keyboardOpen, setKeyboardOpen] = useState(false);
+    useEffect(() => {
+        const shown = Keyboard.addListener('keyboardDidShow', () => setKeyboardOpen(true));
+        const hidden = Keyboard.addListener('keyboardDidHide', () => setKeyboardOpen(false));
+        return () => { shown.remove(); hidden.remove(); };
+    }, []);
+    const [silenceWindowMs, setSilenceWindowMs] = useState(DEFAULT_SILENCE_WINDOW_MS);
+    // Restore the saved pause length once; a failure here falls back to the default.
+    useEffect(() => { void PreferencesService.getSilenceWindowMs().then(setSilenceWindowMs); }, []);
+    const changeSilenceWindow = (value: number) => {
+        setSilenceWindowMs(value);
+        void PreferencesService.setSilenceWindowMs(value);
+    };
+    const translation = useTranslation({ primaryLang: leftLang, secondaryLang: rightLang, autoSpeak, silenceWindowMs });
+    // Every mode translates with the offline model, so load it now instead of making the first line wait for it.
+    useEffect(() => { void warmLlm(leftLang, rightLang); }, [leftLang, rightLang]);
+    const left = getLanguage(leftLang)!;
+    const right = getLanguage(rightLang)!;
+    const canUse = translation.isReady && translation.isConfigured;
+    // Spanish, French and German have no speech recognition on the phone, so the speech modes say so instead of starting.
+    const unspoken = typeOnlyNotice([leftLang, rightLang]);
+    // A running conversation locks mode and languages: switching would end it and discard its transcript.
+    const [conversationActive, setConversationActive] = useState(false);
+    const busy = translation.isBusy || conversationActive;
+    const idleWithHistory = !busy && translation.transcripts.length > 0;
+
+    /** Swapping languages swaps the sides; voices follow the language, chosen once in Settings. */
+    const swap = () => { setLeftLang(rightLang); setRightLang(leftLang); };
+    const chooseLanguage = (id: string) => {
+        if (picker === 'you') {
+            if (id === rightLang) swap(); else setLeftLang(id);
+        } else {
+            if (id === leftLang) swap(); else setRightLang(id);
+        }
+        setPicker(null);
+    };
+    const openSettings = async () => { await translation.stop(); setSettings(true); };
+    // A hardware Enter key submits twice before the emptied field renders, so sending reads the
+    // draft from a ref that is emptied at once. The second submit then finds nothing to send.
+    const changeDraft = (value: string) => { latestDraft.current = value; setDraft(value); };
+    const submit = () => { const text = latestDraft.current; if (text.trim() && translation.translateText(text, typeAsYou)) changeDraft(''); };
+    // The draft is translated while it is typed. Sending empties the field, which removes the preview.
+    const { previewDraft, isConfigured } = translation;
+    useEffect(() => { previewDraft(draft, typeAsYou); }, [previewDraft, draft, typeAsYou, leftLang, rightLang, isConfigured]);
+
+    const modes = <View style={styles.modes} accessibilityRole="tablist">
+        {MODES.map(item => {
+            const active = item.id === mode;
+            return <Pressable key={item.id} accessibilityRole="tab" accessibilityLabel={item.description}
+                accessibilityState={{ selected: active, disabled: busy }} disabled={busy} onPress={() => setMode(item.id)}
+                style={({ pressed }) => [styles.mode, active && styles.modeActive, active && styles.modeWide, pressed && styles.pressed, busy && !active && styles.disabled]}>
+                <Ionicons name={item.icon} size={18} color={active ? theme.colors.accent : theme.colors.textSecondary} />
+                {/* Only the chosen mode is named, so three modes and two controls fit one pill on a phone. */}
+                {active && <Text numberOfLines={1} style={[styles.modeText, styles.modeTextActive]}>{item.label}</Text>}
+            </Pressable>;
+        })}
+        {/* Read at each utterance, so it can be switched mid-conversation. */}
+        {/* Listen never uses the phone speaker, so the switch only appears in two-way modes. */}
+        {mode === 'face' && <Pressable accessibilityRole="switch" accessibilityLabel="Play translations through the phone speaker"
+            accessibilityState={{ checked: speakerOn }} onPress={() => setSpeakerOn(value => !value)}
+            style={({ pressed }) => [styles.settings, pressed && styles.pressed]}>
+            <Ionicons name={speakerOn ? 'volume-high-outline' : 'volume-mute-outline'} size={20} color={speakerOn ? theme.colors.accent : theme.colors.textSecondary} />
+        </Pressable>}
+        <Pressable accessibilityRole="button" accessibilityLabel="Open settings" onPress={() => void openSettings()}
+            style={({ pressed }) => [styles.settings, pressed && styles.pressed]}>
+            <Ionicons name="settings-outline" size={20} color={theme.colors.textSecondary} />
+        </Pressable>
+    </View>;
+
+    const languages = <View style={styles.languagePair}>
+        <Pressable accessibilityRole="button" accessibilityLabel={'Your language: ' + left.name} disabled={busy} onPress={() => setPicker('you')} style={[styles.language, busy && styles.disabled]}>
+            <Text style={styles.label}>You</Text><View style={styles.languageRow}><Text style={styles.languageName}>{left.name}</Text><Ionicons name="chevron-down" size={theme.layout.icon} color={theme.colors.textSecondary} /></View>
+        </Pressable>
+        <View style={styles.swap}><IconButton icon="swap-horizontal" label="Swap languages" onPress={swap} disabled={busy} /></View>
+        <Pressable accessibilityRole="button" accessibilityLabel={'Their language: ' + right.name} disabled={busy} onPress={() => setPicker('them')} style={[styles.language, busy && styles.disabled]}>
+            <Text style={styles.label}>Them</Text><View style={styles.languageRow}><Text style={styles.languageName}>{right.name}</Text><Ionicons name="chevron-down" size={theme.layout.icon} color={theme.colors.textSecondary} /></View>
+        </Pressable>
+    </View>;
+
+    const [from, to] = typeAsYou ? [left, right] : [right, left];
+    const input = useRef<TextInput>(null);
+    // Flipping the chip to Chinese asks the keyboard for its Chinese layout; focusing applies it the first time.
+    useEffect(() => { setKeyboardLanguage(input.current, from.keyboard); }, [from.keyboard]);
+    // One field: the direction as a small chip, the text, then clear (only with nothing typed) or send.
+    const typing = <View style={styles.composer}>
+        <Pressable accessibilityRole="button" accessibilityLabel={`Typing ${from.name} to ${to.name}. Tap to type ${to.name}`}
+            onPress={() => setTypeAsYou(value => !value)} style={({ pressed }) => [styles.direction, pressed && styles.pressed]}>
+            <Text style={styles.directionText}>{from.code} → {to.code}</Text>
+        </Pressable>
+        {/* Multiline so long messages wrap, but the keyboard's action key sends rather than adding a new line. */}
+        <TextInput ref={input} onFocus={() => setKeyboardLanguage(input.current, from.keyboard)} multiline returnKeyType="send" submitBehavior="submit" onSubmitEditing={() => { if (canUse) submit(); }}
+            accessibilityLabel="Message to translate" value={draft} onChangeText={changeDraft} maxLength={5000}
+            placeholder={`Type in ${from.name}…`} placeholderTextColor={theme.colors.textSecondary} style={styles.input} />
+        {idleWithHistory && !draft
+            ? <IconButton label="Clear conversation" icon="trash-outline" onPress={translation.clear} />
+            : <IconButton label="Translate message" icon="arrow-up-circle" onPress={submit} disabled={!canUse || !draft.trim()} />}
+    </View>;
+
+    return <View style={styles.root}><SafeAreaView style={styles.safe}>
+        <StatusBar style={themeMode === 'dark' ? 'light' : 'dark'} />
+        {/* Edge-to-edge Android no longer resizes the window for the keyboard, so padding is needed on both platforms. */}
+        <KeyboardAvoidingView style={styles.shell} behavior="padding">
+            <View style={styles.header}>{modes}</View>
+            <View style={styles.workspace}>
+                {!(mode === 'type' && keyboardOpen) && <View style={styles.sidebar}>{languages}</View>}
+                <View style={styles.main}>
+                    {mode !== 'type' ? <View style={styles.conversation}>
+                        {unspoken ? <TypeOnlyNotice notice={unspoken} onType={() => setMode('type')} />
+                            : <ConversationMode view={mode} speakerAllowed={speakerOn} selfLanguage={leftLang} otherLanguage={rightLang}
+                                onActiveChange={setConversationActive} onSetup={() => void openSettings()} />}
+                    </View> : <>
+                        <View style={styles.conversation}>
+                            <Conversation entries={translation.transcripts} currentText={translation.currentText} preview={translation.preview} busy={busy} configured={translation.isConfigured}
+                                emptyText="Type in either language." onSetup={() => void openSettings()} onReplay={translation.replay} onRetry={translation.retry} />
+                        </View>
+                        {!!translation.error && <View style={styles.error}><Text accessibilityRole="alert" style={styles.errorText}>{translation.error}</Text><IconButton label="Dismiss error" icon="close" onPress={translation.dismissError} /></View>}
+                        <View style={styles.controls}>
+                            {busy && <View style={styles.status} accessibilityLiveRegion="polite">
+                                {translation.status === 'listening' && <ListeningPulse />}
+                                <Text style={styles.caption}>{STATUS[translation.status]}</Text>
+                            </View>}
+                            {typing}
+                        </View>
+                    </>}
+                </View>
+            </View>
+        </KeyboardAvoidingView>
+    </SafeAreaView>
+    <LanguagePicker side={picker} speech={mode !== 'type'} value={picker === 'you' ? leftLang : rightLang} onSelect={chooseLanguage} onClose={() => setPicker(null)} />
+    <SettingsModal isVisible={settings} onClose={() => { translation.refreshConfiguration(); setSettings(false); }}
+        leftLang={leftLang} rightLang={rightLang} autoSpeak={autoSpeak} onAutoSpeakChange={setAutoSpeak}
+        onConfigurationChange={translation.refreshConfiguration}
+        silenceWindowMs={silenceWindowMs} onSilenceWindowChange={changeSilenceWindow} />
+    </View>;
+}

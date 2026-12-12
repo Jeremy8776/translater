@@ -1,0 +1,48 @@
+{
+  "expo": {
+    "name": "Translater",
+    "slug": "translater_app",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#18171C"
+    },
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "package": "com.translater.app",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#18171C"
+      },
+      "permissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.INTERNET"
+      ],
+      "edgeToEdgeEnabled": true
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-font",
+      [
+        "expo-av",
+        {
+          "microphonePermission": "Allow Translater to access your microphone for speech-to-text translation."
+        }
+      ],
+      "expo-asset",
+      "expo-secure-store",
+      "./plugins/with-translator-speech.cjs",
+      "./plugins/with-system-bars.cjs",
+      "./plugins/with-mlkit-translate.cjs"
+    ]
+  }
+}

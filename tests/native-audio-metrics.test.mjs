@@ -1,0 +1,39 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import process from 'node:process';
+
+/** Compile the same signal maths shipped in the APK, keeping generated classes out of source. */
+for (const [area, name, description] of [
+    ['speech', 'AudioChannelMetrics', 'native channel measurements distinguish duplicated, opposing, independent and silent signals'],
+    ['speech', 'OutputRoutePolicy', 'native output policy sends wearer translations to headphones when present and the other party to the speaker'],
+    ['speech', 'WavPcm', 'native playback reads synthesised 16-bit WAVs exactly, including unset data sizes, and rejects other encodings'],
+    ['speech', 'OfflineVoicePolicy','native offline policy rejects network, missing, wrong-language and Cantonese-region voices'],
+    ['speech', 'VoiceChoicePolicy', 'native voice choice speaks with the first preferred voice installed, and a cloud voice only with a network'],
+    ['speech', 'NeuralVoicePolicy', 'native neural voices speak only when asked for first and installed, and never text they would drop words from'],
+    ['speech', 'EnglishPhonemes', 'native English phonemes pronounce every word, regular ending and whole number, or refuse the whole text'],
+    ['recognition', 'ReferenceQueue', 'native echo reference is released in order just before the capture that can echo it, never stale'],
+    ['recognition', 'RollingCommit','native rolling recognition releases stable words once, as whole clauses, across a moving window'],
+    ['recognition', 'InputGain','native input gain raises distant speech without amplifying room noise or clipping close speech'],
+    ['recognition', 'PitchGender', 'native pitch judges male and female voiced signals and refuses silence, noise and clips too short to hear'],
+    ['recognition', 'SessionRecorder', 'native session recorder writes a valid stereo WAV with raw and processed channels and timed events'],
+    ['recognition', 'WavSource', 'native test input reads 16 kHz PCM channel 0, skips extra chunks and rejects other formats'],
+    ['recognition', 'ModelInstaller', 'native model installer resumes, verifies and never exposes a corrupt, partial or cancelled file'],
+    ['recognition', 'VerifiedStamp', 'native start skips model hashing only while every checked file is exactly as it was when it passed'],
+    ['recognition', 'EnduranceLog', 'native endurance log reports once a minute, keeps the worst values and words lost audio as time behind'],
+]) test(description, context => {
+    const extension = process.platform === 'win32' ? '.exe' : '';
+    const executable = name => process.env.JAVA_HOME ? join(process.env.JAVA_HOME, 'bin', name + extension) : name;
+    const javac = executable('javac');
+    if (spawnSync(javac, ['-version']).status !== 0) { context.skip('A JDK is required for native signal verification'); return; }
+    const directory = mkdtempSync(join(tmpdir(), 'translater-audio-metrics-'));
+    try {
+        const compiled = spawnSync(javac, ['-encoding', 'UTF-8', '-d', directory,`native/${area}/${name}.java`, `tests/native/${name}Test.java`], { encoding: 'utf8' });
+        assert.equal(compiled.status, 0, compiled.stderr);
+        const measured = spawnSync(executable('java'), ['-cp', directory, `com.translater.${area}.${name}Test`], { encoding: 'utf8' });
+        assert.equal(measured.status, 0, measured.stderr);
+    } finally { rmSync(directory, { recursive: true, force: true }); }
+});

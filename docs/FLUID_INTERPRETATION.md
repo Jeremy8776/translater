@@ -1,0 +1,809 @@
+# Fluid interpretation: research and proposed design
+
+13 September 2026. The developer's direction after live testing: conversations are fluid, not slow, and the app must keep up. He reports partial detections, mistranslations and poor timing. This report ties each symptom to measured evidence from today's speaker trials, summarises what current systems do, and proposes an interpreter design built from parts that already run on the S24. It extends the [research report](AMBIENT_INTERPRETER_RESEARCH.md) and [device ceiling](DEVICE_CEILING.md); it does not replace their gates.
+
+## Symptoms and their measured causes
+
+Trials played `family-clean` (16 lines, standard Mandarin and English, no dialect or overlap) from the desktop speaker into the S24 in hands-free mode. The same audio decoded cleanly scores 1% error, so everything below is lost in the room and the pipeline.
+
+| Symptom | Evidence | Cause |
+| --- | --- | --- |
+| Partial detections | Fixed timing: "Hello!", "I love dumplings.", "我妈包" and two whole Chinese lines missing; 35% error | The phone's own translation is playing when the next person starts. Raw recogniser output contains almost every spoken translation ("Sleep early this evening", "我们早餐后要离开"), so the platform echo canceller removes little and the loudspeaker masks the talker |
+| Partial detections | "Thank." and "It is not too cold today" as separate phrases | Silero VAD closes a segment after 0.4 s of silence, so one sentence becomes fragments that are recognised and translated alone |
+| Mistranslations | 红烧肉 as "burned meat", "How many did you make?" as 你有多少钱？, "，你们明几点？" as "Do you miss?" | ML Kit is a casual-quality translator, and it receives fragments and echo-damaged text with no conversational context |
+| Poor timing | Translation starts 2 to 4 s after a line begins and plays 1 to 4.7 s | Nothing is committed until the VAD segment ends; the whole sentence is translated, then synthesised as one utterance by system TTS, serially |
+| Echo loops | "Mother, he said that you can thank you." became an entry | Sentence text arrived 8 s after its audio, past every time window; fixed by judging echo on the audio's own time span (built today) |
+
+Making the harness wait for each translation (the reactive trial) scored 40% error and is not the target: real people do not pause for the phone.
+
+Measured on the phone today: SenseVoice decodes a sentence in 58 to 127 ms and speaker embeddings take 39 to 108 ms. Recognition compute is not the bottleneck; waiting for segment ends and serial playback are.
+
+## What current systems do
+
+- **Apple AirPods Live Translation** runs recognition and translation on the iPhone with AirPods beamforming microphones; reported end-to-end latency is about 1.2 to 1.8 s. [1](https://www.macrumors.com/how-to/ios-26-use-live-translation-with-airpods/) [2](https://electronics.alibaba.com/question/airpods-live-translation-which-models-work-how-to-use-it)
+- **Pixel 10 Voice Translate** runs three co-designed on-device models including Gemini Nano, waits for a pause, and masks the original voice while relaying translation. [3](https://www.androidauthority.com/pixel-10-live-translate-3588125/)
+- **Samsung Interpreter** runs basic pairs on-device on the S24 NPU with downloaded packs. [4](https://www.livelingo.io/guides/samsung-interpreter-app)
+- **Qwen3.5-LiveTranslate-Flash** (cloud) reaches about 2.8 s using semantic unit prediction to handle Chinese/English reordering. [5](https://www.marktechpost.com/2026/05/20/alibaba-qwen-team-introduces-qwen3-5-livetranslate-flash-real-time-multimodal-interpretation-across-60-languages-at-2-8-second-latency/)
+- **Timekettle W4** isolates the wearer with a bone-conduction sensor, a hardware answer to "who is speaking". [6](https://www.timekettle.co/blogs/tips-and-tricks/how-timekettle-w4-achieves-98-translation-accuracy-with-bone-conduction-technology)
+
+Research on timing converges on revisable hypotheses with a committed stable prefix:
+
+- **LocalAgreement** (Whisper-Streaming): re-decode a growing window and commit only what consecutive decodes agree on; 3.3 s latency on long-form speech with an offline model. [7](https://arxiv.org/abs/2307.14743)
+- **Longest common prefix and anchor tokens** as the append-only emission policy preferred in deployment, since flicker disrupts listeners. [8](https://arxiv.org/abs/2607.13158) [9](https://arxiv.org/pdf/2606.03967)
+- **Dynamic Lagging** (September 2026): commit translated tokens by calibrated confidence, beating wait-k on English to Mandarin. [10](https://arxiv.org/html/2609.05799)
+- **Hierarchical Policy Optimization**: English to Chinese at 1.5 s by reusing the KV cache across turns. [11](https://arxiv.org/pdf/2604.21045)
+- **Self-speculative biased decoding** reuses the previous translation as a draft, so re-translation stays cheap. [12](https://arxiv.org/html/2509.21740)
+- **Semantic endpointing** (Next-Turn, Phoenix-VAD) decides a turn ended from content, not a silence timer. [13](https://arxiv.org/pdf/2606.18094) [14](https://arxiv.org/html/2509.20410)
+
+## What can run on the S24 now
+
+| Need | Candidate | Evidence | Open question |
+| --- | --- | --- | --- |
+| Fast accurate text | SenseVoice 2024 (current) | 58 to 127 ms per sentence on the S24 today | Accuracy on short rolling windows |
+| Dialect-capable text | Qwen3-ASR 0.6B int8, FunASR-Nano int8 | Both packaged for Android in sherpa-onnx; 1.13.8 released 10 September 2026 [15](https://k2-fsa.github.io/sherpa/onnx/qwen3-asr/index.html) [16](https://k2-fsa.github.io/sherpa/onnx/funasr-nano/index.html) [17](https://github.com/k2-fsa/sherpa-onnx/releases) | Phone speed; autoregressive decode is slower than SenseVoice |
+| Better translation | HY-MT1.5-1.8B | About 1 GB after quantisation, 0.18 s for a 50-token Chinese input on phones, context and terminology prompts; 2-bit 574 MB and 1.25-bit 440 MB variants [18](https://huggingface.co/tencent/HY-MT1.5-1.8B) [19](https://www.marktechpost.com/2026/01/04/tencent-researchers-release-tencent-hy-mt1-5-a-new-translation-models-featuring-1-8b-and-7b-models-designed-for-seamless-on-device-and-cloud-deployment/) | Licence checked 13 September 2026: the Tencent HY Community License states it "does not apply in the European Union, United Kingdom and South Korea". Excluded wherever the app is used in those territories |
+| Speech translation in one model | Gemma 4 E2B | ASR and speech translation, 30 s audio limit, 25 tokens per audio second; llama.cpp and LiteRT-LM run it [20](https://ai.google.dev/gemma/docs/capabilities/audio) | No streaming; a comparator, not the core |
+| Echo removal with our own reference | WebRTC AEC3 (audio processing module) | Buildable for Android with the NDK [21](https://gitlab.freedesktop.org/pulseaudio/webrtc-audio-processing/); tiny neural post-filters exist (EchoFree, 278K parameters) [22](https://arxiv.org/abs/2508.06271) | Delay alignment between our playback and capture |
+| Speech output we control | Android TTS `synthesizeToFile` (current), Kokoro multi-lang int8 via sherpa | We already synthesise to a file before playing, so the exact waveform exists [23](https://k2-fsa.github.io/sherpa/onnx/tts/pretrained_models/kokoro.html) | Kokoro is too slow (desktop RTF 0.64 to 0.92); Matcha and Piper pass, see Neural voices measured, 8 December 2026 |
+
+## Proposed design: a rolling interpreter
+
+The distinctive idea is that the phone knows every sample it speaks and every word it has committed. The design uses both facts instead of treating its own voice and its own earlier guesses as noise.
+
+### 1. Hear through our own voice
+
+Play translations through an `AudioTrack` we feed from the synthesised PCM, and give the same PCM, time-aligned, to WebRTC AEC3 as the far-end reference before recognition. The platform canceller cannot do this well because it sees the device mix after vendor processing; we have the clean source. Keep the span gate and text stripping as the second and third layers. Route the wearer's translations to earbuds when connected, which removes half the echo physically.
+
+Gate: on the fixed-timing `family-clean` trial, raw recogniser output contains no spoken translations, and the line starts lost today ("Hello!", "我妈包") are recovered.
+
+### 2. Rolling recognition with agreement commits
+
+Replace "wait for the VAD segment to end" with a rolling window. Every 400 to 600 ms, re-decode the current utterance (up to about 8 s) with SenseVoice, and commit the longest prefix that two consecutive decodes agree on (LocalAgreement-2). The uncommitted tail stays on screen as a live caption. VAD then only bounds the window; a 0.4 s breath no longer splits a sentence, and committed text starts flowing within about a second of speech. Measured decode cost makes this affordable: two decodes per second at about 100 ms each.
+
+Gate: on replayed recordings, fewer fragment entries, no loss of line starts, and median time from speech onset to first committed words under 1.5 s.
+
+### 3. Clause translation with conversation context
+
+Translate committed text at clause boundaries (punctuation from SenseVoice, or a short stable pause), with the previous two or three exchanges as context and a family glossary (names, kinship terms). Re-translate the growing clause and emit only the stable prefix of the translation, so meaning is not spoken before the verb arrives. Start with ML Kit behind the same interface, then compare HY-MT1.5-1.8B on the same recordings once its licence and Android runtime are confirmed.
+
+Gate: a bilingual meaning check on the scripted lines (names, numbers, negation, questions) beats ML Kit, with translation compute under 300 ms per clause on the phone.
+
+### 4. Speak clause by clause
+
+Speak each translated clause as soon as it is stable instead of whole sentences at the end. A scheduler keeps a small queue per destination, raises speech rate modestly (up to about 1.25x) when a backlog forms, and yields at a clause boundary when a new person starts talking. Everything spoken is also on screen, so nothing is silently dropped.
+
+Gate: translated audio for an ordinary line starts within about 2 s of speech onset, and backlog does not grow over a 10-minute fixed-timing session.
+
+### 5. Score fluid conversation
+
+Score with fixed timing (people do not wait), including lines that overlap the phone's playback. Report recognition error, translation meaning errors, onset-to-caption, onset-to-audio and backlog growth. The reactive harness remains only as a diagnostic. Real recordings from live sessions (Settings > Developer tools > Save audio for replay testing) are the acceptance set; synthetic speaker trials are the regression set.
+
+## Progress, 13 September 2026
+
+Built:
+
+- **Reference echo cancellation.** `PcmPlayer` plays synthesised speech through `AudioTrack` and passes each 10 ms frame to `EchoCanceller`, a JNI bridge to WebRTC AEC3 (freedesktop `webrtc-audio-processing` v2.1, built by `scripts/build-echo-canceller.ps1`). Capture is cancelled before gain and recognition. The raw microphone stays in channel 0 of replay recordings.
+- **Rolling recognition.** `RollingRecognizer` re-decodes the utterance every 500 ms with SenseVoice. `RollingCommit` (host-tested) releases agreed words at clause marks with the audio's time span. The VAD silence limit rose from 0.4 to 0.8 s, since commits no longer wait for it. `scripts/rolling-recognition.py` is the desktop reference.
+- **Language gate removed.** It dropped any speech in the playing language that overlapped playback, which deleted people who answered while the phone spoke (the developer's report, confirmed below). Text stripping remains as the backstop behind acoustic cancellation.
+
+Measured on `family-clean` with fixed timing through the desktop speaker (error rates; lower is better):
+
+| Configuration | Recogniser output | Screen |
+| --- | --- | --- |
+| Platform canceller, pause-based sentences | 70% | 35% |
+| AEC3 suppressed output, language gate | 42% | 61% |
+
+Desktop replay of the second recording: raw microphone 72%, AEC3 output 41%, rolling clauses on the AEC3 output 31%. The drop from 42% to 61% on screen was the language gate. The AEC3 suppressor still removed "吃不完明天接着吃" while the phone spoke, so recognition now takes the linear canceller output (`GetLinearAecOutput`) instead; that change awaits its trial.
+
+Rolling clauses on the clean file: 1% error; first committed text a median 1.4 s after each line starts, against 2.0 s when waiting for the pause.
+
+Later trials, same script and timing, screen error:
+
+| Configuration | Screen |
+| --- | --- |
+| Rolling recognition, AEC3 stacked on the platform canceller | 48% |
+| Plus reference frames released by AudioTrack/AudioRecord timestamps | 57% |
+| Same build, speech input (the app's canceller alone) | 37% |
+| Linear AEC3 output | no recognition: the linear frames read as digital silence (-120 dBFS), so it stays off |
+
+Desktop replay confirms the phone's rolling logic matches the reference script (34% against the phone's 37% on the last recording), so remaining losses are acoustic. The second sentence of a two-sentence line was masked because the phone spoke the first clause's translation while the same person kept talking. Playback now waits for the voice detector to report a gap (up to 4 s; `quietGate.ts`), captions do not wait, and speech input is the default microphone setting. The reported ERLE statistic stayed at 0 to 2 dB throughout and is not a usable health signal.
+
+The quiet gate alone changed little (36%). Its timing log showed the real limit: each clause was spoken as its own utterance at normal pace, 4 to 6.6 s each, about 100 s of speech for a 118 s conversation. Queue wait grew from 0 to 25 s, so the phone was talking almost continuously, masking the next speaker and translating things said long before. The output queue now speaks queued translations for the same listener and voice as one utterance, raises the pace from 1.1x towards 1.5x with the backlog (`speechRate`), and the quiet wait is capped at 1.5 s. Nothing is dropped; captions stay immediate.
+
+With the scheduler, queue wait stayed under about 7.5 s instead of growing, but screen error stayed near 39%: the phone still speaks for most of a fixed-timing conversation through its own loudspeaker. Playback now also pauses while the voice detector hears someone (`RoomActivity`, at most 3 s per utterance); that build has not been trialled yet.
+
+Repeated words ("爬山。 山。", "breakfast. breakfast.") came from how rolling recognition remembered what it had committed. A word count broke when decodes re-split tokens, and a text length broke when a later decode inserted a character before committed words ("太好了需要…"). `RollingCommit` now finds the end of committed text by matching its last few characters near their expected position. On the recording that showed the repeat, it no longer occurs and error is unchanged; the clean script still scores 1%.
+
+### Translation candidate: Hy-MT2-1.8B, 13 September 2026
+
+Tencent's Hy-MT2 family (May 2026) is Apache 2.0 on Hugging Face, including 2-bit (601 MB) and 1.25-bit GGUF builds, unlike HY-MT1.5's licence, which excludes the UK and EU. `scripts/translation-bench.py` ran `Hy-MT2-1.8B-Q4_K_M.gguf` (1.13 GB, llama-cpp-python 0.3.35; 0.3.8 cannot load the `hunyuan-dense` architecture) on 4 desktop threads over 94 lines: the phone's recorded ML Kit translations and the `family-clean` script.
+
+| Source | ML Kit on the phone | Hy-MT2 |
+| --- | --- | --- |
+| 晚上包的红烧肉炖了2个小时。 | The red burned meat in the evening is stewed for 2 hours. | The red pork cooked at night was simmered for 2 hours. |
+| 你想喝茶还是喝不汁？ (misrecognised) | Do you want to drink tea or drink? | Do you want tea or juice? |
+| 太好需要我们一起去爬山。 (misrecognised) | Too good, we need us to climb together. | It's great that we can go mountain climbing together. |
+| 我妈包了一百多个呢。 | My mother has more than 100 packs. (earlier trial) | My mom made over a hundred of them. |
+| How many did you make? | 你做了多少钱。 (earlier trial) | 你做了多少个？ |
+
+Hy-MT2 was better on most lines and recovered meaning from some recognition errors. It still made literal errors ("我们今晚根本无法完成它们", "请只提供茶"). Giving the previous two lines as context changed wording without a clear gain and added about 200 ms. Median 248 ms, worst 743 ms per line on the desktop.
+
+The 2-bit builds (601 MB and 440 MB) need Tencent's STQ kernel from llama.cpp PR #19357, still an unmerged draft on 13 September 2026, so the app uses the Q4_K_M file. It runs in the app through llama.cpp b10948 (`scripts/build-translator.ps1`, `LlmTranslatorModule`), with ML Kit as fallback for failed phrases and other language pairs and still used for live captions. On the S24 with 4 threads: model load 2.3 s on first use, then 0.24 to 0.78 s per phrase (the first phrase 1.9 s). Memory use beside the recognisers is not yet measured.
+
+Full phone pipeline, silent (`family-clean` pushed as the test recording, nothing spoken): screen recognition error 4% (one English line lost "It is not too cold"); Hy-MT2 loaded in 1.1 s and translated each clause in 0.25 to 1.03 s, mostly under 0.6 s. Translations kept meaning throughout ("The dumplings were made in the morning, and the braised pork was cooked for two hours.", "你做了多少个？", "Do you want tea or juice?"). Remaining slips are literal wording ("My mom packed over 100.", "我们今晚永远无法完成它们。", "请只提供茶。").
+
+### Dialect recognition candidates, 13 September 2026
+
+The family speaks Henan dialect, where SenseVoice already fails on the synthetic family script (恁, 木有, 明儿个).
+
+| Model | Licence | Dialect evidence | App runtime |
+| --- | --- | --- | --- |
+| Dolphin-CN-Dialect 0.1B / 0.4B (Dataocean AI with Tsinghua, May 2026) | Apache 2.0 | 22 dialects scored separately; Henan 3.31% CER and 5.74% average for 0.4B, against 18.80% for SenseVoice-S and 10.04% for Qwen3-ASR-1.7B on the same table; streaming and non-streaming variants | PyTorch only; sherpa-onnx's Dolphin CTC recogniser covers the older multilingual models, not these dialect checkpoints |
+| Qwen3-ASR-0.6B | Apache 2.0 | Henan listed; 7.08% CER on KeSpeech, 18.24% averaged over 22 dialects (no Henan figure) | sherpa-onnx int8 package, about 966 MB, offline recogniser with VAD, supports hotwords (useful for family names and kinship terms); the app's sherpa-onnx 1.13.7 already includes it |
+| SenseVoice-Small (current) | Model licence | 17.85% Sichuan, 12.57% Taiwanese in FunAudioLLM tables | In the app |
+
+Desktop bench, same VAD phrases and scorer (`scripts/replay-recognition.py --qwen3-asr`, 4 threads, stutter collapsed):
+
+| Script | SenseVoice 2024 | Qwen3-ASR-0.6B int8 | Dolphin-CN-Dialect base streaming (PyTorch) |
+| --- | --- | --- | --- |
+| `dinner-family` (dialect lines, overlap) | 32% | 27%, RTF 0.10 | 50%, RTF 0.05 |
+| `family-clean` | 1% | 1%, RTF 0.06 | 28%, RTF 0.03 |
+
+Dolphin-CN-Dialect 0.1B streaming (`scripts/dolphin-bench.py`, same Silero phrases, 4 threads, attention rescoring) is ruled out. It is a Chinese model: English lines come back as upper-case fragments or Chinese syllables ("I am dragon tomorrow morning", "我要 living啊"), so every English line scores 38 to 100%. The language token changes nothing (forcing `zh` and leaving it unset gave identical output). Its standard Mandarin is clean (0% on 11 of 13 family-clean Chinese lines) and it beat both on 坐这儿坐这儿 (12%), but on the other dialect lines it was no better than Qwen3-ASR: 恁来啦 50%, 得劲不得劲 33% (heard 得金), 明儿个就走 67%, and it lost "the developer" (詹阿米). The paper's gains are for the 0.4B model, a 1.78 GB PyTorch file with no export, which is too large beside Hy-MT2.
+
+Qwen3-ASR as the rolling recogniser, 13 September 2026. It returns no timestamps, so `RollingCommit` now spreads its tokens evenly for clause spans and never moves the window; guessed cuts repeated words on the desktop ("这儿，这儿"). Desktop rolling bench (`scripts/rolling-recognition.py --qwen3-asr --realtime 1`, clauses): its words were close to perfect on `dinner-family` (那来啦路上中不中, 得劲不得劲, "the developer", every English line 0 to 20%), but decodes of 0.44 to 0.51 s mean made commits late enough to land in the next speaker's window, scoring 37% against SenseVoice's 23%; at twice the decode time the backlog grew until whole lines shifted. On the S24 (developer candidate pushed to `files/recognition-candidates/qwen3-asr`, silent test recording): decodes took 0.5 to 1.8 s per window, against 52 to 79 ms for SenseVoice, and they grow with the utterance because the window never moves. The screen transcript read correctly, but each entry appeared about one line late (109% by line window), and Hy-MT2 slowed to 0.42 to 1.53 s per clause while sharing the CPU. Memory peaked at 4.22 GB PSS against 2.95 GB with SenseVoice, still climbing through the session. Qwen3-ASR cannot be the live recogniser on this phone. The candidate files were removed from the phone afterwards. What it could still do is correct a finished utterance in the background (for the transcript, not for speech already spoken), or run only when SenseVoice's output looks like dialect; both are untested.
+
+### Everyday cadence and soft speech, 14 September 2026
+
+The developer's live test failed on both languages with everyday cadence and loose articulation: wrong words, missing phrases, sentences chopped or merged, and lag. Nothing was recorded, so the failure was rebuilt on the desktop with `config/test-conversations/family-casual.tsv` (contractions, fillers, 0.2 to 0.4 s turn gaps, two overlaps) and `make-test-conversation.py --casual` (30% faster speech, gaps capped at 0.4 s, and an across-the-table layer: consonants rolled off above 2.5 kHz, 0.12 s room reverb, room noise at `--snr`). A first version measured speech level on samples above 0.01, which after the level drop caught only peaks and buried speech in noise; level now comes from 20 ms frames.
+
+- Silero VAD is the main failure. On the clean casual script it flags 80% of frames. Noise alone barely matters (84% at 5 dB SNR) and neither does muffling or reverb alone, but muffled reverberant speech with room noise collapses it: 74% at 25 dB, 10% at 15 dB, 2% at 5 dB (threshold 0.3 only reaches 36% at 15 dB). The rolling recogniser decodes only while Silero reports speech, so whole turns vanish.
+- An adaptive energy detector (noise floor tracked per frame, open 9 dB above it, 0.5 s hold) covers 98% of speech frames at 15 dB and 95% at 10 dB, but stays open through 48% of the non-speech frames at 15 dB (short turn gaps and reverb tails count as non-speech here, so this overstates it).
+- SenseVoice itself degrades but stays usable when given correct cuts at 15 dB: most Chinese lines keep their meaning (快进来快进吧, 炖个来小时, 喝好汁), English loses short words ("Mary, no way we're never got to any that", "Just eat fine").
+- With 0.2 to 0.4 s turn gaps, a 1.4 s commit delay puts text into the next speaker's scoring window, so part of the chopping in scores is attribution by emission time rather than recognition.
+- sherpa-onnx 1.13.7 already contains `OfflineSpeechDenoiser` and `OnlineSpeechDenoiser` (GTCRN, DPDFNet); no denoiser model is on disk yet.
+
+Measured next (`scripts/rolling-recognition.py`, clauses, `--realtime 1`; the stress file is `family-casual --casual --snr=15`):
+
+| Detection | Casual, clean | Casual, muffled room 15 dB | dinner-family | family-clean |
+| --- | --- | --- | --- | --- |
+| Silero on raw audio, 0.8 s silence, 30 s window (app today) | 28% | 84% | 23%, worst 4.0 s | 1%, worst 4.5 s |
+| Silero or energy gate, 8 s window | 17% | 68% | | |
+| GTCRN denoised audio fed to recognition | 17% | 81 to 97% | | |
+| Silero on a GTCRN-denoised copy, recogniser on the original, 0.8 s silence, 8 s window | 6% | 54% | | |
+| Same with 0.3 s silence | 6% | **34%** | 23%, worst 2.5 s | 1%, worst 2.2 s |
+
+- GTCRN (`gtcrn_simple.onnx`, 0.5 MB, streaming 256-sample frames, RTF 0.034 on one desktop thread) lifts Silero from 35% to 84% of speech on the stress file and leaves clean speech unchanged, but SenseVoice reads denoised speech worse (34% at line cuts on the original, 34% with 30 or 50% denoised mixed in, 41% fully denoised). So the denoiser only decides when someone is talking.
+- 34% is what SenseVoice scores on the same stress audio with perfect line cuts, so detection is no longer the loss there; recognition of soft, reverberant speech is.
+- The energy gate is harmful once detection is good: it holds utterances open through turn gaps, so only the 8 s cap ends them, mid-phrase (95%).
+- 0.8 s minimum silence merged speakers separated by everyday 0.2 to 0.4 s turn gaps into one window of mixed voices and languages. Commits no longer wait for pauses, so a 0.3 s pause ends the window without losing words; the held-out scripts did not change score and their worst delay fell.
+- Language detection was not at fault: on whole lines SenseVoice never picked a language outside English and Chinese; the Korean output came from windows cut mid-phrase.
+
+On the S24 (silent test recordings, 14 September 2026), scored over the whole conversation in order, because with 0.2 to 0.4 s turn gaps the 0.5 to 1.6 s translation step places nearly every screen entry in the next speaker's line window:
+
+| Build | Casual, muffled room 15 dB | Casual, clean |
+| --- | --- | --- |
+| Previous detection (Silero on raw audio, 0.8 s, 30 s) | 88%: 4 entries in 47 s | |
+| GTCRN-detected, 0.3 s, 8 s (`RollingRecognizer`, model in APK assets) | **40%**, 18 entries | **7%** |
+
+Rolling decodes stayed at 48 to 227 ms; app CPU sat at 55 to 100% of 800% through the conversation with 365 to 521% peaks while Hy-MT2 loads and translates; resident memory 2.7 to 2.8 GB, as before. The remaining stress-file loss is recognition of soft, reverberant speech (34% even with perfect cuts on the desktop) and lateness of entries relative to fast turns.
+
+Direction: stop letting Silero alone decide whether anyone is talking.
+
+### Real session on the S24, 14 September 2026
+
+First recording of real use (`session-1789381673120-speech`, 120 s, GTCRN build): The developer speaking English at normal cadence, an English TV on in the background, translations played from the phone speaker. His English came through mostly right ("European Union gets a lot of that dirty work done", "There is a TV playing in the background"). The failures were Chinese lines that nobody in the room said:
+
+- The phone hearing its own Chinese speech. Streaming captions and SenseVoice both produced Chinese during and after playback (你好没关没关系姐姐, 我爱你, 你睡觉了睡了吗, 大果没有内部). The only Chinese audio in the room was the phone's; it came back so distorted that `EchoRejector` matched only 3 of 11 lines even with playback timing assumed generously. AEC3's echo return loss enhancement statistic read about 0 dB in this session and in every recording since 13 September, including trials where our canceller measurably helped, so that number does not show whether cancellation works.
+- English picked up as another language. Of 19 speech segments SenseVoice picked Cantonese once ("Hello" as 系女; forced English gives "Hello") and Japanese once (a noise); the streaming caption for the first said "HELLO". sherpa-onnx 1.13.7 reads SenseVoice's language from a config its SenseVoice recogniser cannot change at runtime (no `SetConfig` override), so re-decoding in the right language would need a second model. `LanguageGuard` instead keeps an off-pair pick only when the streaming captions showed Chinese characters during the window, and drops it otherwise.
+- Voiceprints do not separate the phone's voice from the developer's reliably here: his clear stretches score 0.77 to 0.83 against his average, but his speech over the TV only 0.42 to 0.44, level with one echo stretch (0.43); other echo stretches score 0.03 to 0.34.
+
+Replay recordings now mark playback (`playback` events with start, text and end from `OfflineSpeechModule`), so the next real session shows exactly when the phone spoke; an echo filter that keeps people who talk over the phone needs that timing.
+
+### Playback-marked speaker trials and conversation modes, 14 September 2026
+
+Speaker trial with playback marks (`family-casual` through the desktop speakers, phone speaker playback, `session-1789385272233`): rolling recognition committed the echo of long translations in clause-sized pieces (在开车早餐的限制全额签字提出意 while the phone said 这种茶很好。我早上在开车。早餐的限制。), which `EchoRejector`'s whole-utterance comparison cannot match, while genuine same-language speech overlapped playback constantly (饺子早上包的 during Chinese playback). Measuring each committed clause against the text playing at that moment separated the two offline: both real echoes scored 53 to 67% playback coverage and 0% script, no genuine line was flagged. `EchoRejector` now drops a clause that begins during playback or within 300 ms after it and is at least half made of runs from that playback (two or more Chinese characters, or English words of three or more letters, with at least three characters or two words matched). Speech that begins after playback ends is never judged by this rule. Output that was never played (speaker off, test input) is forgotten.
+
+Conversation modes replace Talk/Turns: Face to face splits the screen (the far half rotated for the other person, each half showing only what the other person said, translated) and Focus shows your words large in their language while theirs go to your headphones; a speaker toggle keeps translations off the phone speaker, and with it off headphone-bound speech plays only on connected headphones (`OutputRoutePolicy` `earbuds-private`), never falling back to the speaker.
+
+Open issues from the trials on these builds:
+
+- Accuracy in speaker trials fell: whole-conversation raw error 49% on the playback-marks build, 75% and 78% on the two trials since (same script, same room). Recognition itself is the loss, before the new JS echo rule; `LanguageGuard` dropped only two decodes. Not yet explained; acoustic trials vary between runs, so this needs repeats before a cause is assigned.
+  - Desktop replay of the three recordings (`rolling-recognition.py --clauses --silence 0.3 --max-utterance 8`, Silero on a GTCRN-denoised copy, as the app), scored in order against `family-casual`: 54%, 64% and 80%, against the phone's 49%, 75% and 78%. The phone's recognition logic reproduces on the desktop, so the loss is in the recorded audio, not a regression in `RollingRecognizer`.
+  - Trial 2 (`session-1789386533956`) is the one that ended early; it lacks the script's last line, which accounts for 2 points (73% without it). A 7.2 s merged English playback (14.8 to 22.0 s) covered "Oh wow, that smells so good…" and the next Chinese line; the desktop could not recover them either. Streaming captions ran through that stretch as one 20 s caption that never ended.
+  - Trial 3 (`session-1789387427689`) opened with English that is not in the script ("…has been reduced to 20 bus…", 7.8 s) and its Chinese translation came back as recognised speech: an outside source was audible in the room.
+  - Phone speaker level was the same in all three (raw 90th percentile -29 to -30 dBFS during playback); the quiet floor during playback was 5 to 7 dB higher in trials 2 and 3 (raw 20th percentile -45 and -43 against -50 dBFS).
+- Spoken output cannot keep up with fast turns: translations waited 10 to 19 s in the queue, five or six were waiting mid-conversation, each took 4 to 10 s to speak, and each also waited up to 1.5 s for a gap that a continuous conversation rarely gives. Louder, longer overlapping playback also masks the people talking.
+  - Cause, from the playback marks of the three speaker trials: one serial line served both listeners, and playback languages strictly alternated (English to the headphones, Chinese to the speaker, and so on), so queued translations for the same listener were never adjacent and never merged. The phone played for 53 of 70 s, 37 of 54 s and 51 of 77 s (70 to 76%), one utterance at a time. Pace increases cannot fix alternation.
+  - Change, as this design always specified: `OutputQueue` keeps one lane per destination, so headphone and speaker translations play at the same time, each merging and pacing its own backlog. Natively, `OfflineSpeechModule` tracks each utterance separately; the engine queues synthesis and `PlaybackTurns` makes only utterances on the same device take turns (with no headphones both lanes share the speaker in order). Only output the microphones can hear feeds the echo canceller (`OutputRoutePolicy.feedsEchoReference`), so headphone audio no longer interleaves into its single reference. Installed on the S24.
+  - First speaker trial on this build (`session-1789406424198`, no headphones on the phone, so both lanes took turns on the phone speaker as designed: 11 playbacks, none overlapping): 82% in order on the phone and 82% on desktop replay of the same recording, so the audio decides it. The script's speech arrived about 9 dB quieter than in the 49% trial (raw 90th percentile outside playback -42 against -33 dBFS; first 10 s -43 against -31), and alignment found speech 6.9 s in against 1.7 s. The desktop playback level or device changed between trials, so this run is not a baseline, and with no headphones connected it cannot show the concurrent lanes either.
+  - With 1MORE S22 headphones connected and the desktop speakers restored (`session-1789407202002`, `headphones-1`): whole conversation in order 29% raw, 31% on screen, against 49 to 78% in the earlier speaker trials. 17 translations were spoken (9 to the headphones, 8 to the phone speaker) against 10; queue waits were 0 to 6.2 s for the headphones and 0 to 3.3 s for the speaker, against 10 to 19 s; headphone and speaker playback overlapped for 30 s of the 72 s session, and playback ended at 67 s. The phone speaker played 53% of the session. Repeat (`session-1789407375920`, `headphones-2`): 34% raw, 35% on screen, 16 translations (9 headphones, 7 speaker), queue waits 0 to 5.3 s except one headphone wait of 9.8 s.
+  - A mid-trial Bluetooth connection (`session-1789406889165`) ended the conversation: the connection popup paused the activity, and both `SherpaRecognizerModule.onHostPause` and the `AppState` listener in `useConversation` stop capture whenever the app is not active. Listening while another screen is in front would need a microphone foreground service with a visible notification.
+- One speaker trial ended with the app on an empty resting screen before the session should have stopped; a repeat with live log capture ran to the end with no crash or process kill, so it is unreproduced. Candidates, to be measured on the casual stress file: energy-or-Silero gating with utterances bounded by clause commits and a maximum window instead of VAD silence, and an online denoiser before both detection and recognition.
+
+### Listen: Chinese to English one way, 14 September 2026
+
+The developer narrowed the focus to perfecting one direction first: Chinese heard in the room, English in the wearer's headphones and on screen, with nothing played from the phone speaker (two-way remains a product requirement). This removes the phone's own voice from the room, so echo, playback masking and per-decode language picks (Cantonese and Japanese on real audio) stop mattering.
+
+Test set: `config/test-conversations/family-zh.tsv`, 18 lines by five voices (one Shaanxi-accented voice for dialect words), names, kinship terms, dates and times, three overlaps, with a reference English translation per line. Scored in conversation order on the desktop (`rolling-recognition.py --clauses --realtime 1`, Silero on a GTCRN-denoised copy):
+
+| Change | Clean | Across the table, 15 dB |
+| --- | --- | --- |
+| App settings (auto language, 0.3 s pause, 8 s window) | 9% | 44% |
+| SenseVoice fixed to Chinese | 9% | 44% |
+| SenseVoice 2025-09-09 | 9% | 45% |
+| Agreement over 3 decodes, or a 12 s window | 9% | 44% |
+| Pause ending an utterance 0.4 / 0.5 / **0.7** / 1.0 s | 8 / 7 / **7** / 6% | 40 / 38 / **36** / 44% |
+| Dolphin-CN-Dialect on Silero phrases | | 65% |
+| SenseVoice on perfect line cuts (ceiling) | | 35% |
+
+At 0.7 s the rolling recogniser is within a point of SenseVoice's own ceiling on this audio; what remains is hearing soft, reverberant speech, worst on the dialect voice (恁都饿了吧 as 那都过里吧, 得劲不得劲 as 得接不得接) and short replies.
+
+Translation (`translation-bench.py --script family-zh`, Hy-MT2 Q4 on the reference Chinese): without context most lines were right but pronouns and tense slipped ("那天我正好休息，我去接吧" as "That day I was off work, so I went to pick him up") and dialect was read as Mandarin (得劲不得劲 as "is it effective", 中中中 as "Mmhm"). The previous two lines as context fixed pronouns and tense; a short Henan glossary in the prompt fixed the dialect words ("Is it tasty or not?", "Okay"). With both, 17 of 18 lines kept their meaning, median 539 ms on 8 desktop threads.
+
+Built: a Listen mode (first in the mode switch) where SenseVoice loads with language `zh` and a 0.7 s pause (`RollingRecognizer.LISTEN_SILENCE`), phrases are not split by script (so "the developer 喝啥" stays one line), direction is fixed, every translation goes to headphones only (`earbuds-private`), and the screen shows English large with the Chinese as heard beneath. Translation requests now carry the previous two lines in the same language in every mode, and `TranslationPrompt` adds the glossary for Chinese to English. Stutter collapsing (three identical characters to one, added for the streaming caption model) no longer touches sentence-model text, where it deleted 来来来 and 中中中.
+
+Silent on-phone test of Listen (family-zh pushed as test input, `session-1789408760393-file`): recognition 8% in order (desktop 7%), 32 entries for 18 lines because commits are clause by clause, 来来来 and 中中中 kept ("Okay, okay, okay."). Two translation faults: the model translated its context ("中午吃的撒" as "The dumplings are about to be cooked. You must be hungry now."), and each clause took 1.6 to 2.8 s against 0.4 to 1.5 s before, because the full glossary and context made every prompt about 117 tokens.
+
+Prompt variants on that session's 32 clauses, desktop, 4 threads, greedy decoding with repetition penalty 1.05 as on the phone:
+
+| Prompt | Mean prompt | Mean time | Notes |
+| --- | --- | --- | --- |
+| Full glossary, plain context (as built) | 117 tokens | 582 ms | "中午吃的撒" as "The dumplings eaten at noon.": context leaks in |
+| **Matched glossary entries, context labelled 前文（仅供参考，不要翻译）** | **43** | **395 ms** | no leak; "Where did she get in?", "She is studying medicine", "OK, OK, OK" |
+| Previous lines as earlier chat turns (sampled run) | 78 | 794 ms | pronouns mixed ("should I drink") |
+| Matched glossary entries, no context | 22 | 342 ms | "Where did you get in?", "Zhong zhong zhong" |
+
+`TranslationPrompt` now uses the second: only dialect words present in the line or its context are explained, and context is marked reference only.
+
+On the phone with that prompt (`session-1789409418497-file`, silent test input): translation median 927 ms per clause (489 to 1557 ms) against about 2.2 s, recognition still 8%, and no context leak ("中午吃的撒", itself misheard for 啥, as "Sand is eaten at noon"). A new leak: the glossary was translated. "中中中，" became "Okay, okay, okay; what = what; white = don't." because 啥 and 白 (from 白酒) in the context added their entries, and the model rendered the list.
+
+Replacing the glossary with a rewrite of unambiguous dialect words in the translator's input (恁→你们, 得劲→好吃, 木有→没有, 明儿个/后儿个/夜儿个/今儿个→明天/后天/昨天/今天, and 中 standing alone as 行: 中, 中中中, 中不中, never 中午), context still reference only. Desktop, greedy, 4 threads:
+
+| Input | Installed prompt (matched glossary) | Rewrite |
+| --- | --- | --- |
+| Phone session's 32 clauses | 43 tokens, 388 ms | 38 tokens, 295 ms |
+| family-zh reference lines | 64 tokens, 607 ms | 51 tokens, 492 ms |
+
+Meanings matched or improved ("恁都饿了吧" as "Are you all hungry?", "中中中，那就喝茶" as "Okay, then let's have tea") and no glossary text can reach the output. 得劲→好 gave a vague "How's that?", so 得劲 is rewritten as 好吃, right at meals and wrong where it means comfortable. `TranslationPrompt.plain` implements it; the screen keeps the words as heard.
+
+On the phone with the rewrite (`session-1789409772129-file`): no glossary leak ("中中中，" as "Okay, okay, okay."), median 892 ms, but the garbled clause "中午吃的撒。" still rendered its context ("It's time to eat lunch. Alright, you must be hungry now."). Every leak was far longer than its source, so `TranslationPrompt.suspicious` flags an English translation with more than 1.5 words per Chinese character plus two, and `LlmTranslatorModule` translates that clause again without context. Next run (`session-1789410090527-file`): one clause retried ("The food eaten at noon."), no leaks in 32 entries, recognition 8%, translation median 929 ms (539 to 2085 ms, the maximum being the retry).
+
+Focus mode was removed at the developer's direction (14 September 2026): Listen replaces it. The modes are Listen, Face to face and Type.
+
+Across the table on the phone (`family-zh-casual`, silent test input): the first run stopped 20 s in because the phone was tapped mid-session; switching mode unmounted the conversation, ending it and discarding its transcript, which also explains the earlier "empty resting screen". Mode and language controls are now locked while a conversation starts or listens. Rerun (`session-1789410616723-file`, 27 touches during the session, all ignored): full length, recognition 43% in order against 36% on the desktop, translation median 1037 ms. The length guard missed a leak: "那天我这好就不题，我就接吧。" (12 characters) as "On the afternoon of the 18th at around 3 PM, Gao Hong Station." (11 words), a copy of the two translations before it. Every leak seen so far repeats earlier translations, which only the session knows, so the guard moved there: `repeatsEarlier` flags a translation containing at least 60% of the words of one of the previous two translations (three words or more), and `ConversationSession` retranslates that clause without context. The native length guard was removed. Rerun (`session-1789410937436-file`): 28 translator calls for 27 entries, one retry, the leaked clause now rendered as itself ("That day, I won't mention my good state; I'll just continue."), no leaks, translation median 869 ms (480 to 2040), recognition 43%.
+
+### Listen: recognisers, gain, live rooms and speech delay, 14 September 2026
+
+Perfect line cuts on family-zh (desktop, 4 threads; RTF is decode time over audio time):
+
+| Recogniser | Clean | Across the table | RTF | Size |
+| --- | --- | --- | --- | --- |
+| SenseVoice int8 2024-07-17 (app) | 6% | 35% | 0.02 | 228 MB |
+| Paraformer-zh int8 2025-10-07 | 7% | 42% | 0.02 | 238 MB |
+| FireRedASR2 CTC int8 | 4% | 35% | 0.17 | 776 MB |
+| **FireRedASR2 AED int8** | **1%** | **23%** | 0.28 | 1.23 GB |
+| FunASR-Nano int8 | 3% | 37% | 0.15 | about 1 GB |
+
+FireRedASR2 AED recognised the dialect voice (恁都饿了吧, 那天我正好休息我去接吧) where SenseVoice failed; its phone speed and memory beside Hy-MT2 are unmeasured.
+
+The phone scored 43% on the across-the-table file against 36% for the desktop reference. A slower decoder does not explain it (36% with decode time charged at 3 and 5 times). Replaying the phone's own recording: raw channel 38%, processed channel 41%. InputGain was the cause: recognising gained audio scored 42% against 35-36% ungained on the desktop, while SenseVoice barely cared about level (37% at -10 dB, 38% at -20 dB). Detection is better with gain (38% against 40% at -20 dB when only detection changed). SenseVoice now decodes the audio before gain and detection hears the gained copy; the phone then scored 38%.
+
+Live room, Listen, family-zh through the desktop speakers, 1MORE S22 headphones on the phone: first run 20% in order, but the first line was lost because InputGain rose 15% a frame from +0 dB and took about 3 s to reach +23 dB, so detection never heard it. The first speech frame now sets the gain directly. Second run: first line kept, 32% in order (live runs vary), committed text finished a median 0.3 s after each line (90th percentile 2.3 s), screen entries 1.6 s (3.4 s), translation queue wait plus model a median 1.2 s (2.8 s).
+
+`scripts/score-latency.py` aligns committed text to the whole script and reports when each line's last matched unit arrived after the line was spoken (absolute values run about 0.7 s early because synthesised lines end in silence). With it, the pause ending an utterance in Listen is 0.5 s rather than 0.7 s: 0.7 s gained 2 points but finished slow lines 0.3 s later and merged speakers into one entry in the live room.
+
+Speech in headphones fell 5 to 11 s behind (The developer: "massive delay between whats being said and the tts"). Each spoken translation waited up to 1.5 s for a gap in the room, was ducked for nearly its whole length, and held the queue after its audio ended: a 1.5 s line took 4.9 s between playback marks, and longer lines 1.8 to 2.0 s more than their audio, because PcmPlayer waited for the Bluetooth head position to reach the last frame with a 3 s limit. Listen no longer waits for a gap, headphones are never ducked, and the drain waits only for the unplayed audio plus 250 ms.
+
+Third live run with those changes (`session-1789413573982-speech`): 11% in order, 12% on screen, entries finished a median 3.6 s after each line. Speech was still late: the drain log read "head 0 of 99232" for every utterance, so on the 1MORE S22 over Bluetooth the head position never moves, every utterance still waited the 3 s limit, and each held the speech queue for its audio plus 3 s (4.1 s of audio over 7.0 s), leaving the next translation waiting 4 to 7 s. The drain now judges remaining audio by the clock: audio length minus the time since play(), plus 250 ms.
+
+Fourth live run (`session-1789413793657-speech`): drains of 262 to 383 ms, queue waits 0 to 3.05 s (against 4 to 11 s), 21 translations spoken against 10, playback marks matching audio length, recognition 16% in order, screen entries finished a median 1.6 s after each line (90th percentile 3.0 s).
+
+FireRedASR2 AED on the S24 as the rolling recogniser (developer candidate in `recognition-candidates/fire-red-asr2`, silent across-the-table input, `session-1789414070093-file`): 21% in order against 38% for SenseVoice on the same input, including 那天我正好休息我去接吧 and 奶奶我们中午就吃了点面条早就饿了 exactly. Decodes took a median 1353 ms (90th percentile 1945 ms, maximum 2783 ms) for a median 2.2 s window, against 48 to 227 ms for SenseVoice, so screen entries finished a median 5.5 s after each line (90th percentile 6.2 s, worst 9.3 s). App memory peaked at 4.06 GB PSS against about 2.9 GB with SenseVoice. Desktop rolling bench at real-time cost: 3% clean, 27% across the table. As a rolling recogniser it is too slow for fluid conversation on this phone; a single decode per finished utterance is the next thing measured.
+
+Decoding once per utterance (`rolling-recognition.py --finish-only`), desktop with decode time charged at the phone's measured speed (2.4 times for FireRed, 2 times for SenseVoice), 0.5 s pause, 8 s window; latency is when a line's last unit was committed after the line was spoken, running about 0.7 s early:
+
+| Recogniser and mode | Clean | Across the table | Line finished, median / 90th percentile |
+| --- | --- | --- | --- |
+| FireRedASR2 AED, rolling | 2% | 24% | 3.1 / 5.5 s |
+| FireRedASR2 AED, once per utterance | 2% | 24% | 2.2 / 3.8 s |
+| SenseVoice, rolling | 7% | 38% | 0.1 / 0.4 s |
+| SenseVoice, once per utterance | 7% | 35% | 0.1 / 0.4 s, worst 3.2 s |
+
+Rolling agreement buys a slow recogniser nothing and builds a backlog, so candidates (FireRed, Qwen3) now decode once per utterance on the phone; SenseVoice keeps rolling for its short worst case.
+
+On the S24, FireRed once per utterance (`session-1789414704061-file`, silent across-the-table input), against SenseVoice rolling on the same input (`session-1789412685532-file`):
+
+| | SenseVoice rolling | FireRedASR2 AED once per utterance |
+| --- | --- | --- |
+| In order | 38% | 21% |
+| Committed text finished, median / 90th percentile / worst | 0.4 / 0.6 / 2.8 s | 1.4 / 2.0 / 5.2 s |
+| Screen entry finished, median / 90th percentile / worst | 1.3 / 3.3 / 5.0 s | 2.8 / 4.5 / 7.5 s |
+| Decode | 48 to 227 ms | median 1271 ms, maximum 2050 ms for up to 5.8 s of audio |
+| Peak app memory | about 2.9 GB | 3.86 GB |
+
+FireRed makes 45% fewer recognition errors for about 1 to 1.5 s more delay per line; the choice is the developer's.
+
+The developer chose FireRed. It ships as the Chinese listening pack (`config/listen-model.json`, pinned to one Hugging Face commit with sizes and SHA-256, installed from Settings into `recognition-models/`), used by Listen when present; Face to face keeps SenseVoice. First live room trial with the pack (`session-1789415192479-speech`): the log confirmed the listening pack, but decoding once per utterance with an 8 s window waited for pauses that a busy table does not give, so entries merged two or three speakers ("…得劲不得劲对了你舅舅说下个礼拜三要来洛阳") and finished a median 6.4 s late (90th percentile 11.0 s); 26% in order with three lines missing, decodes a median 1.8 s, peak memory 4.04 GB, and one entry was a bare "<sil>" token (now removed in `cleanRecognized`).
+
+Two fixes were measured on the desktop at the phone's decode speed, including a replay of that room recording:
+
+- SenseVoice segmenting and FireRed re-decoding each committed clause's span (`rolling-recognition.py --refine-fire-red`) was worse: clean 10% against 7%, across the table 43% against 38%, room 21% against 22%, plus 1.3 to 2.2 s. SenseVoice timestamps cut clauses mid-syllable, so FireRed repeated edge words ("高铁 / 高铁东站").
+- Bounding the utterance instead:
+
+| FireRed once per utterance | Room recording | Across the table |
+| --- | --- | --- |
+| 0.5 s pause, 8 s window | 15%, 3.0 / 7.0 s | 24%, 2.2 / 3.8 s |
+| **0.5 s pause, 4 s window** | **15%, 0.6 / 2.2 s** | **26%, 2.0 / 2.9 s** |
+| 0.3 s pause, 4 s window | 16%, 0.3 / 1.9 s | 32%, 1.5 / 2.8 s |
+| 0.5 s pause, 6 s window | 19%, 1.6 / 5.4 s | 24%, 2.0 / 3.7 s |
+
+(accuracy in order; line finished median / 90th percentile.) SenseVoice rolling on the room recording scored 22%. FireRed now cuts at 4 s when nobody pauses; SenseVoice keeps 8 s.
+
+Live room with the 4 s window (`session-1789416068927-speech`): 23% in order (19% on screen), committed text finished a median 1.6 s after each line (90th percentile 3.2 s) against 3.5 s (8.7 s) with the 8 s window, screen entries 3.5 s (7.0 s) against 6.4 s (11.0 s); decodes a median 1381 ms, speech queue waits a median 1371 ms, peak memory 3.85 GB. Dialect and names came through ("嫩都饿了吧中午吃的啥" as "Are you all hungry? What did you eat for lunch?", and the visitor's name in capitals). SenseVoice's live entries were 1.6 s (3.0 s), so FireRed still costs about 2 s on screen; translation and the speech queue are now the larger share of it.
+
+### Male and female voices, 14 September 2026
+
+The developer asked for translations to be spoken in a male or female voice matching the speaker. Voice gender was judged from pitch on the first 1.5 s of each scripted line (the app would judge a clause early). A `voices-zh` set adds 14 labelled Chinese voices (6 male including a child's voice, 8 female including the Liaoning and Shaanxi dialect voices).
+
+| Estimator | voices-zh | voices-zh across the table | family-zh | Room recording |
+| --- | --- | --- | --- | --- |
+| Autocorrelation, 165 Hz | 12 of 14 right | 11 of 14 | 14 of 18 | 13 of 18 (octave errors: 74 Hz for a woman, 314 Hz for a man) |
+| YIN, 165 Hz | 11 right, 2 wrong, 1 undecided | 7 right, 1 wrong, 6 undecided | 14 right, 4 wrong | 6 right, 1 wrong, 11 undecided |
+
+Adult men read 106 to 163 Hz and women 208 to 340 Hz. Nearly every error is Yunxi, a young male voice at 168 to 246 Hz, or Yunxia, a child's voice at 246 to 400 Hz: pitch cannot separate those from women. YIN abstains rather than pick a harmonic, which suits pooling a speaker's clauses: an abstention can fall back to their earlier clauses, a wrong verdict gives them the wrong voice. `PitchGender` implements it.
+
+The S24's speech engine is Google's (`com.google.android.tts`, the only engine). Installed offline voices: US English `iob`, `iog`, `iol`, `iom`, `sfg`, `tpc`, `tpd`, `tpf` and `msm00013`; British English `gba`, `gbb`, `gbc`, `gbd`, `gbg`, `rjs`; Mandarin `ccc`, `ccd`, `cce`, `ssa`. Android reports no gender for them, and the app took the first match by name (`en-US-language`). Their genders are measured rather than assumed: a developer-only probe (`files/voice-probe.txt`) renders one sentence per voice to a file without playing it. Median pitch (YIN, autocorrelation agreeing within 15 Hz):
+
+| Locale | Male | Female |
+| --- | --- | --- |
+| US English | `iol` 139 Hz, `iom` 142, `tpd` 136, `tpc` 152 | `iog` 246 (also `en-US-language` and `msm00013`, the voice the app has always used), `sfg` 222, `tpf` 216, `iob` 206 |
+| British English | `gbd` 108, `rjs` 132, `gbb` 154 | `gba` 219 (also `en-GB-language`), `gbc` 200, `gbg` 232 |
+| Mandarin | `ccd` 158, `cce` 165 | `ccc` 225, `ssa` 271 |
+
+Every translation has so far been spoken in a female voice.
+
+Built: `RollingRecognizer` estimates each committed clause's pitch with `PitchGender` (YIN at 8 kHz) and sends it with the text; `genderFromPitch` in the session turns it into `voiceGender` when at least 12 frames were voiced; the speech job carries it, queued lines merge only within one voice gender, and `VoiceGenderPolicy` picks `en-us-x-iol` for men and `en-us-x-iog` for women (then the other measured voices of that gender), keeping the default when the gender is unknown or no such voice is installed.
+
+Silent phone test with FireRed (`session-1789417558708-file`, family-zh): recognition 4% in order. Every clause from the three female voices was judged female; Yunjian's clauses were judged male four times and undecided once ("他们几号到"); all four of Yunxi's clauses were judged female, as his 168 to 246 Hz pitch predicted; one two-character clause ("好吃") was undecided.
+
+Listen now speaks during test-recording runs, since its speech only ever goes to headphones. Next silent run (`session-1789417833456-file`, no headphones connected, so nothing played): recognition 4%, and the phone log confirmed the choice per utterance: 17 for `en-us-x-iog-local` (female), 4 for `en-us-x-iol-local` (male), 2 for the default `en-US-language` (undecided).
+
+### Listen, English to Chinese, 14 September 2026
+
+The developer's approach: perfect each one-way channel, then two-way. `config/test-conversations/family-en.tsv`: 16 lines by four US and British voices (casual phrasing, a Chinese name, kinship terms, dates), with reference Chinese.
+
+Perfect line cuts: SenseVoice fixed to English 3% clean, 35% across the table; SenseVoice auto 2% and 39%; FireRedASR2 3% and 67%, drifting into invented Chinese on soft English ("WHAT TIME ARE YOU LIVING蜘蛛侠很忙"). FireRed is now loaded only when listening for Chinese.
+
+Rolling SenseVoice-English at phone speed (in order; line finished median / 90th percentile): 0.3 s pause 4% clean, 35% across the table (0.2 / 0.5 s); 0.5 s 3%, 32% (0.5 / 0.7 s); 0.7 s 3%, 36% (0.5 / 1.6 s, one line lost). The 0.5 s Listen pause suits both directions.
+
+Hy-MT2 English to Chinese, greedy: with the previous two lines as reference-only context it kept numbers and dates ("这里肯定有一百个", "十五号" where no context gave "第十五天") at 844 ms mean against 710 ms; both lost food context in "We're never going to finish all of this tonight" ("完成所有事情") and wrote Xiaoyu as 小宇. `repeatsEarlier` now compares Chinese by character pairs, since a whole Chinese sentence was one word and the leak guard could never fire for this direction.
+
+On the S24 (silent test input, languages swapped with `acoustic-trial.ps1 -Swap`, SenseVoice-English): clean `family-en` 5% in order, screen entries finished a median 1.1 s after each line (90th percentile 1.7 s); across the table 38% (desktop 32%), 1.3 s (1.9 s). Chinese voices were chosen by gender: `cmn-cn-x-ccd` for men and `cmn-cn-x-ssa` for women, and on the clean run about 2 of 30 decided clauses got the wrong one. Clause commits at every comma split lines into separate entries and utterances ("Okay," / "everyone," / "let's eat before it gets cold."), as Chinese did with "奶奶，" and "妈，".
+
+Holding every piece for a join window (`stitchMs`) had made 30 of 31 turns slower, so only short pieces (three words or characters at most) wait now (`shortStitchMs`). With an 0.8 s window English went from 33 to 31 entries ("No way, That's brilliant.", "Okay, everyone,") with latency unchanged, but most fragments stayed alone. Time from a short piece to the next commit on the S24: pieces ending in a comma ("Wow,", "Seriously, though,", "No way,", "Honestly,", "Okay,", "everyone,") were continued after 0.5 to 1.6 s; short complete sentences ("Good idea.", "Which university?", "Henan University.", "after breakfast.") were followed after 1.4 to 4.2 s, usually by another speaker. Only short pieces ending in a comma now wait, for up to 1.7 s. FireRed writes no punctuation, so its pieces are never held.
+
+With that rule (`session-1789420940170-file`, clean `family-en`): 30 entries, recognition 5%; "Wow, it smells amazing in here.", "Seriously, though, how many did she make?" (说真的，她做了多少个呢？), "No way, That's brilliant." and "Honestly, I could eat another 10 of these." (说实话，我还能再吃10个。) each became one entry; screen entries finished a median 1.3 s after each line (90th percentile 1.8 s) against 1.1 s (1.6 s). "Okay," joined "everyone," but the joined piece was released instead of waiting for "let's eat before it gets cold."; a joined piece that still ends mid-clause now keeps waiting.
+
+Open: Yunxi-like young male voices and children read as female by pitch; judging a speaker's gender across all their clauses through the voiceprint tracker would keep one person's voice consistent but would not fix a high-pitched man.
+
+### Abstention was giving men a woman's voice, 16 September 2026
+
+The developer reported that male and female voices were wrong, and separately that his chosen voices were not
+used. They are one fault. `scripts/pitch-bench.py` scores the shipped `PitchGender` on the 14 labelled
+voices, clean and through `across_the_table`, with non-speech controls; it reproduced the table above
+exactly (11 right, 2 wrong, 1 undecided clean).
+
+| PitchGender | voices-zh clean | Across the table |
+| --- | --- | --- |
+| YIN, first dip under 0.15 only | 11 right, 2 wrong, 1 undecided | 8 right, 2 wrong, 4 undecided |
+| YIN with the paper's step 4, bounded | 12 right, 2 wrong, 0 undecided | 12 right, 2 wrong, 0 undecided |
+
+Every failure was a man. Across the table the six male voices scored 0 right, 2 wrong and 4 undecided
+while all eight female voices were right, and the men's voiced-frame counts were 4, 7, 7 and 10 against
+the 12 needed. The room noise `across_the_table` adds is loudest low down, exactly where a man's
+fundamental sits, so YIN's cumulative mean normalised difference never dipped under its 0.15 threshold
+and those frames were discarded. An undecided clause keeps the phone's default voice, which is
+`en-US-language` (`iog`, 246 Hz, a woman's), so men were being given a woman's voice by abstention alone.
+
+Step 4 of the paper (de Cheveigne and Kawahara) takes the global minimum when nothing passes the
+threshold. Unconditionally that judged white noise as a 122 Hz man, so it is bounded by how aperiodic the
+frame is: the labelled voices across a table read 0.13 to 0.56, worst of them the men, while white noise
+and room rumble read 0.86 and 0.88, and a 50 Hz hum is refused outright. `APERIODIC_MAX` sits at 0.7, in
+that gap. The two remaining errors are Yunxi and Yunxia, the pair pitch cannot separate. A sustained music
+chord is still judged (0.42 aperiodicity, genuinely periodic); keeping music out belongs to the voice
+detector, not to pitch.
+
+The second half of the fault: `useConversation` looked the chosen voice up by the speaker's gender, so a
+clause with no verdict passed no choice to native at all and fell through to the default voice. Settings
+were therefore ignored exactly as often as the pitch abstained, which in a live room was 11 of 18 clauses.
+`chosenVoiceFor` now falls back to the women's choice when there is no verdict: the same voice the app
+would have used anyway, but the one that was actually picked.
+
+`PitchGenderTest` existed but was never in the host runner, so none of this was caught; it runs now.
+
+### Listen in a live room, both directions, 15 September 2026
+
+Clean files played through the desktop speakers into the S24, everyday echo cancellation, no headphones connected so nothing was spoken aloud.
+
+English to Chinese (`session-1789465790211-speech`, `family-en`, SenseVoice-English, short-piece joining): recognition 10% in order, screen entries finished a median 0.9 s after each line (90th percentile 1.4 s, worst 2.1 s), no line lost. Joining held live: "Seriously, though," and "how many did you make." became one entry (说真的，你做了多少个呢？). No entry mixed speakers; the per-window screen score (109%) only reflects entries landing one window late. Misheard: "Xiaoyu" as "It's down", "auntie" as "Any"; "finish all of this tonight" still translated as work (完成所有工作).
+
+Chinese to English (`session-1789465974985-speech`, `family-zh`, FireRedASR2): recognition 22% in order for finals, 21% for entries, against 23% in the last live run; entries finished a median 2.4 s after each line (90th percentile 4.3 s, worst 7.6 s), 2 lines lost, against about 1.6 s before. Most of the extra delay is one translation of 5.4 s (usual 0.9 to 1.7 s) that the next line queued behind; the log does not say whether the leak retry fired or the recogniser competed for CPU, so retries should be logged. The joining rule cannot be the cause, since FireRed pieces carry no commas. Misheard: "对了，你舅舅说下个礼拜三要来洛阳" as "锻炼正常", "几号到" as "警告道", and "奶奶" attached to the end of the previous speaker's line.
+
+Open for Listen: the phone scores 43% on the across-the-table file against 36% for the desktop reference with the same settings (CPU contention with Hy-MT2 is a candidate, unmeasured); misheard names ("jerry美" for the developer, "It's down" for Xiaoyu); occasional slow translations stalling the Chinese queue; and a test with real people in a real room.
+
+### Detection decides hard audio, 16 September 2026
+
+Scored in conversation order on the desktop at the phone's decode speed (`rolling-recognition.py --realtime 1`,
+`score-latency.py`), Silero on a GTCRN copy denoised frame by frame as the phone does, 0.5 s pause, 4 s window.
+FireRed decodes each utterance once (`--finish-only`), as the phone does; English rolls with SenseVoice.
+
+| Setting | Across the table, 15 dB | Clean Chinese | English |
+| --- | --- | --- | --- |
+| Detection on the plain channel (what earlier benches did) | 38% | | |
+| Detection on the denoised copy (what the phone does) | 26%, median 0.7 s | 3%, 0.3 s | 3%, -0.2 s |
+| Recogniser fed the denoised audio too | 40%, 3 lines lost | | |
+| Silero **or** a level gate (hybrid), 0.5 s | **22%**, 0.7 s | **2%**, 0.7 s | 7% |
+| Hybrid, 0.7 s | 24%, 90th 2.6 s | | |
+| Silero only, 0.3 s | 32% | | |
+| Silero only, 0.7 s | 25%, 90th 2.8 s | | |
+
+- **Detection, not the model, is most of the hard-audio loss**: the same FireRed decode goes 38% to 26% purely by
+  detecting on the denoised copy, and to 22% by opening an utterance when either Silero or a level gate hears speech.
+- **Denoised audio is worse to recognise**, now confirmed for FireRed (40%, three lines lost) as it was for SenseVoice.
+  GTCRN stays detection-only.
+- **On the bench the gate helped only where an utterance is decoded once.** Rolling English went 3% to 7% with it,
+  because a re-decoding recogniser recovers a late onset while a decode-once recogniser cannot. It was built,
+  A/B tested on the phone, and removed: see below.
+- The earlier note that the energy gate is harmful was measured with SenseVoice rolling and an 8 s window; it holds
+  there and not here.
+
+On the phone the gate lost, so it was removed. Silent digital input, `family-zh-casual`, same build except the
+gate (`score-latency.py`, in order): gate off 22% with entries at a 90th percentile of 1.7 s and nothing lost; gate on
+the detection copy 24%, 3.2 s, one line lost; gate on the recogniser's own pre-gain signal as the bench does 23%,
+2.9 s; a repeat of that 23%, 3.1 s. Recognition differences are inside run-to-run noise, the added delay is not: the
+gate holds an utterance open through turn gaps, which the 8 s-window note above already recorded. Two lessons kept:
+a desktop win on synthetic audio is not a phone win, and a level gate cannot sit downstream of InputGain, which moves
+the signal 20 to 30 dB.
+
+Sources: [Silero VAD](https://github.com/snakers4/silero-vad); GTCRN, [Rong et al.](https://arxiv.org/abs/2306.10231);
+[FireRedASR2S technical report](https://huggingface.co/papers/2603.10420) (3.05% CER on Mandarin benchmarks, 11.67%
+across 19 dialect and accent sets, so dialect and room audio, not the model, are the limit here);
+[FireRedASR2-AED model card](https://huggingface.co/FireRedTeam/FireRedASR2-AED);
+LocalAgreement commits, [Macháček et al. 2023](https://arxiv.org/abs/2307.14743);
+combining recognisers, [ROVER, Fiscus 1997](https://ieeexplore.ieee.org/document/659110/) (up to about 5% relative over
+the best single system), which is the obvious route if a second opinion on silent decodes is ever needed.
+
+### How much room noise Listen survives, 16 September 2026
+
+Desktop speakers into the S24, `family-zh`, current build. The signal-to-noise ratio is read from the app's own
+level line (`input` against `noise`) rather than assumed, and playback volume is the only thing changed.
+
+| SNR at the microphone | Recognition, in order | Entries behind speech |
+| --- | --- | --- |
+| 12 to 17 dB | 8% | median 0.5 s finals |
+| 10 to 14 dB | 10% and 11% over two runs | median 1.6 to 2.0 s |
+| 7 to 11 dB | 19% | median 1.4 s finals |
+| about 5 dB (`family-zh-casual`, noise already mixed in) | 75%, 10 of 18 lines produced nothing | 6.2 s |
+| about 2 dB | nothing recognised at all | |
+
+- **Listen is reliable above about 12 dB at the microphone and collapses below about 7 dB.** That is the operating
+  envelope to design around, not a property of any one model: the same audio digitally, without the room, scores 22%
+  where the room gives 75%.
+- **The earlier live room run at 22% (15 September) was a bad run**, not a regression: two repeats of the same build
+  and script today gave 10% and 11% with nothing lost. Acoustic trials vary, so a single run decides nothing.
+- Short tail windows still decode as silence (4 in a clean run, 13 in the 5 dB run), but with enough signal they cost
+  nothing: no line was lost in either 10% run.
+- What this points at, in order: get the microphone closer to the speaker (a phone on the table beats a phone in a
+  pocket), then a multi-microphone front end, since at 5 dB the single channel simply does not carry the words. GTCRN
+  denoising is already ruled out for recognition itself, twice.
+
+### What sets translation time, 16 September 2026
+
+Each translation now logs its output length as well as its duration, because one 14-character line took 10.7 s
+where its neighbours took about 1.1 s and nothing else was logged during it. With that in place, on the S24 a
+12-character Chinese line produces 50 to 70 characters of English in about 1.5 s, so generation runs at roughly
+40 characters a second and duration tracks output length. Hy-MT2 is decoded greedily on 4 threads.
+
+Threads, on `family-zh-casual` through silent digital input, same build otherwise (median of 19 calls, and screen
+entries in order):
+
+| llama.cpp threads | Model per call | Entry finished after the line | Recognition |
+| --- | --- | --- | --- |
+| 3 | 1.48 s | median 2.8 s, 90th 4.0 s | 22% |
+| **4 (kept)** | 1.42 s | median 2.9 s, 90th 4.6 s | 22% |
+| 6 | 3.33 s | median 15.8 s, 90th 19.6 s | 22% |
+
+Six threads is not faster but far slower: FireRed decodes on its own thread at the same time, and the S24's cores
+are already busy, so the two contend. Three and four are the same within noise, so four stays. Recognition is
+untouched by any of this, as expected.
+
+### Where the Chinese Listen loss is, 16 September 2026
+
+The live room run of 15 September scored 22% in order on the phone while its own recording, replayed with the
+phone's settings, scores 7 to 8%. Ruled out, each by replaying that recording: the cutoff length (decode once
+per utterance at phone speed, 4 s 8% at a median 0.2 s, 6 s 7% at 1.1 s, 8 s 6% at 1.8 s, so 4 s stays), decode
+speed (charging 2x and 3x leaves error at 8% and only adds latency), the audio channel (the recorder stores what
+the recogniser decoded), and detection (Silero on a GTCRN copy, denoised whole-file or frame by frame with the
+streaming denoiser as the phone does: 7%, same text). An earlier sweep that rolled the recogniser was discarded:
+the phone decodes FireRed once per utterance, so it measured something the phone never does.
+
+What the phone lost were three whole utterances recorded as `<sil>` that the same audio decodes as speech
+(爸，他明天要开车…, 对了，你舅舅说…, 表妹今年考上大学了). Finishing decodes now log their window, and a short
+tail window does return silence: `decode finish window 1200 ms, 19200 samples, 5 chars, silence`.
+
+Silent digital input, same script and build (`session-1789554767727-file`): recognition 4% in order, finals
+finished a median 0.8 s after each line (90th 1.5 s), screen entries 2.1 s (90th 3.2 s, worst 4.9 s). So
+translation adds about 1.3 s: Hy-MT2 took 0.7 to 1.9 s per line, and the one line that repeated its context cost
+both attempts, 1.92 s then 1.91 s, which the timing log now reports. The room, not the pipeline, is what
+separates 4% from 22%; a live speaker run is needed to chase it further.
+
+Qwen3-ASR gained on the dialect lines (恁来啦 25% against 50%, 得劲不得劲 0% against 25%, 坐这儿 25% against 25%, 明儿个就走 50% against 75%) and wrote the visitor's English name correctly; both merged the overlapping turn. Hotwords made it print the hotword list over silent audio, sherpa-onnx issue #3509, fixed by PR #3907 (merged 31 August 2026), which the app's 1.13.7 runtime predates. Phone speed and memory are unmeasured: its 721 MB autoregressive decoder would sit beside Hy-MT2 (1.13 GB) and the current recognisers.
+
+Sources: [Dolphin-CN-Dialect](https://arxiv.org/html/2605.08961), [DataoceanAI models](https://huggingface.co/DataoceanAI), [Qwen3-ASR report](https://arxiv.org/html/2601.21337v1), [sherpa-onnx Qwen3-ASR](https://k2-fsa.github.io/sherpa/onnx/qwen3-asr/pretrained.html). Published dialect sets are not the family; real family recordings decide.
+
+Speech output: Android's system voice synthesises an utterance in about 440 ms (RTF 0.058) in VoicePing's benchmark, while Kokoro int8 ran at RTF 2.4 on Android, so a neural voice would be slower, not faster. The 4 to 6 s per translation measured on the S24 is spoken length, which the scheduler's merging and pace address. [VoicePing](https://voiceping.net/en/blog/research-offline-tts-eval/), [Picovoice](https://picovoice.ai/blog/on-device-tts/)
+
+Echo: WebRTC added a neural residual echo estimator to AEC3 in late 2025, but no trained model is published; a developer asking which model file it expects had no answer. [discuss-webrtc](https://groups.google.com/g/discuss-webrtc/c/8Hx3RGtTY8s)
+
+### Phone memory with every model loaded, 13 September 2026
+
+`dumpsys meminfo` every 5 s during a silent test-recording session (streaming Zipformer, SenseVoice, voiceprints, AEC3, Hy-MT2 Q4_K_M): about 260 MB PSS while idle in the app, 2.87 to 2.95 GB PSS once the conversation ran (native heap 1.65 GB, most of it the translation model), falling to 2.6 GB after the session. The S24 reports 11.35 GB total and 3.63 GB available at the end. A further dialect recogniser fits only with care: Qwen3-ASR int8 would add roughly 1 GB, Dolphin-CN-Dialect base about 0.45 GB before export overhead.
+
+### Overlapping speech, 13 September 2026
+
+No deployable phone solution for two people talking at once was found. sherpa-onnx's source separation models (Spleeter, UVR) split music from vocals, not talkers; its diarization (pyannote segmentation plus the embedding models already in the app) labels speakers but does not recover overlapped words. An August 2026 target-speaker pipeline built on Diart and pyannote reached about 1 s latency but its authors say that latency "poses an obstacle" to parsing overlapping speech, and its code is only on request. TF-MLPNet separates speech in 6 ms chunks on a hearable accelerator, with no weights published. An ONNX port of pyannote 3.1 (MIT) handles overlap only offline. Overlap stays an open research gate; the practical lever remains a second input (earbud microphones or a separate phone) rather than a model. Sources: [target speaker pipeline](https://arxiv.org/html/2608.17972v1), [TF-MLPNet](https://arxiv.org/abs/2508.03047), [pyannote-onnx-extended](https://github.com/samson6460/pyannote-onnx-extended), [sherpa-onnx separation](https://k2-fsa.github.io/sherpa/onnx/source-separation/index.html).
+
+Dolphin-CN-Dialect's 0.1B streaming checkpoint is a 447 MB PyTorch file (`base.cn.streaming.pt`) run through the `dataoceanai-dolphin` package; the 0.4B streaming file is 1.78 GB. Neither has an ONNX or sherpa-onnx export yet.
+
+### Speaker trial with Hy-MT2 and pausing playback, 13 September 2026
+
+Screen error 73%, not comparable with earlier runs: the raw microphone channel contains English speech that is not in the script ("Awesome, and then this is a called Donna."), so other audio was playing in the room during the last lines. Two findings still hold. Hy-MT2 translated each clause in 0.29 to 1.41 s on the phone. Pausing playback while someone talked made lag worse: utterances stretched to 5.6 to 15.2 s and queue wait reached 17.9 s, because every pause in a fixed-timing conversation adds to the backlog. Playback now lowers its level to 35% while the voice detector hears speech instead of pausing, scaling the echo reference by the same gain; a `playback ducked` timing line reports how much of each utterance was lowered. Not yet trialled.
+
+### Dolphin-CN-Dialect 0.4B measured and rejected, 8 December 2026
+
+The 0.4B checkpoint was left open in September for a packaging reason that has since gone: it was a
+1.78 GB PyTorch file with no export, too large beside Hy-MT2. There is now a GGUF conversion of
+`small.cn.streaming` (258 MB Q4_K, 443 MB Q8_0) verified stage by stage against the upstream package,
+and a C++ ggml runtime for it with an Android NDK build. Published Henan character error is 3.31% for
+0.4B against 16.34% for SenseVoice-S, so it was the largest single accuracy lever in the plan.
+
+`scripts/lines-bench.py` decodes one scripted line per WAV, one decode each, which isolates the model
+from detection and windowing, and scores with `score-conversation.py`'s units and edit distance. Clean
+lines are the generator's own `family-zh-lines`. Across-the-table lines are new: the generator writes
+`NAME-lines` before the room is applied, so those clips are clean however the mix was made, and the
+`cut` step slices the processed `family-zh-casual-16k.wav` at each line's own span instead, keeping the
+muffling, reverb tail, room noise and any overlapping neighbour.
+
+| Recogniser, 18 lines of family-zh | Clean | Across the table, 15 dB | Decode per line, median | Size |
+| --- | --- | --- | --- | --- |
+| **FireRedASR2 AED int8 (app)** | **3%** | **26%** | 1.75 s clean, 1.24 s table | 1.23 GB |
+| SenseVoice 2024 int8, fixed to zh | 8% | 39% | 0.21 s / 0.13 s | 228 MB |
+| Dolphin-CN-Dialect 0.4B streaming | 9% | 50% | 0.59 s clean, re-timed alone (see below) | 1.78 GB, 258 MB as Q4_K |
+
+This harness scores two to four points harsher than the September table (FireRed 1% and 23%,
+SenseVoice 6% and 35%), consistently across models, so the ordering is what it reports. The decode
+times in the FireRed and SenseVoice rows were taken while other jobs may have been running, so read
+them as loose.
+
+Dolphin is rejected on accuracy alone:
+
+- **It collapses in the room.** 50% against FireRed's 26% on the same cuts, and worse than SenseVoice
+  at 39%. Clean, it scores 9% against FireRed's 3% and SenseVoice's 8%. It matches FireRed on 14 of
+  18 clean lines and loses exactly the dialect material it was fetched
+  for: 得劲不得劲 as 得金不得金, 以后咱家有个医生 as 又被一省, 那就 as 那酒, and the visitor's name as JIMMY,
+  where FireRed writes all four correctly. Forcing the region token to HENAN changed nothing (9%,
+  identical text to the predicted region, and SHAANXI, which matches the fixture's stand-in voice,
+  scored the same), so the model's own region prediction was not the fault.
+
+**Speed does not count against it. An earlier version of this section said it did, and that claim is
+withdrawn.** The first timing (RTF 0.70 to 0.82, a median 2.65 s per clean line, and a projected
+"3 to 5 s per utterance" on the phone) was taken with other jobs running on the desktop. Re-timed
+alone on the 18 clean `family-zh` lines, 4 desktop threads, fp32 PyTorch: 11.0 s of decode for 66.6 s
+of audio, RTF 0.165, a median 0.59 s per line. FireRedASR2 int8 through sherpa-onnx 1.13.7 on the same
+desktop and lines gave RTF 0.53, and that run may also have had company, so the comparison is loose.
+On the desktop Dolphin is not slower than FireRed and may be faster. Its phone speed is unknown: no
+ONNX export or Android runtime was tried, so nothing here predicts it.
+
+Limits of this result:
+
+- Only `small.cn.streaming` was tested. The non-streaming `small.cn` checkpoint, which is probably
+  what the paper's Henan figure describes, was not. This is an open caveat. It is not by itself a
+  reason to reopen the stage.
+- The across-the-table lines were not re-timed, only the clean ones.
+
+The fixture is synthetic: muffling, reverb and noise applied in software, and a Shaanxi TTS voice
+standing in for Henan. FireRed was chosen on that same fixture, so the comparison is like for like, but
+it cannot rule out that real close-miked Henan speech would favour Dolphin, which is what its published
+numbers measure. That question needs real family recordings, not another synthetic run, so Dolphin
+stays rejected and is not worth an arm64 ggml runtime now.
+
+Hotword biasing engages and does not rescue it. `small.cn.streaming` documents encoder-level
+contextual biasing, and its checkpoint carries the 39 `context_module` tensors the loader looks for;
+`model.context_module` is attached after load. The first attempt passed a 17-phrase family list
+(names, kinship terms, 洛阳, 得劲, 恁) as `hotwords` with `use_deep_biasing` and
+`use_two_stage_filter`, and returned text identical to the unbiased run on all 18 lines. That was the
+filter, not the biasing: with `use_two_stage_filter=False` two of the 18 lines change (lines 7 and
+14). The dialect word is still not repaired: line 7 still reads 得筋不得筋 for 得劲不得劲. So biasing
+works as a mechanism and does not fix the errors that matter here.
+
+Worth keeping from the attempt: the app's own runtime has a cheaper equivalent for the same errors.
+sherpa-onnx's `from_fire_red_asr` accepts
+`hr_dict_dir`, `hr_lexicon` and `hr_rule_fsts`, a homophone replacer, plus `rule_fsts`. The recurring
+faults are homophone-shaped (得金 for 得劲, 车站见 for 车站接, 考上哪了 for 考上哪儿了), so a family
+dictionary belongs there rather than in a JavaScript repair pass.
+
+Sources: [Dolphin-CN-Dialect paper](https://arxiv.org/abs/2605.08961);
+[small.cn.streaming](https://huggingface.co/DataoceanAI1/dolphin-cn-dialect-small-streaming), Apache 2.0;
+[GGUF conversion](https://huggingface.co/cstr/dolphin-cn-dialect-small-streaming-GGUF);
+[CrispASR](https://github.com/CrispStrobe/CrispASR), the ggml runtime with `build-android.sh`.
+
+### Runtime 1.13.7 to 2.0.2, 8 December 2026
+
+The pinned sherpa-onnx AAR moved to 2.0.2 (`sherpa-onnx-static-link-onnxruntime-2.0.2.aar`, SHA-256
+`cb735648…c0cb`, checked by `prepare-recognition-runtime.ps1` and again at sync). The Java surface is
+additive: against 1.13.7 no class was removed or renamed, every config the app constructs kept its
+shape, and the one changed constructor (`OfflineRecognizerConfig` gained a trailing FST decoder field)
+is built here with the no-argument constructor and setters. No source changed beyond the pin.
+
+Silent digital input on the S24, `family-zh`, Listen with the FireRed listening pack, same build
+otherwise. The 1.13.7 column is `session-1789554767727-file`, re-scored today with the same commands:
+
+| | 1.13.7 | 2.0.2, run 1 | 2.0.2, run 2 |
+| --- | --- | --- | --- |
+| Finals, in order | 4% | 4% | 4% |
+| Finals finished after the line, median / 90th / worst | 0.8 / 1.5 / 2.1 s | 0.6 / 1.3 / 1.6 s | 0.7 / 1.3 / 1.6 s |
+| Screen entries, in order | 4% | 4% | 4% |
+| Entries finished, median / 90th / worst | 2.1 / 3.2 / 4.9 s | 1.8 / 2.7 / 3.8 s | 1.9 / 3.0 / 3.9 s |
+| FireRed finish decode, median / max | 1271 / 2050 ms | 915 / 1482 ms | 932 / 1533 ms |
+| Lines lost | 0 | 0 | 0 |
+
+(`session-1796754834908-file` and `session-1796755068453-file`.) Recognition is unchanged and FireRed
+finish decodes measured about 27% faster after the upgrade (median 1271 ms to about 920 ms over two
+runs); the worst screen entry is about a second earlier. The cause is not isolated. The release adds
+a dynamic KV cache for FireRedASR2, which is a plausible reason, but there was no same-day A/B against
+1.13.7: the 1.13.7 column is a September session re-scored, and the phone's state differs between
+September and December. Treat the speed-up as measured and its cause as open. Peak app memory sampled every 4 s through
+run 2 was 3.18 GB PSS. September recorded 3.86 GB with the same models, but on the across-the-table
+script, so that difference is suggestive and not a like-for-like saving.
+
+**The NPU is not reachable from this AAR.** The published static-link package contains no QNN
+libraries and no `QnnConfig` class, although the 2.0.2 notes mention exposing one. Running SenseVoice
+or FireRed on the Hexagon NPU would need Qualcomm's QNN SDK libraries in the APK and QNN-compiled
+exports of the models, and no such export is published for either. The CPU contention between
+recognition and Hy-MT2 therefore stays; what was measured after this upgrade is a cheaper decode on
+the same cores.
+
+Unmeasured on 2.0.2: the live room, Face to face, the English direction, and whether the release's
+fix for `Vad.flush` dropping samples that wait for a full window changes the short tail windows that
+decode as silence.
+
+### Neural voices measured, 8 December 2026
+
+The developer finds the Android system voices robotic. sherpa-onnx 2.0.2 is already in the app and has offline
+text to speech, so its candidates that cover Mandarin and English were benched on the desktop with
+`scripts/tts-bench.py` (rewritten for this: per thread count, memory, samples, and a read-back check)
+in a venv holding the same 2.0.2 the phone runs (`.local/venv-tts`). The app synthesises a whole line
+before it plays, so the time to make a short line is the wait before anything is heard. The bar: a short
+line must start within about a second on the S24.
+
+Desktop to S24: the phone has decoded at 2 to 2.4 times the desktop's time at the same thread count
+(FireRed 2.4, SenseVoice 2, above), and decode time roughly doubled over 20 minutes as the phone warmed.
+The estimates below use 2.4 for a cool phone and 4.8 for a hot one. They are estimates, not phone
+measurements.
+
+| Candidate | On disk | Resident after load | RTF at 1 / 2 / 4 threads | Short line, 2 threads | S24 estimate, cool / hot | Verdict |
+| --- | --- | --- | --- | --- | --- | --- |
+| Kokoro multi-lang int8 v1.1 (103 speakers, 24 kHz) | 215 MB | 322 MB | 0.83 to 0.92 / 0.70 to 0.78 / 0.64 to 0.70 | 1.1 to 1.5 s | 2.7 to 3.7 s / 5.5 to 7.3 s | Rejected: too slow |
+| Matcha zh-en + Vocos 16 kHz (1 speaker, both languages) | 131 MB | 141 to 175 MB | 0.035 / 0.025 / 0.018 | 0.03 to 0.06 s | 0.1 to 0.15 s / 0.3 s | **Picked** for English and Chinese |
+| Piper zh_CN chaowen and xiao_ya, fp32 (22 kHz) | 66 MB each | 87 MB | 0.045 / 0.040 / 0.030 | 0.09 to 0.11 s | 0.25 s / 0.5 s | chaowen **picked** as the Chinese man; xiao_ya passes |
+| Matcha Baker + Vocos 22 kHz (Chinese woman) | 129 MB | 140 MB | 0.044 / 0.027 / 0.019 | 0.05 s | 0.12 s / 0.25 s | Passes; not shipped, samples kept |
+| Matcha LJSpeech + Vocos 22 kHz (English woman) | 129 MB | 129 to 158 MB | 0.036 / 0.028 / 0.022 | 0.06 s | 0.15 s / 0.3 s | Passes with the app's phonemes; not shipped, samples kept |
+| Piper zh_CN, int8 builds | 21 MB | 46 MB | 0.15 / 0.16 / 0.17 | 0.28 to 0.32 s | 0.7 s / 1.4 s | Rejected: slower than fp32 and threads do not help |
+| MeloTTS zh_en VITS (fp32; the int8 file in the release is a 133 byte stub) | 191 MB | 261 MB | 0.28 to 0.37 / 0.15 to 0.20 / 0.09 to 0.12 | 0.24 to 0.40 s | 0.6 to 1.0 s / 1.2 to 1.9 s | Rejected: borderline speed and read back wrong |
+| VITS AISHELL3 (174 speakers, 8 kHz) | 213 MB | 47 MB | 0.03 / 0.03 / 0.02 | 0.05 s | 0.12 s | Rejected: telephone band, read back wrong |
+| Piper English (cori, alan, libritts_r), Piper zh huayan | 37 to 81 MB | | | no audio or garbled | | Rejected: needs espeak-ng, see below |
+| Supertonic 3 | 139 MB | | | not benched | | No Chinese among its 31 languages |
+
+**sherpa-onnx 2.x has no espeak-ng.** The runtime says so itself ("espeak-ng is no longer used"), and it
+decides everything about English. A model that phonemised through espeak (every Piper English voice,
+Matcha LJSpeech, Piper huayan) now produces no audio, or noise when handed a lexicon in the wrong
+alphabet. Models that read a lexicon silently skip every word the lexicon lacks: on 2.0.2 the bilingual
+Matcha model with only its own lexicon dropped every English word, though 1.13.7 spoke them. The
+bench's `--recogniser` option exists because of this: it transcribes each sample with SenseVoice and
+prints what was heard, which is how the dropped words were found. SenseVoice is weak on English (Kokoro,
+whose English is good, scores 88% of words on the lines below), so the check shows that nothing is
+missing; it is not a verdict on how a voice sounds.
+
+English therefore goes through the app's own phonemes (`native/speech/EnglishPhonemes.java`): Kokoro's
+`lexicon-us-en.txt` (178,000 words, the alphabet the bilingual Matcha model was trained on), then the
+regular endings that lexicon leaves out, then whole numbers, then the names in `config/neural-voice.json`.
+With the lexicon alone 5 of the 39 English lines in the test conversations had a missing word ("that's",
+"gets", "tea's", "chopsticks", "Xiaoyu"); with the endings 1 of 39 does (the name Xiaoyu). A line with any
+word still unknown is refused whole and spoken by the system voice, so a neural voice never drops a word.
+Chinese goes to the models as text (their own lexicons and number rules); a Chinese line that contains
+Latin letters is refused the same way.
+
+The shipped configuration, timed on the desktop at 2 threads over the test conversations' lines, with the
+phonemes the shipped Java produced:
+
+| Voice | Lines | Synthesis, median / worst | Median RTF | Read back | S24 estimate, cool / hot (median) |
+| --- | --- | --- | --- | --- | --- |
+| Lena, English (`en-neural-lena`, Matcha zh-en) | 41 | 105 / 136 ms | 0.028 | 355 of 395 words (Kokoro 346, Matcha LJSpeech 362) | 0.25 s / 0.5 s |
+| 晓琳, Chinese (`zh-neural-xiaolin`, same model) | 19 | 93 / 133 ms | 0.030 | 242 of 257 characters | 0.22 s / 0.45 s |
+| 超文, Chinese (`zh-neural-chaowen`, Piper fp32) | 19 | 129 / 190 ms | 0.038 | 225 of 257 characters | 0.3 s / 0.6 s |
+
+Median pitch (`scripts/voice-pitch.py`): Lena 234 to 276 Hz, 晓琳 254 to 271 Hz, 超文 168 to 184 Hz.
+超文 sits just above the 165 Hz boundary. It is listed as a man's voice on its name and on being 80 Hz
+below the women's voices; that is a judgement for the ear, not a measurement.
+
+**Decision.** A second local engine is built, opt-in: the pack (202 MB, 11 pinned files) downloads from
+Settings under "Ready offline", its three voices appear in the Voices picker marked "neural voice", and
+one speaks only when chosen. `NeuralVoices.java` makes the same WAV the module already plays through
+`PcmPlayer`, so routing, the echo reference and `PlaybackTurns` are unchanged, and any failure (pack
+missing, unreadable line, model error, no audio) falls back to the system voice for that line. Models
+load when a conversation starts if a neural voice is chosen, and stay loaded: about 150 MB for the
+bilingual model and 90 MB for 超文, beside the roughly 3 GB already resident. Each line logs
+`speech neural <voice> synthesis N ms for M ms of speech` on `TranslaterTiming`.
+
+Not known until the S24 runs it:
+
+- How the voices sound. The pick was made on speed, coverage and read-back, without ears. Samples are in
+  `.local/tts-samples`: `app-pack` is exactly what the app will say, `english-compared` puts Lena beside
+  Kokoro and LJSpeech, and each benched model has a folder. Lena is a 16 kHz bilingual community model;
+  if her English disappoints, Matcha LJSpeech (22 kHz, a native speaker) passes on speed and works with
+  the same phonemes after nine symbol substitutions (`SHORTHAND` in the bench), at 129 MB more. Matcha
+  Baker and Piper xiao_ya are ready alternatives for the Chinese woman. Each is a manifest row and a
+  line in `voiceNames.ts`.
+- Real synthesis time on the phone, cool and after 20 minutes, with FireRed and Hy-MT2 competing for the
+  same cores. The 2.4 factor came from recognisers, not from these models.
+- Heat. The neural voices cost more CPU per line than the system voice (RTF about 0.07 against 0.06 is
+  similar on paper, but the system engine runs in another process with its own tuning).
+- No neural English man exists that passes: every multi-speaker English model needs espeak or is Kokoro.
+  A man's English lines keep the phone's voice.
+- Take turns cannot use these voices: it speaks through expo-speech, not the native bridge.
+- `scripts/tts-audition.py` predates this and its English table lists Piper libritts speakers, which no
+  longer produce audio on 2.x.
+
+## Build order
+
+Each step is measured on the replay bench before the phone, so improvements stay attributable.
+
+1. Reference echo cancellation and `AudioTrack` playback (largest measured fault, no new model).
+2. Rolling recognition with agreement commits (bench first, then native).
+3. Clause-by-clause speech scheduler.
+4. Contextual clause translation; HY-MT1.5 comparison after the licence check.
+5. Dialect recogniser comparison (Qwen3-ASR, FunASR-Nano) on real family recordings.
+
+## Risks
+
+- AEC3 needs accurate delay between our playback and the microphone; Android output latency varies by route. The reference must be aligned from measured timestamps, not assumed.
+- Rolling re-decode can flip words at the window edge; agreement commits trade a little delay for stability.
+- Speaking clauses early can commit a translation the rest of the sentence contradicts (Chinese and English order differently). Stable-prefix translation limits this; the measured error rate decides the clause policy.
+- Synthetic voices from one desktop speaker are not a family dinner. A 97% script score is a regression bar, not proof of live quality.
+
+## Sources
+
+1. MacRumors. [iOS 26: Use Live Translation With AirPods](https://www.macrumors.com/how-to/ios-26-use-live-translation-with-airpods/).
+2. Alibaba Electronics. [How do AirPods translate languages](https://electronics.alibaba.com/question/airpods-live-translation-which-models-work-how-to-use-it). Latency figures as reported there.
+3. Android Authority. [Pixel 10 translates your calls and mimics your voice](https://www.androidauthority.com/pixel-10-live-translate-3588125/).
+4. LiveLingo. [Samsung Interpreter app guide (2026)](https://www.livelingo.io/guides/samsung-interpreter-app).
+5. MarkTechPost. [Qwen3.5-LiveTranslate-Flash](https://www.marktechpost.com/2026/05/20/alibaba-qwen-team-introduces-qwen3-5-livetranslate-flash-real-time-multimodal-interpretation-across-60-languages-at-2-8-second-latency/). 20 May 2026.
+6. Timekettle. [W4 bone conduction](https://www.timekettle.co/blogs/tips-and-tricks/how-timekettle-w4-achieves-98-translation-accuracy-with-bone-conduction-technology). Vendor claims.
+7. Macháček, Dabre and Bojar. [Turning Whisper into Real-Time Transcription System](https://arxiv.org/abs/2307.14743). 2023.
+8. [Do LLMs Need Architectural Changes for Simultaneous Speech Translation?](https://arxiv.org/abs/2607.13158) July 2026.
+9. [AlignAtt4LLM at IWSLT 2026](https://arxiv.org/pdf/2606.03967).
+10. [Dynamic Lagging for Simultaneous Translation](https://arxiv.org/html/2609.05799). September 2026.
+11. [Hierarchical Policy Optimization for Simultaneous Translation of Unbounded Speech](https://arxiv.org/pdf/2604.21045). April 2026.
+12. [Self-Speculative Biased Decoding for Faster Re-translation](https://arxiv.org/html/2509.21740).
+13. [Next-Turn: Duration-Aware Streaming Endpoint Detection](https://arxiv.org/pdf/2606.18094). June 2026.
+14. [Phoenix-VAD: Streaming Semantic Endpoint Detection](https://arxiv.org/html/2509.20410).
+15. k2-fsa. [Qwen3-ASR in sherpa-onnx](https://k2-fsa.github.io/sherpa/onnx/qwen3-asr/index.html).
+16. k2-fsa. [FunASR Nano in sherpa-onnx](https://k2-fsa.github.io/sherpa/onnx/funasr-nano/index.html).
+17. k2-fsa. [sherpa-onnx releases](https://github.com/k2-fsa/sherpa-onnx/releases). v1.13.8, 10 September 2026.
+18. Tencent. [HY-MT1.5-1.8B model card](https://huggingface.co/tencent/HY-MT1.5-1.8B).
+19. MarkTechPost. [Tencent HY-MT1.5](https://www.marktechpost.com/2026/01/04/tencent-researchers-release-tencent-hy-mt1-5-a-new-translation-models-featuring-1-8b-and-7b-models-designed-for-seamless-on-device-and-cloud-deployment/). 4 January 2026.
+20. Google. [Gemma audio understanding](https://ai.google.dev/gemma/docs/capabilities/audio).
+21. freedesktop.org. [webrtc-audio-processing](https://gitlab.freedesktop.org/pulseaudio/webrtc-audio-processing/).
+22. [EchoFree: ultra lightweight neural acoustic echo cancellation](https://arxiv.org/abs/2508.06271). 2025.
+23. k2-fsa. [Kokoro TTS models](https://k2-fsa.github.io/sherpa/onnx/tts/pretrained_models/kokoro.html).

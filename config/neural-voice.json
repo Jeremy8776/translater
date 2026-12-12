@@ -1,0 +1,26 @@
+{
+  "id": "neural-voices-2026-12",
+  "files": [
+    {"name": "matcha-zh-en.onnx", "bytes": 75717082, "sha256": "524286bf6cf11be74329ae1c682ac69e34d6860c2ea9fd1290319d561540b16a", "url": "https://huggingface.co/csukuangfj/matcha-icefall-zh-en/resolve/fbe59d77057428c32111d5f3ea4ed67a7d440c61/model-steps-3.onnx"},
+    {"name": "matcha-zh-en-tokens.txt", "bytes": 21146, "sha256": "77fee8e5e5dd96b3547119e6159292c648e99e065c54c97777722e3ce710b9a4", "url": "https://huggingface.co/csukuangfj/matcha-icefall-zh-en/resolve/fbe59d77057428c32111d5f3ea4ed67a7d440c61/tokens.txt"},
+    {"name": "matcha-zh-en-lexicon.txt", "bytes": 1400278, "sha256": "599efdcdaff4df2a123ce988c2cb90abcd59b919ef609ce36eb587d68b7ca2c0", "url": "https://huggingface.co/csukuangfj/matcha-icefall-zh-en/resolve/fbe59d77057428c32111d5f3ea4ed67a7d440c61/lexicon.txt"},
+    {"name": "date-zh.fst", "bytes": 59154, "sha256": "eb8aa079ae3cb81d8f4404992f39d61a0cb990947512b5b8d1e54d1f6980e718", "url": "https://huggingface.co/csukuangfj/matcha-icefall-zh-en/resolve/fbe59d77057428c32111d5f3ea4ed67a7d440c61/date-zh.fst"},
+    {"name": "number-zh.fst", "bytes": 64482, "sha256": "743f402181fcfebf76cc2f0546b71fa26476e626fbe4e460fb7b4c3a7a8bd5bd", "url": "https://huggingface.co/csukuangfj/matcha-icefall-zh-en/resolve/fbe59d77057428c32111d5f3ea4ed67a7d440c61/number-zh.fst"},
+    {"name": "phone-zh.fst", "bytes": 88630, "sha256": "1ac2b6fa56b1442320c4de7db08353bab8963a2b57f365eebcdd3a2d3562f8d7", "url": "https://huggingface.co/csukuangfj/matcha-icefall-zh-en/resolve/fbe59d77057428c32111d5f3ea4ed67a7d440c61/phone-zh.fst"},
+    {"name": "vocos-16khz-univ.onnx", "bytes": 53882848, "sha256": "b599142a1fb8ff03de3e84ac35ff537c619e56f4267a6fe894851a42844acf9e", "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/vocoder-models/vocos-16khz-univ.onnx"},
+    {"name": "lexicon-us-en.txt", "bytes": 5956885, "sha256": "7daaab53a181be9885b853a8582bf1838186317e5dadacbcef9c426d6fa0da14", "url": "https://huggingface.co/csukuangfj/kokoro-int8-multi-lang-v1_1/resolve/1355334be009ccce397060ee639a874137a128fa/lexicon-us-en.txt"},
+    {"name": "chaowen.onnx", "bytes": 63222141, "sha256": "1cb646ea826a6ee73e329ea06319fb8d459da8a35be6c1ba30210387deb3bc55", "url": "https://huggingface.co/csukuangfj2/vits-piper-zh_CN-chaowen-medium/resolve/430ecaf3f99385508293860c1ae883a4120c71af/zh_CN-chaowen-medium.onnx"},
+    {"name": "chaowen-tokens.txt", "bytes": 485, "sha256": "e9e6d2838a2676749adbf0376c4cf3c3cd28eb27ed953dcc2adcab8db3c33ba7", "url": "https://huggingface.co/csukuangfj2/vits-piper-zh_CN-chaowen-medium/resolve/430ecaf3f99385508293860c1ae883a4120c71af/tokens.txt"},
+    {"name": "chaowen-lexicon.txt", "bytes": 2064505, "sha256": "003e76f89fec389ec109b557f47cc315a1ac31a99091f0cc9d15949f9024416b", "url": "https://huggingface.co/csukuangfj2/vits-piper-zh_CN-chaowen-medium/resolve/430ecaf3f99385508293860c1ae883a4120c71af/lexicon.txt"}
+  ],
+  "models": {
+    "matcha-zh-en": {"kind": "matcha", "model": "matcha-zh-en.onnx", "vocoder": "vocos-16khz-univ.onnx", "tokens": "matcha-zh-en-tokens.txt", "lexicon": "matcha-zh-en-lexicon.txt", "rules": ["date-zh.fst", "number-zh.fst", "phone-zh.fst"]},
+    "chaowen": {"kind": "vits", "model": "chaowen.onnx", "tokens": "chaowen-tokens.txt", "lexicon": "chaowen-lexicon.txt", "rules": ["date-zh.fst", "number-zh.fst", "phone-zh.fst"]}
+  },
+  "voices": [
+    {"id": "en-neural-lena", "language": "en", "model": "matcha-zh-en", "speaker": 0, "english": "lexicon-us-en.txt"},
+    {"id": "zh-neural-xiaolin", "language": "zh", "model": "matcha-zh-en", "speaker": 0},
+    {"id": "zh-neural-chaowen", "language": "zh", "model": "chaowen", "speaker": 0}
+  ],
+  "names": {"daniel": "dˈænjəl", "luoyang": "lwˈOjˈɑŋ", "henan": "hˈʌnˈɑn"}
+}

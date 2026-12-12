@@ -1,0 +1,19 @@
+speaker	voice	gap_s	text
+Mum	zh-CN-XiaoxiaoNeural	0	哎呀，Daniel 来啦！快进来，外面冷不冷？
+Nainai	zh-CN-shaanxi-XiaoniNeural	0.6	恁来啦？路上中不中？
+Daniel	en-GB-RyanNeural	0.8	Hi! No, it's not too cold. Thank you for having me.
+Xiaoyu	zh-CN-XiaoyiNeural	0.7	妈，奶奶，他说不冷，谢谢你们请他来吃饭。
+Dad	zh-CN-YunjianNeural	0.9	坐这儿坐这儿，白客气，就跟自己家一样。
+Daniel	en-GB-RyanNeural	1.2	This smells amazing. Did you make all of this today?
+Mum	zh-CN-XiaoxiaoNeural	0.6	对，饺子是我早上包的，红烧肉炖了两个小时。
+Xiaoyu	zh-CN-XiaoyiNeural	-0.8	我妈包了一百多个呢！
+Nainai	zh-CN-shaanxi-XiaoniNeural	0.5	快吃快吃，这饺子得劲不得劲？
+Daniel	en-GB-RyanNeural	0.9	A hundred? They're delicious. We're never going to finish them.
+Dad	zh-CN-YunjianNeural	0.7	吃不完明儿个接着吃。你喝酒不喝？还是喝茶？
+Daniel	en-GB-RyanNeural	0.6	Just tea, please. I'm driving tomorrow morning.
+Nainai	zh-CN-shaanxi-XiaoniNeural	0.8	明儿个就走？木有，是后儿个吧？
+Xiaoyu	zh-CN-XiaoyiNeural	0.4	No, 奶奶, 是明天，明天早上九点半。
+Dad	zh-CN-YunjianNeural	1.0	中！那今儿个早点睡。你们下个月还回来不回来？
+Daniel	en-GB-RyanNeural	0.7	We're hoping to come back in October, maybe on the fifteenth.
+Mum	zh-CN-XiaoxiaoNeural	0.5	十五号？好好好。
+Xiaoyu	zh-CN-XiaoyiNeural	0.6	他说十五号，不是五十号，哈哈。

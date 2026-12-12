@@ -1,0 +1,17 @@
+speaker	voice	gap_s	text	chinese
+Daniel	en-GB-RyanNeural	0.0	Wow, it smells amazing in here. Thanks so much for having us.	哇，这里好香啊。非常感谢你们请我们来。
+Emma	en-US-EmmaNeural	0.3	Can I help with anything, or should I just grab the chopsticks?	有什么我能帮忙的吗，还是我去拿筷子？
+Daniel	en-GB-RyanNeural	0.2	Tell your mum these dumplings are the best I've ever had.	跟你妈说这是我吃过最好吃的饺子。
+Brian	en-US-BrianNeural	0.3	Seriously though, how many did she make? There must be a hundred here.	说真的，她包了多少个？这儿肯定有一百个。
+Emma	en-US-EmmaNeural	-0.2	We're never going to finish all of this tonight.	我们今晚肯定吃不完这么多。
+Daniel	en-GB-RyanNeural	0.3	Just tea for me please, I'm driving back tomorrow morning.	我喝茶就好，我明天早上要开车回去。
+Sonia	en-GB-SoniaNeural	0.2	What time are you leaving? Should we set an alarm?	你们几点走？要不要定个闹钟？
+Daniel	en-GB-RyanNeural	0.3	Probably around half past nine, straight after breakfast.	大概九点半吧，吃完早饭就走。
+Brian	en-US-BrianNeural	0.2	Did Xiaoyu tell you her cousin got into medical school?	小雨跟你说了吗，她表妹考上医学院了？
+Emma	en-US-EmmaNeural	0.3	No way, that's brilliant. Which university?	不会吧，太棒了。哪个大学？
+Brian	en-US-BrianNeural	0.2	Henan University, she starts in September.	河南大学，她九月份开学。
+Sonia	en-GB-SoniaNeural	-0.3	We should all go and visit her in October.	我们十月份应该一起去看她。
+Daniel	en-GB-RyanNeural	0.3	Good idea. Maybe on the fifteenth, if the trains aren't too busy.	好主意。也许十五号去，如果火车不太挤的话。
+Emma	en-US-EmmaNeural	0.2	Honestly, I could eat another ten of these.	说实话，我还能再吃十个。
+Brian	en-US-BrianNeural	0.3	Don't let auntie hear you say that, she'll make another batch.	别让阿姨听到，她会再包一锅的。
+Sonia	en-GB-SoniaNeural	0.2	Okay, everyone, let's eat before it gets cold.	好了大家，趁热吃吧。
