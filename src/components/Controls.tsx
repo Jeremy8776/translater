@@ -36,15 +36,20 @@ export function IconButton({ label, onPress, icon, disabled }: { label: string; 
     </Pressable>;
 }
 
-/** Native Modal supplies focus isolation and Android back dismissal; content remains scrollable with the keyboard. */
-export function Sheet({ visible, title, onClose, children }: { visible: boolean; title: string; onClose: () => void; children: React.ReactNode }) {
+/**
+ * Native Modal supplies focus isolation and Android back dismissal; content remains scrollable with the keyboard.
+ * `page` fills the screen on the app background with no scrim, so the system bar areas keep the
+ * same colour as every other screen. Without it the sheet floats over a dimmed screen.
+ */
+export function Sheet({ visible, title, onClose, page, children }: { visible: boolean; title: string; onClose: () => void; page?: boolean; children: React.ReactNode }) {
     const { theme } = useAppTheme();
     const styles = createStyles(theme);
     const insets = useSafeAreaInsets();
+    const gap = page ? 0 : theme.spacing.md;
     return <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
         {/* A modal window is never resized for the keyboard or the system bars, so both are padded here. */}
-        <KeyboardAvoidingView behavior="padding" style={[styles.backdrop, { paddingTop: insets.top + theme.spacing.md, paddingBottom: insets.bottom + theme.spacing.md }]}>
-            <View style={styles.sheet} accessibilityViewIsModal>
+        <KeyboardAvoidingView behavior="padding" style={[styles.backdrop, page && styles.pageBackdrop, { paddingTop: insets.top + gap, paddingBottom: insets.bottom + gap }]}>
+            <View style={[styles.sheet, page && styles.page]} accessibilityViewIsModal>
                 <View style={styles.sheetHeader}>
                     <Text accessibilityRole="header" style={styles.title}>{title}</Text>
                     <IconButton label={'Close ' + title.toLowerCase()} icon="close" onPress={onClose} />
@@ -88,6 +93,8 @@ const createStyles = (t: AppTheme) => StyleSheet.create({
     iconButton: { minWidth: t.layout.touch, minHeight: t.layout.touch, alignItems: 'center', justifyContent: 'center', borderRadius: t.borderRadius.md },
     backdrop: { flex: 1, backgroundColor: t.colors.overlay, justifyContent: 'center', alignItems: 'center', padding: t.spacing.md },
     sheet: { width: '100%', maxWidth: t.layout.sheetMax, maxHeight: '90%', backgroundColor: t.colors.background, borderRadius: t.borderRadius.lg, borderWidth: t.layout.stroke, borderColor: t.colors.border, overflow: 'hidden' },
+    pageBackdrop: { backgroundColor: t.colors.background, padding: 0 },
+    page: { flex: 1, maxHeight: '100%', borderRadius: 0, borderWidth: 0 },
     sheetHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: t.spacing.md, borderBottomWidth: t.layout.stroke, borderColor: t.colors.border },
     title: { fontSize: t.typography.sizes.h2, fontWeight: t.typography.weight.bold, color: t.colors.textPrimary, flexShrink: 1 },
     sheetBody: { padding: t.spacing.lg, gap: t.spacing.lg },

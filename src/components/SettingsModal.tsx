@@ -26,11 +26,12 @@ const SILENCE_CHOICES = [15000, 30000, 60000, 90000, 120000, 180000];
  * Settings, as labelled cards of rows (`SettingsParts.tsx`), in the order a new user needs them:
  * what to download, who speaks, their own voice, then the take turns options and appearance.
  * Diagnostics are collapsed at the end, and a collapsed group does not mount its tools.
- * Nothing mounts while the sheet is closed, so no check or download runs behind it.
+ * Nothing mounts while the page is closed, so no check or download runs behind it.
+ * It opens as a full-screen page on the app background, not a sheet over a dimmed screen.
  */
 export function SettingsModal(props: Props) {
     const { mode, setMode } = useAppTheme();
-    return <Sheet visible={props.isVisible} title="Settings" onClose={props.onClose}>
+    return <Sheet page visible={props.isVisible} title="Settings" onClose={props.onClose}>
         {props.isVisible && <>
             <Section title="Offline packs">
                 <OfflineRecognition />
