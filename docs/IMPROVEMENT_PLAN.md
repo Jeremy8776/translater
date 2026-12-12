@@ -47,6 +47,11 @@ QNN SDK in the APK plus compiling the models ourselves, which is a project, not 
 2.0.2: `family-zh-casual`, `family-en` and a live room. Detail in
 [Fluid interpretation](FLUID_INTERPRETATION.md).
 
+**Translation off the CPU, 12 December 2026.** The other half of the contention is Hy-MT2. Its Adreno
+GPU route was measured and rejected: llama.cpp's tuned OpenCL kernels crash the S24's driver and the
+generic ones run at half the CPU's speed. The Hexagon NPU route is untried and needs a Q4_0 file and
+Qualcomm's SDK. Detail and the bench in [Fluid interpretation](FLUID_INTERPRETATION.md).
+
 The original case, as written before the measurement:
 
 **Lever.** The app pins sherpa-onnx 1.13.7. Upstream is 2.0.2 (19 November 2026). Between them:

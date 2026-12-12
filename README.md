@@ -249,6 +249,7 @@ adb install -r android/app/build/outputs/apk/release/app-release.apk
 | `scripts/score-conversation.py` | Error per scripted line window |
 | `scripts/score-latency.py` | Error in conversation order, and when each line finished after it was spoken |
 | `scripts/translation-bench.py` | Hy-MT2 on scripted or recorded lines, with `--context` and `--glossary` |
+| `scripts/translator-device-bench.ps1` | Hy-MT2 on the phone itself over adb, CPU against a GPU build (`build-translator.ps1 -OpenCL`), with the app's own translation code |
 
 Test audio goes into the phone digitally unless speaker trials are agreed; recordings of family
 speech stay under `.local/`.

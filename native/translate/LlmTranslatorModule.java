@@ -29,6 +29,11 @@ public final class LlmTranslatorModule extends ReactContextBaseJavaModule {
     private static final int THREADS = 4;
     private static final int CONTEXT = 1024;
     private static final int MAX_TOKENS = 256;
+    /**
+     * Layers run off the CPU. 0 until the phone bench (scripts/translator-device-bench.ps1) shows a
+     * backend that is faster and translates the same; it only has an effect in a library built with one.
+     */
+    private static final int GPU_LAYERS = 0;
 
     private final ReactApplicationContext context;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -90,7 +95,7 @@ public final class LlmTranslatorModule extends ReactContextBaseJavaModule {
         File model = locate(context);
         if (!LOADED || model == null) return false;
         long began = android.os.SystemClock.elapsedRealtime();
-        handle = nativeLoad(model.getPath(), THREADS, CONTEXT);
+        handle = nativeLoad(model.getPath(), THREADS, CONTEXT, GPU_LAYERS);
         android.util.Log.i("TranslaterTiming", "llm model load " + (handle != 0 ? "ok" : "failed") + " in "
             + (android.os.SystemClock.elapsedRealtime() - began) + " ms");
         return handle != 0;
@@ -132,7 +137,7 @@ public final class LlmTranslatorModule extends ReactContextBaseJavaModule {
         super.invalidate();
     }
 
-    private static native long nativeLoad(String path, int threads, int contextSize);
+    private static native long nativeLoad(String path, int threads, int contextSize, int gpuLayers);
     private static native byte[] nativeTranslate(long handle, byte[] prompt, int maxTokens);
     private static native void nativeFree(long handle);
 }

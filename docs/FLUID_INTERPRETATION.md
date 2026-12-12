@@ -765,6 +765,57 @@ Not known until the S24 runs it:
 - `scripts/tts-audition.py` predates this and its English table lists Piper libritts speakers, which no
   longer produce audio on 2.x.
 
+### Hy-MT2 on the Adreno GPU, measured and rejected, 12 December 2026
+
+The endurance run showed translation and recognition slowing each other as the phone warmed, so the
+question was whether Hy-MT2 can leave the CPU. The pinned llama.cpp (b10948) already carries an OpenCL
+backend for Adreno, with Q4_K and Q6_K kernels, and an experimental Hexagon NPU backend. The GPU was
+tried first because it runs the shipped Q4_K_M file unchanged.
+
+Method: `native/translate/translator_bench.cpp` runs the app's own translation code
+(`translator_core.h`, now shared with the JNI bridge) from an adb shell, with the app's 4 threads,
+1024 context and 256 token limit. `scripts/build-translator.ps1 -OpenCL` builds it against the phone's
+own `/vendor/lib64/libOpenCL.so`; `scripts/translator-device-bench.ps1` pushes and runs it. Prompts are
+the 18 lines of `family-zh` behind the app's instruction, no context. Thermal status 0, nothing else
+running, one or two passes: a first reading, not a benchmark.
+
+| Build | Result | Median per line | Prompt / output tokens a second | Load |
+| --- | --- | --- | --- | --- |
+| CPU, 4 threads (what ships) | Works | 1044 ms and 1191 ms (two runs) | 78 to 90 / 19 to 20 | 0.9 to 1.3 s |
+| OpenCL, Adreno-tuned kernels, all 33 layers | The Adreno driver exits the process on the first decode | | | |
+| OpenCL, generic kernels (`-GenericKernels`), all 33 layers | Works | 2252 ms | 31 / 11 | 3.9 s |
+
+What the crash is, as far as the logs go. The device is an Adreno 750, driver `0762.48.1`, listed as
+supported. Logcat shows `Adreno-GSL: <os_exit>: Exiting the process ... from function
+cl_a7p_cmdbuf_mgr_submit_ibs`. It is not memory: one transformer layer on the GPU (29 MiB) dies the same
+way, and the output layer alone (0.01 MiB) does not. It is in matrix multiplication: with
+`GGML_OPENCL_OPFILTER=MUL_MAT` keeping that one operation on the CPU the same binary runs and
+translates correctly (at 13 s a line, so it is a diagnosis and not a mode). The generic kernels do not
+crash. `GGML_OPENCL_Q4K_DP4A_TS=8`, `GGML_OPENCL_ADRENO_XMEM_GEMM=0` and
+`GGML_OPENCL_ADRENO_USE_LARGE_BUFFER=1` did not help. Which tuned kernel faults was not isolated.
+
+The generic build matched the CPU word for word on 15 of 18 lines; the other three differ in wording,
+not meaning ("3:30 pm" against "3:30 p.m."), which is what small floating-point differences do to greedy
+decoding. So a GPU or NPU backend cannot be assumed to translate identically, and any that is adopted
+needs the translation checklist of Stage 3, not only a stopwatch.
+
+**Decision.** The GPU does not replace the CPU for this model file on this phone: the fast path crashes
+and the safe path is half the speed. `GPU_LAYERS` stays 0 in `LlmTranslatorModule` and the app ships
+the CPU library as before; the OpenCL libraries are built beside it and never copied in.
+
+Not tried, in the order they would be:
+
+- A Q4_0 file. The backend's Q4_0 kernels are its oldest and the ones its documentation benchmarks, and
+  the Hexagon backend's matrix multiply takes Q4_0. Tencent publishes Q4_K_M, Q6_K and Q8_0 only, so
+  this means requantising, and Q4_0 is a coarser format than Q4_K_M: translation has to be re-scored
+  before speed counts.
+- The Hexagon NPU. It needs Qualcomm's Hexagon SDK, which llama.cpp builds inside a Docker image
+  (`ghcr.io/snapdragon-toolchain/arm64-android`), a Q4_0 file, and the `libggml-htp-v75.so` skeleton
+  loading on a retail S24, which is unverified.
+- A newer llama.cpp pin, in case the tuned kernels are fixed upstream.
+- The same bench with FireRed decoding beside it and on a warm phone. Idle single-model speed is not the
+  number that failed the endurance run; contention and heat are.
+
 ## Build order
 
 Each step is measured on the replay bench before the phone, so improvements stay attributable.
