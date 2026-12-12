@@ -44,5 +44,8 @@
     "eslint-plugin-react-native": "^5.0.0",
     "prettier": "^3.8.1",
     "typescript-eslint": "^8.53.1"
+  },
+  "overrides": {
+    "postcss": "^8.5.23"
   }
 }
