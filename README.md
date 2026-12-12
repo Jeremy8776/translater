@@ -1,4 +1,4 @@
-<img src="assets/icon.png" alt="Translater icon: a voice and three sound arcs that change colour" width="96">
+<img src="assets/icon.png" alt="Translater icon: two speech bubbles, a voice in the warm one and sound arcs in the purple one" width="96">
 
 # Translater
 
