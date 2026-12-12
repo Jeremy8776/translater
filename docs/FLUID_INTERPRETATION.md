@@ -898,15 +898,26 @@ Translation.
 
 **Decision.** Q4_0 is rejected, on the GPU and everywhere else: the requantise costs meaning and buys no
 speed. The NPU with Q8_0 is a real candidate: faster than what ships, steady under CPU load, and it
-gives the CPU back to recognition. It is not adopted yet. `GPU_LAYERS` stays 0, the app ships the CPU
-library and Q4_K_M as before, and the Hexagon build is never copied in. Wiring it into the APK waits
-for Jeremy's go-ahead and for the checks below.
+gives the CPU back to recognition. It is not adopted yet. `GPU_LAYERS` stays 0, and a normal build
+ships the CPU library and Q4_K_M as before. It exists only as the USB-provisioned trial described
+below, until the remaining checks pass.
+
+Inside the app, same evening. The question was whether an installed app, in its tighter sandbox, may
+start the NPU at all. It may. A trial build (release variant, debug certificate) was installed on the
+S24 with three changes: the manifest declares `libcdsprpc.so` as an optional vendor library, the JNI
+library is the Hexagon build (`TRANSLATER_LLM=hexagon` at Android sync), and `LlmTranslatorModule`
+loads a trial model with every layer off the CPU when the folder `translation-npu` in the app's
+external files holds `libggml-htp-v75.so` and one `.gguf` file, both pushed over USB. Without that
+folder the app behaves as before, and if the trial load fails it loads the installed model on the CPU.
+
+Logcat (`TranslaterLlm`, `TranslaterTiming`) from the app process: `Hexagon Arch version v75`,
+`HTP0 new session`, `offloaded 33/33 layers`, `HTP0 model buffer size = 1815.29 MiB`,
+`graph splits = 2`, `llm model load (npu trial Hy-MT2-1.8B-Q8_0.gguf) ok in 4675 ms`. Three English
+lines typed into the Type tab came back as correct Chinese in 254, 573 and 537 ms. That is English to
+Chinese, typed, three lines: proof that it runs, not a measurement of Listen.
 
 Not measured, in the order they matter:
 
-- Loading from inside the app. Everything here ran as the adb shell user. An installed app runs in a
-  tighter sandbox: it must declare `libcdsprpc.so` as a vendor library it uses, and the phone must let
-  an app start an unsigned NPU library. Unknown until tried in a debug build.
 - FireRed beside it, and the 20 minute endurance run. The load here was a second translation, for
   under a minute. NPU heat over a long session is unknown; the phone reached thermal status 2 during
   the load runs, with the CPU load running.

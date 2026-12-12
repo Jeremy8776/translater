@@ -4,6 +4,8 @@
 # (docs/backend/snapdragon/README.md in the pinned source) takes from a Docker image.
 # Output: .local/translator-runtime/bench/hexagon/translator_bench (arm64, runs on the phone's CPU and
 #   calls the NPU) and libggml-htp-v75.so beside it (runs on the NPU; v75 is the S24's Hexagon version).
+#   Also .local/translator-runtime/hexagon/libtranslater_llm.so, the app's JNI library with the backend,
+#   for the NPU trial only: Android sync copies it in place of the CPU one when TRANSLATER_LLM=hexagon.
 # The smallest build that works: the same static llama.cpp configuration as the CPU build plus
 #   GGML_HEXAGON, targets `llama` and `htp-v75` only, then the bench linked inside the container. The
 #   guide's preset would also build OpenCL, every tool and four NPU libraries.
@@ -16,7 +18,8 @@ $dsp = 'v75'
 $source = Join-Path $root '.local\vendor\llama.cpp'
 if (-not (Test-Path $source)) { throw 'Pinned llama.cpp source not found; run scripts\build-translator.ps1 first' }
 $output = Join-Path $root '.local\translator-runtime\bench\hexagon'
-New-Item -ItemType Directory -Force $output | Out-Null
+$library = Join-Path $root '.local\translator-runtime\hexagon'
+New-Item -ItemType Directory -Force $output, $library | Out-Null
 
 # One line for bash, joined with &&, so Windows line endings never reach the container.
 $build = '/workspace/build-android-hexagon'
@@ -38,12 +41,16 @@ $steps = @(
     " /translate/translator_bench.cpp -Wl,--start-group `$(find $build -name '*.a') -Wl,--end-group" +
     ' -static-libstdc++ -llog -ldl -lm -Wl,-z,max-page-size=16384 -Wl,--gc-sections -o /out/translator_bench'),
     "$clang/llvm-strip --strip-unneeded /out/translator_bench",
+    ("$clang/aarch64-linux-android28-clang++ -shared -fPIC -O2 -std=c++17 -I/workspace/include -I/workspace/ggml/include" +
+    " /translate/translator_jni.cpp -Wl,--start-group `$(find $build -name '*.a') -Wl,--end-group" +
+    ' -static-libstdc++ -llog -ldl -lm -Wl,-z,max-page-size=16384 -Wl,--gc-sections -o /library/libtranslater_llm.so'),
+    "$clang/llvm-strip --strip-unneeded /library/libtranslater_llm.so",
     "cp $build/ggml/src/ggml-hexagon/libggml-htp-$dsp.so /out/"
 ) -join ' && '
 
 # Native tools write progress to stderr; failure is judged by the exit code.
 $ErrorActionPreference = 'Continue'
 docker run --rm --platform linux/amd64 --volume "${source}:/workspace" --volume "$(Join-Path $root 'native\translate'):/translate:ro" `
-    --volume "${output}:/out" --workdir /workspace $image bash -c $steps
+    --volume "${output}:/out" --volume "${library}:/library" --workdir /workspace $image bash -c $steps
 if ($LASTEXITCODE -ne 0) { throw 'Hexagon build failed' }
-Get-ChildItem $output | ForEach-Object { "built $($_.FullName) ($([math]::Round($_.Length / 1KB)) KB)" }
+Get-ChildItem $output, $library | ForEach-Object { "built $($_.FullName) ($([math]::Round($_.Length / 1KB)) KB)" }

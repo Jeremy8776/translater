@@ -57,8 +57,9 @@ retail S24 from an adb shell. It cannot run the shipped Q4_K_M file (those weigh
 a line) and a Q4_0 requantise translates badly, but Tencent's own Q8_0 file runs whole on the NPU: 919
 to 937 ms a line against 1044 to 1291 ms for what ships, with about a twentieth of the CPU time, and
 1092 ms against 2044 ms when a second translation loads the CPU beside it. The cost is a 1.9 GB file
-and about 0.9 GB more memory. Not in the app: `GPU_LAYERS` stays 0 until the open checks pass (loading
-from inside the app's sandbox, FireRed beside it, a long run) and Jeremy says to wire it. Detail in
+and about 0.9 GB more memory. It also loads and translates inside the installed app, as a trial that
+needs files pushed over USB. A normal build is unchanged: `GPU_LAYERS` stays 0 until the open checks
+pass (FireRed beside it, a long run, memory with every model loaded). Detail in
 [Fluid interpretation](FLUID_INTERPRETATION.md), section "Hy-MT2 on the Hexagon NPU".
 
 The original case, as written before the measurement:

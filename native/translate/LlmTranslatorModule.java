@@ -34,6 +34,16 @@ public final class LlmTranslatorModule extends ReactContextBaseJavaModule {
      * backend that is faster and translates the same; it only has an effect in a library built with one.
      */
     private static final int GPU_LAYERS = 0;
+    /**
+     * NPU trial, provisioned over USB only (docs/FLUID_INTERPRETATION.md, "Hy-MT2 on the Hexagon NPU"):
+     * when this folder in the app's external files holds the NPU-side library and one .gguf file, that
+     * model is loaded with every layer off the CPU. It needs the library built by
+     * scripts/build-translator-hexagon.ps1; with the shipped CPU library the layers stay on the CPU.
+     * If the trial load fails, the installed model loads on the CPU as usual.
+     */
+    private static final String NPU_TRIAL = "translation-npu";
+    private static final String NPU_LIBRARY = "libggml-htp-v75.so";
+    private static final int NPU_LAYERS = 99;
 
     private final ReactApplicationContext context;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -53,7 +63,7 @@ public final class LlmTranslatorModule extends ReactContextBaseJavaModule {
 
     /** Whether the runtime and a complete model file are on this phone; never downloads or loads. */
     @ReactMethod public void ready(Promise promise) {
-        promise.resolve(LOADED && locate(context) != null);
+        promise.resolve(LOADED && (locate(context) != null || npuTrial(context) != null));
     }
 
     /**
@@ -92,13 +102,37 @@ public final class LlmTranslatorModule extends ReactContextBaseJavaModule {
 
     private boolean ensureLoaded() {
         if (handle != 0) return true;
+        if (!LOADED) return false;
+        File trial = npuTrial(context);
+        if (trial != null) {
+            try {
+                // The phone's DSP loader looks here for the NPU-side library.
+                android.system.Os.setenv("ADSP_LIBRARY_PATH", trial.getParent(), true);
+                load(trial, NPU_LAYERS, "npu trial " + trial.getName());
+            } catch (android.system.ErrnoException error) {
+                android.util.Log.w("TranslaterTiming", "llm npu trial skipped: " + error.getMessage());
+            }
+            if (handle != 0) return true;
+        }
         File model = locate(context);
-        if (!LOADED || model == null) return false;
-        long began = android.os.SystemClock.elapsedRealtime();
-        handle = nativeLoad(model.getPath(), THREADS, CONTEXT, GPU_LAYERS);
-        android.util.Log.i("TranslaterTiming", "llm model load " + (handle != 0 ? "ok" : "failed") + " in "
-            + (android.os.SystemClock.elapsedRealtime() - began) + " ms");
+        if (model == null) return false;
+        load(model, GPU_LAYERS, "cpu");
         return handle != 0;
+    }
+
+    private void load(File model, int layers, String label) {
+        long began = android.os.SystemClock.elapsedRealtime();
+        handle = nativeLoad(model.getPath(), THREADS, CONTEXT, layers);
+        android.util.Log.i("TranslaterTiming", "llm model load (" + label + ") " + (handle != 0 ? "ok" : "failed") + " in "
+            + (android.os.SystemClock.elapsedRealtime() - began) + " ms");
+    }
+
+    /** The trial model, or null when the trial folder is absent or incomplete. */
+    private static File npuTrial(Context context) {
+        File folder = context.getExternalFilesDir(NPU_TRIAL);
+        if (folder == null || !new File(folder, NPU_LIBRARY).isFile()) return null;
+        File[] models = folder.listFiles((directory, name) -> name.endsWith(".gguf"));
+        return models != null && models.length == 1 ? models[0] : null;
     }
 
     /**

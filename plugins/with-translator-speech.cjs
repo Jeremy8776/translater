@@ -34,8 +34,10 @@ function copySources(root) {
     fs.mkdirSync(translate, { recursive: true });
     fs.copyFileSync(path.join(root, 'native/translate/LlmTranslatorModule.java'), path.join(translate, 'LlmTranslatorModule.java'));
     fs.copyFileSync(path.join(root, 'native/translate/TranslationPrompt.java'), path.join(translate, 'TranslationPrompt.java'));
-    const llm = path.join(root, '.local/translator-runtime/arm64-v8a/libtranslater_llm.so');
-    if (!fs.existsSync(llm)) throw new Error('Run scripts/build-translator.ps1 before Android sync or prebuild.');
+    // TRANSLATER_LLM=hexagon swaps in the NPU trial library (scripts/build-translator-hexagon.ps1); never set for a release.
+    const variant = process.env.TRANSLATER_LLM === 'hexagon' ? 'hexagon' : 'arm64-v8a';
+    const llm = path.join(root, `.local/translator-runtime/${variant}/libtranslater_llm.so`);
+    if (!fs.existsSync(llm)) throw new Error(`Run scripts/build-translator${variant === 'hexagon' ? '-hexagon' : ''}.ps1 before Android sync or prebuild.`);
     fs.copyFileSync(llm, path.join(jniLibs, 'libtranslater_llm.so'));
     const assets = path.join(root, 'android/app/src/main/assets');
     fs.mkdirSync(assets, { recursive: true });
@@ -68,6 +70,7 @@ function configureRecognition(contents) {
 }
 
 const LISTENING_SERVICE = 'com.translater.recognition.ListeningService';
+const DSP_LIBRARY = 'libcdsprpc.so';
 /** POST_NOTIFICATIONS shows the listening notification on Android 13+; the service runs without it. */
 const LISTENING_PERMISSIONS = ['android.permission.FOREGROUND_SERVICE', 'android.permission.FOREGROUND_SERVICE_MICROPHONE', 'android.permission.WAKE_LOCK', 'android.permission.POST_NOTIFICATIONS'];
 
@@ -80,6 +83,10 @@ function configureListening(manifest) {
         if (manifest.includes(`"${permission}"`)) continue;
         if (!manifest.includes('<uses-permission ')) throw new Error('Android manifest permissions missing.');
         manifest = manifest.replace('<uses-permission ', `<uses-permission android:name="${permission}"/>\n  <uses-permission `);
+    }
+    // The NPU trial calls the DSP through this vendor library; an app may only open it when declared. Optional, so phones without it still install.
+    if (!manifest.includes(DSP_LIBRARY) && manifest.includes('</application>')) {
+        manifest = manifest.replace('</application>', `  <uses-native-library android:name="${DSP_LIBRARY}" android:required="false"/>\n  </application>`);
     }
     if (manifest.includes(LISTENING_SERVICE)) return manifest;
     if (!manifest.includes('</application>')) throw new Error('Android manifest application section missing.');
