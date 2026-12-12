@@ -8,20 +8,31 @@
 # owns both); that is enough to compare backends, not to score translation.
 # Read the result two ways: the summary rows for speed, and the translations side by side, because a
 # backend that is faster and translates differently has not passed.
-# Usage: ./scripts/translator-device-bench.ps1 [-Conversation family-zh] [-Passes 2] [-Threads 4] [-Backends cpu,opencl]
+# -Model names another GGUF file under .local\candidate-models (a Q4_0 requantise, say); without it the
+# shipped model of config\translation-model.json is used. -Environment adds variables to the run, for
+# backend switches such as GGML_HEXAGON_VERBOSE=1.
+# The hexagon backend (build-translator-hexagon.ps1) also pushes the NPU-side libraries beside the bench
+# and points ADSP_LIBRARY_PATH at them, which is where the phone's DSP loader looks.
+# Usage: ./scripts/translator-device-bench.ps1 [-Conversation family-zh] [-Passes 2] [-Threads 4]
+#   [-Backends cpu,opencl,hexagon] [-Model Hy-MT2-1.8B-Q4_0.gguf] [-Environment 'NAME=value ...']
 param(
     [string]$Conversation = 'family-zh',
     [int]$Passes = 2,
     [int]$Threads = 4,
-    [string[]]$Backends = @('cpu', 'opencl')
+    [string[]]$Backends = @('cpu', 'opencl'),
+    [string]$Model = '',
+    [string]$Environment = ''
 )
 $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $remote = '/data/local/tmp/translater-bench'
 $manifest = Get-Content (Join-Path $root 'config\translation-model.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-$modelName = $manifest.files[0].name
-$model = Get-ChildItem (Join-Path $root '.local\candidate-models') -Recurse -Filter $modelName | Select-Object -First 1
-if (-not $model -or $model.Length -ne $manifest.files[0].bytes) { throw "$modelName not found complete under .local\candidate-models" }
+$modelName = if ($Model) { $Model } else { $manifest.files[0].name }
+$modelFile = Get-ChildItem (Join-Path $root '.local\candidate-models') -Recurse -Filter $modelName | Select-Object -First 1
+if (-not $modelFile) { throw "$modelName not found under .local\candidate-models" }
+if (-not $Model -and $modelFile.Length -ne $manifest.files[0].bytes) { throw "$modelName is incomplete" }
+# Rows are saved per model, so a Q4_0 run does not overwrite a Q4_K_M one.
+$modelTag = if ($modelName -match '-(Q[0-9][^.]*)\.gguf$') { $Matches[1].ToLower() } else { [IO.Path]::GetFileNameWithoutExtension($modelName) }
 
 # The instruction is read from the Java that owns it, escapes and all (the bench turns \n into newlines).
 # It also keeps Chinese out of this file, which Windows PowerShell 5.1 would misread without a byte order mark.
@@ -39,7 +50,7 @@ $ErrorActionPreference = 'Continue'
 adb shell "mkdir -p $remote"
 adb push $prompts "$remote/prompts.txt" | Out-Null
 $onPhone = (adb shell "stat -c %s $remote/$modelName 2>/dev/null") -join ''
-if ($onPhone.Trim() -ne "$($model.Length)") { adb push $model.FullName "$remote/$modelName" }
+if ($onPhone.Trim() -ne "$($modelFile.Length)") { adb push $modelFile.FullName "$remote/$modelName" }
 
 $stamp = Get-Date -Format 'yyyy-MM-dd-HHmm'
 foreach ($backend in $Backends) {
@@ -49,9 +60,14 @@ foreach ($backend in $Backends) {
     adb shell "chmod 755 $remote/bench-$backend"
     $layers = if ($backend -eq 'cpu') { 0 } else { 99 }
     $thermal = (adb shell 'dumpsys thermalservice | grep -m1 Thermal.Status') -join ''
-    $saved = Join-Path $results "$stamp-$Conversation-$backend.tsv"
-    # The vendor directory holds the phone's OpenCL library; the CPU binary ignores it.
-    adb shell "cd $remote && LD_LIBRARY_PATH=/vendor/lib64 ./bench-$backend $modelName prompts.txt $Threads $layers $Passes 2>$remote/$backend.log" |
+    $saved = Join-Path $results "$stamp-$Conversation-$modelTag-$backend.tsv"
+    # The vendor directory holds the phone's OpenCL and DSP call libraries; the CPU binary ignores it.
+    $variables = "LD_LIBRARY_PATH=/vendor/lib64 $Environment"
+    if ($backend -eq 'hexagon') {
+        Get-ChildItem (Split-Path $binary) -Filter 'libggml-htp-*.so' | ForEach-Object { adb push $_.FullName "$remote/$($_.Name)" | Out-Null }
+        $variables = "ADSP_LIBRARY_PATH=$remote $variables"
+    }
+    adb shell "cd $remote && $variables ./bench-$backend $modelName prompts.txt $Threads $layers $Passes 2>$remote/$backend.log" |
         Out-File $saved -Encoding utf8
     "$backend, $($thermal.Trim()) before: $((Get-Content $saved -Encoding UTF8 | Select-String '^(load|summary)') -join ' | ')"
     "  rows in $saved; backend log on the phone at $remote/$backend.log"

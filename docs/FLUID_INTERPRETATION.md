@@ -803,7 +803,8 @@ needs the translation checklist of Stage 3, not only a stopwatch.
 and the safe path is half the speed. `GPU_LAYERS` stays 0 in `LlmTranslatorModule` and the app ships
 the CPU library as before; the OpenCL libraries are built beside it and never copied in.
 
-Not tried, in the order they would be:
+Not tried, in the order they would be (the first two were measured later the same day, in the next
+section):
 
 - A Q4_0 file. The backend's Q4_0 kernels are its oldest and the ones its documentation benchmarks, and
   the Hexagon backend's matrix multiply takes Q4_0. Tencent publishes Q4_K_M, Q6_K and Q8_0 only, so
@@ -815,6 +816,108 @@ Not tried, in the order they would be:
 - A newer llama.cpp pin, in case the tuned kernels are fixed upstream.
 - The same bench with FireRed decoding beside it and on a warm phone. Idle single-model speed is not the
   number that failed the endurance run; contention and heat are.
+
+### Hy-MT2 on the Hexagon NPU, measured, 12 December 2026
+
+The two routes the GPU section left untried, a Q4_0 file and the Hexagon NPU, measured the same day.
+Short answer: the NPU works on this phone and beats the CPU, but only with Tencent's Q8_0 file. Nothing
+is wired into the app yet.
+
+Method. Same bench, same 18 `family-zh` prompts, 4 threads, 1024 context, no context lines.
+
+- Model files. `Hy-MT2-1.8B-Q8_0.gguf` (1.9 GB) is Tencent's own, same revision as the shipped file.
+  `Hy-MT2-1.8B-Q4_0.gguf` (1.08 GB) was made from it with `llama-quantize --allow-requantize ... Q4_0`.
+  That is a requantise of an 8-bit file, not a conversion from the original weights, so it carries two
+  rounds of rounding. `translator-device-bench.ps1 -Model <file>` picks the file.
+- NPU build. `scripts/build-translator-hexagon.ps1` runs inside the Docker image llama.cpp's Snapdragon
+  guide names (`ghcr.io/snapdragon-toolchain/arm64-android:v0.7`: NDK r29, Hexagon SDK 6.6.0.0, a public
+  pull). It is the CPU build's static configuration plus `GGML_HEXAGON`, targets `llama` and `htp-v75`
+  only, and produces the bench and `libggml-htp-v75.so`, the half that runs on the NPU. The bench finds
+  that library through `ADSP_LIBRARY_PATH` and calls it through the phone's `/vendor/lib64/libcdsprpc.so`.
+- Thermal status 0 before each run unless a row says otherwise. Two passes for the first table, one for
+  the load table. A first reading, not a benchmark.
+
+Does it load on a retail S24? Yes, from an adb shell, unsigned:
+`ggml-hex: Hexagon Arch version v75`, `HTP0 hwinfo: threads 4, hvx 4, hmx 1, vtcm 8 MB`,
+`HTP0 new session : session-id 0 domain-id 3 uri file:///libggml-htp-v75.so...`. One warning,
+`FASTRPC_GET_DOMAINS query failed (0x6c), using static CDSP domains`, which did not stop it.
+
+| File | Build | Result | Median per line | Prompt / output tokens a second | Load |
+| --- | --- | --- | --- | --- | --- |
+| Q4_K_M (ships) | CPU | Works | 1044 to 1291 ms (four runs today) | 70 to 90 / 17 to 20 | 0.9 to 1.3 s |
+| Q4_K_M | NPU | Runs, but on the CPU | 4568 ms | 39 / 4 | 2.4 s |
+| Q4_0 | CPU | Works | 983 to 1032 ms | 119 to 125 / 21 to 22 | 0.6 to 0.7 s |
+| Q4_0 | OpenCL, Adreno-tuned kernels | Works, no crash | 1169 ms | 124 / 18 | 6.1 s |
+| Q4_0 | NPU, all 33 layers | Works | 1034 to 1108 ms | 273 to 301 / 16 to 17 | 1.0 to 1.2 s |
+| Q8_0 | CPU | Works | 1323 ms | 99 / 15 | 1.1 s |
+| Q8_0 | NPU, all 33 layers | Works | 919 and 937 ms | 323 to 332 / 19 to 20 | 3.3 s |
+
+What the logs show.
+
+- The Hexagon backend has kernels for Q4_0, Q4_1, Q8_0, IQ4_NL and MXFP4 weights, and none for the K
+  formats. With the shipped Q4_K_M file every layer is "offloaded" but the weights sit in an 882 MiB
+  `CPU_REPACK` buffer and the graph is cut into 259 pieces between CPU and NPU. That is the 4.6 s row.
+- Q8_0 runs almost wholly on the NPU: 1815 MiB in the `HTP0` model buffer, 2 graph splits, a 9 MiB CPU
+  compute buffer. Q4_0 leaves 194 MiB on the CPU (`token_embd.weight (q6_K) (and 1 others) cannot be
+  used ... using CPU instead`), which is why its output speed still depends on CPU threads (16 tokens a
+  second on 4 threads, 13 on 1) and why it is no faster than the CPU overall.
+- Q4_0 on the GPU: the tuned OpenCL kernels that crash on Q4_K_M do not crash on Q4_0. It is still
+  slower than the CPU, and its log puts flash attention on the CPU
+  (`layer 0 is assigned to device GPUOpenCL but Flash Attention is assigned to device CPU`).
+
+Load and CPU time. The endurance run failed on contention and heat, so each candidate also ran once
+beside a second, 4-thread CPU translation of the same lines (a stand-in for a recogniser, not FireRed).
+"CPU time" is the bench process's user time for its 18 lines.
+
+| Candidate | Alone | CPU time | Beside the CPU load | Memory taken while running |
+| --- | --- | --- | --- | --- |
+| Q4_K_M on CPU (ships) | 1291 ms | 82.9 s | 2044 ms (thermal 1) | about 1.2 GB |
+| Q8_0 on NPU | 919 ms | 4.3 s | 1092 ms (thermal 2) | about 2.2 GB |
+| Q4_0 on CPU | 1039 ms | 65.8 s | 1665 ms | not read |
+| Q4_0 on NPU | 1168 ms | 35.9 s | 1088 ms (thermal 1 after) | not read |
+
+The NPU's speed barely moves when the CPU is busy, and with Q8_0 it leaves the CPU nearly idle. Memory
+is the fall in `MemAvailable` 12 s into the run; the NPU's buffers are shared memory and do not show
+in the process's own figure (319 MB).
+
+Translation.
+
+- The backend does not change the words much: Q8_0 on the NPU matched Q8_0 on the CPU on 18 of 18
+  lines, Q4_0 on the NPU matched Q4_0 on the CPU on 17 of 18. (Q4_0 on the GPU matched 9 of 18.)
+- The file does. Against the shipped Q4_K_M on the CPU, only 3 or 4 of 18 lines are word for word the
+  same with either other file.
+- Q4_0 loses meaning. On the phone "中中中" became "No, no, no". On the desktop,
+  `translation-bench.py --script family-zh --context --glossary` (how the app prompts), 4 of 18 lines
+  broke: Chinese left in the English ("This is韭菜鸡蛋"), the glossary translated in place of the
+  line, the previous line repeated inside the next, and "Zhong zhong zhong". Q4_K_M and Q8_0 broke
+  none of the 18. On the 59 plain lines (recordings and `family-clean`, no context) no file left
+  Chinese behind or ran long.
+- Q8_0 is the publisher's file at a finer format than what ships, and on these lines it reads as well
+  as Q4_K_M or better (it has "Okay" for "中中中" where Q4_K_M without the glossary has "Mmm"). It has
+  not had the Stage 3 checklist.
+
+**Decision.** Q4_0 is rejected, on the GPU and everywhere else: the requantise costs meaning and buys no
+speed. The NPU with Q8_0 is a real candidate: faster than what ships, steady under CPU load, and it
+gives the CPU back to recognition. It is not adopted yet. `GPU_LAYERS` stays 0, the app ships the CPU
+library and Q4_K_M as before, and the Hexagon build is never copied in. Wiring it into the APK waits
+for Jeremy's go-ahead and for the checks below.
+
+Not measured, in the order they matter:
+
+- Loading from inside the app. Everything here ran as the adb shell user. An installed app runs in a
+  tighter sandbox: it must declare `libcdsprpc.so` as a vendor library it uses, and the phone must let
+  an app start an unsigned NPU library. Unknown until tried in a debug build.
+- FireRed beside it, and the 20 minute endurance run. The load here was a second translation, for
+  under a minute. NPU heat over a long session is unknown; the phone reached thermal status 2 during
+  the load runs, with the CPU load running.
+- Memory with every model loaded. Q8_0 takes about 0.9 GB more than Q4_K_M, and the earlier
+  whole-app measurement was made with the smaller file.
+- Download and storage: the model grows from 1.1 GB to 1.9 GB.
+- Model load took 3.3 s on the NPU against about 1 s; not looked into.
+- A Q4_0 or Q4_1 converted from Tencent's original weights rather than requantised, which would be
+  half the size if it translated well.
+- The Stage 3 translation checklist on Q8_0, and English to Chinese on the phone.
+- A newer llama.cpp pin. The backend calls itself experimental.
 
 ## Build order
 
