@@ -281,3 +281,43 @@ Decision: keep 2 context lines. A shorter window leaked more, not less, so nothi
 "context ending mid-thought causes leaks". Revisit sentence-bounded context only if the recogniser
 gains punctuation. Open: the leak check flags correct translations that take a subject from the
 context (6 extra retries here); not seen in the phone replay of the same run.
+
+## Leak check flags on correct lines, checked, 13 December 2026
+
+Question: why did the leak check flag correct translations in the 2-line run above, and can it stop?
+
+Cause, from the rows. Both cases fire the 60% rule (an earlier translation with at least 3 words, most
+of them reappearing), not the length rule. The earlier lines are short, so 2 or 3 ordinary words
+reach 60%:
+
+- "十八号下午三点多高铁东站" as "They will arrive on the 18th at around 3 p.m. at East High-speed Railway
+  Station" after "What day will they arrive?": 3 of 5 words (will, they, arrive).
+- "考上哪了" as "Where did he get into university?" after "Got into university": 2 of 3.
+
+The same 东站 flag appears in the phone bench rows: Q4_K_M on the NPU and the app's file on the CPU,
+3 of 66 lines each. The app's file on the NPU had none, and neither did the phone room run. A false flag
+costs one retry (about 0.7 s on the NPU), and the line is then shown and spoken from the retry
+translation. For 东站 that is still correct ("At around 3 p.m. on the 18th, at the East High-speed
+Railway Station"). For 考上哪了 it is worse ("Where did I get in?").
+
+Two fixes were tried against every scored run on hand (8 phone bench runs of 66 lines, the 2 desktop
+room runs of 157 lines), by replaying the leak check before and after.
+
+| Fix | False flags cleared | Real leaks lost |
+| --- | --- | --- |
+| The 60% rule also needs 3 words of the earlier line in a row, in order | 13 lines (东站 in 3 runs, 考上哪了); not the Q4_0 file's 东站 | 9 lines in 3 runs |
+| After a retry, keep the context translation when at most a third of its words are missing from the retry translation | 东站, all variants | None on this data, but the margin is thin |
+
+- The first fails because a real leak does not copy the earlier translation. It translates the
+  earlier Chinese again, so the wording changes: "He hasn't come back for several years, but..." came
+  back as "He hasn't been back for a few years, but...", with no 3 words in a row.
+- The second uses the retry the app already makes: words the context translation adds beyond the
+  line-alone translation are what the context put in. Across 39 distinct flagged translations, the correct
+  ones (东站) added 20 to 33% new words and the real leaks 39 to 100%. The gap is 6 points, on one
+  sentence type. 考上哪了 (correct) sits at 50%, among the leaks, so this would not fix it.
+
+Decision: no change to the check for now. False flags cost one retry and are rare on the app's file
+on the NPU (none in 66 bench lines and none in the room run), while a missed leak speaks the wrong
+sentence. Revisit the retry comparison when more phone runs give flagged lines to label. Tools:
+`.local\bench\translator-device\why.mjs` (which rule fired, per flagged line) and `extra.mjs` (new-word
+share per flagged line, over a folder of score files).
