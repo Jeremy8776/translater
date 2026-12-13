@@ -1353,10 +1353,39 @@ FireRed rose to 0.92 and 1.12. That fits the cause, but the 8 December log has n
 why FireRed worked harder on 13 December (file input against speakers is the obvious candidate) was
 not tested, so it is not claimed.
 
+In the app, the same evening. A CPU release APK with the new library (Android sync without
+`TRANSLATER_LLM`, `assembleRelease --max-workers=4`; the library in the APK matches
+`.local/translator-runtime/arm64-v8a` by hash), kept as
+`.local/apk-backup/app-release-2026-12-13-2050-cpu-threads.apk`. This build carries the NPU trial code,
+so the files in `translation-npu` were moved out for the run and the installed Q4_K_M loaded on the CPU
+(`llm model load (cpu) ok in 1327 ms`). One 4 minute session on the test recording input
+(`family-zh-loop-4min.wav`), app out of the front with the screen on over USB, the same method as the
+short sessions above. Log `.local/endurance/2026-12-13-cpu-threads.log`.
+
+| | CPU build, before (morning) | Trial build, CPU fallback, before | CPU build with the fix |
+| --- | --- | --- | --- |
+| `llm threads` lines | none (not logged) | none (not logged) | 4 with 8 cores, 2 with 4 from 24 s, 4 again when brought back to the front |
+| Hy-MT2 per call, median | 1.3 s for 8 calls, then 26 s | 2203 ms | 2459 ms |
+| Hy-MT2, slowest call | 45 s | 52 s | 13.6 s |
+| Line shown to line translated, median | 93 to 158 s | 47 s | 5.0 s |
+| The same, 90th percentile | not scored | not scored | 15.6 s |
+| Lines in 240 s, translated by then | 66, 31 | 66, 18 | 58, 55 |
+| Lines retried for repeating context | not scored | 0 | 2 |
+| Thermal status, worst | 0 | 0 | 0 |
+
+- The fix runs in the app: the first call after the app's cores fell to four logged
+  `llm threads 2 (4 cores allowed)`, and no call stalled for a minute.
+- Lines are still several seconds late (5.0 s median, 15.6 s at the 90th percentile). That is what the
+  bench predicted for 2 threads beside FireRed.
+- The app's cpuset was `moderate` from 34 s to 146 s and `abnormal` from 174 s to the end (also cores
+  0, 1, 5 and 6). In those last minutes FireRed fell to 2.68 of real time and saw fewer lines (58
+  against 66), and the slowest calls fell there (median 11.9 s in the fourth minute). The same
+  `abnormal` slowdown was seen in the NPU run above, so it is not this build. No log line says why
+  the app moves to `abnormal` or what that set limits beyond cores, so no cause is claimed.
+
 Not measured.
 
-- The app with the fix. The CPU APK was not rebuilt and no Listen session ran with the new library,
-  so the `llm threads` line and the in-app line delay out of the front are not yet seen.
+- A screen-off run and a 20 minute run with the fix.
 - Real FireRed beside the bench, rather than busy loops. FireRed does not use 100% of its two threads,
   so the bench rows are the worst case.
 - Which cores the two threads land on, and whether 1 thread or a reserve of 1 core does better.

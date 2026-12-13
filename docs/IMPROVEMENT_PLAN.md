@@ -89,7 +89,9 @@ every step then stall. On the phone bench, 4 threads beside two busy threads on 
 of 18 lines in 240 s (86 and 120 s each); 2 threads did all 18. `translator_core.h` now sizes the
 thread count per call to the cores allowed less FireRed's two (2 out of the front, 4 in front): every
 line returns, at a 6.9 s median, so the stall is gone but the CPU build still cannot keep up out of
-the front. Not yet run in the app (section "Why the CPU build stalls out of the front").
+the front. In the app (one 4 minute background session) the slowest call fell from 45 to 52 s to
+13.6 s and the line delay median from 47 to 158 s to 5.0 s; still too slow for Listen out of the front
+on the CPU (section "Why the CPU build stalls out of the front").
 
 The original case, as written before the measurement:
 
