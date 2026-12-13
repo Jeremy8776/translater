@@ -1066,6 +1066,105 @@ Not measured.
 - More than one run per row, and a session longer than 20 minutes.
 - Why the CPU build's calls stall off the front cores, and why 8 December did not show it.
 
+### Why Q8_0 repeats its context: the file, not the NPU, 13 December 2026
+
+The question left open above: Q8_0 on the NPU was retried for repeating its context on 145 of 367
+lines, Q4_K_M on the CPU on 17 of 361. Is that the Q8_0 file or the NPU backend?
+
+Method.
+
+- The phone bench (`scripts/translator-device-bench.ps1`, the app's own `translator_core.h`) on the
+  S24 from an adb shell, 4 threads, context 1024, limit 256, as the app. It used to send no context.
+  `scripts/context-leak-bench.mjs` now gives it the app's prompts: `TranslationPrompt.java` itself
+  builds them (through `scripts/ContextPrompts.java`), each line with the two lines before it as
+  context, and again with none, which is the app's retry.
+- The verdict is the app's too: `src/services/translationLeak.ts`, replayed as `ConversationSession`
+  does it. A line is retried when its output repeats the final translation of one of the two lines
+  before it, and the retry becomes its final translation. Decoding is greedy from an empty cache, so
+  the two prompts per line can be run ahead of the verdict.
+- Lines. "66 clauses" is the 22 clauses the phone's recogniser committed for `family-zh`
+  (`session-1796755068453-file.events.tsv`, 8 December), three times over with context carried across
+  the join. That is what the short sessions above fed the translator. "18 lines" is the script text of
+  `config/test-conversations/family-zh.tsv`, once.
+- Files. Q4_K_M is the shipped file. Q8_0 is Tencent's, downloaded 12 December. Q4_0 is the file made
+  from that Q8_0 on 12 December with `llama-quantize --allow-requantize`.
+- One pass per row. Thermal status 0 to 2 at the start of a row; it does not change what is decoded.
+
+Lines whose output repeats the context, by the app's detector.
+
+| File | Weights (`general.name`) | Backend | 66 clauses | 18 lines | Median per prompt |
+| --- | --- | --- | --- | --- | --- |
+| Q4_K_M | `1.8B` | CPU | 3 | 0 | 1144 ms |
+| Q4_K_M | `1.8B` | NPU | 3 | 0 | 4780 ms |
+| Q8_0 | `Global_Step_300` | CPU | 22 | 7 | 1363 ms |
+| Q8_0 | `Global_Step_300` | NPU | 25 | 8 | 816 ms |
+| Q4_0, made from Q8_0 | `Global_Step_300` | CPU | 37 | not run | 1274 ms |
+| Q4_0, made from Q8_0 | `Global_Step_300` | NPU | 37 | not run | 1125 ms |
+
+The same count in the app, short sessions above (66 lines): Q4_K_M on the CPU 3, Q8_0 on the NPU 27.
+
+What the logs show.
+
+- The bench matches the app. Q4_K_M on the CPU is retried on lines 20, 42 and 64 in the bench and on
+  lines 20, 42 and 64 in the app's log (`2026-12-13-cpu-short-front.log`). Q8_0 on the NPU is retried
+  on 25 lines in the bench, and the app retried those same 25 plus lines 34 and 56. At those two the
+  app's recogniser committed a 4 character clause where the 8 December recording has 3 characters
+  (`真的啊`), so the input differed. Output lengths agree as well: line 2 is 66 characters with
+  context in both.
+- It is the file. Q8_0 repeats its context on the CPU almost as often as on the NPU (22 and 25 of 66,
+  7 and 8 of 18). Q4_K_M does not repeat it on the NPU any more than on the CPU (3 and 3, 0 and 0).
+  Q4_K_M on the NPU is a control only: the backend has no kernels for the K formats, hence 4.8 s.
+- The NPU adds a little. On Q8_0 its three extra lines are one clause, `他们几号到`, in each loop. The
+  two backends give different words with context on 15 of 66 lines for either file, so the NPU is not
+  bit-identical to the CPU, but only that one clause changes verdict.
+- The two files are not one model at two precisions. Tensors that both formats store unquantised
+  (the 129 norm weights, F32) should be byte for byte the same if both files came from one set of
+  weights. None of the 129 is. They are close, not equal: `output_norm.weight` correlates at 0.9997
+  and `blk.20.ffn_norm.weight` at 0.996. The metadata agrees: the shipped Q4_K_M is named `1.8B`, the
+  Q8_0 `Global_Step_300`. Tokeniser and chat template are identical in both.
+- Precision is not the cause. Q4_0 made from the Q8_0 weights is 4-bit like the shipped file and
+  repeats its context more, not less: 37 of 66 on both backends.
+- So the repeats follow the weights. Every file from `Global_Step_300` repeats its context on a third
+  or more of lines under the app's prompt; the file from `1.8B` on 3 of 66. Why those weights read
+  the reference label differently is not something a log can show, and no cause is claimed past that.
+- What a repeat looks like on Q8_0. `啤酒还是白酒` with its two lines of context came back as "Grandma,
+  we ate some noodles at noon and were already hungry. JEREMY, what do you drink?": the context, and
+  not the line. Without context the same file gives "Is it beer or liquor?". Lines that pass the
+  detector are also affected: `奶奶我们中午就吃了点面条早就饿了` came back as "Grandma, we were hungry
+  after lunch. What did we eat?", and `考上哪了` as "Where did he get into?" where Q4_K_M uses the
+  context to give "Where did she get in?".
+- Ruled out by the method. Sampling, context size and the output limit are the same code and the same
+  values on every row. No prompt was longer than 56 tokens of 1024. The prompt text is identical.
+- The earlier note that a desktop bench with context "broke none of 18 lines on Q8_0" does not hold
+  for the app's prompt: on the phone's CPU, with the app's prompt, Q8_0 breaks 7 of 18.
+  `scripts/translation-bench.py --context` labels its context differently (`参考下面的上下文`) and
+  samples at temperature 0.7, so it is not a test of what the app sends.
+
+**Decision.** The repeats come from the Q8_0 file, and within the file from its weights, which are not
+the weights of the shipped Q4_K_M. The NPU backend is not responsible beyond one clause in 22. Nothing
+is adopted and nothing in the app changed: `config/translation-model.json`, the prompt and
+`GPU_LAYERS` are as they were. What would fix it, in order of cost, none of it measured:
+
+1. A file the NPU has kernels for, made from the `1.8B` weights. Requantising the shipped Q4_K_M to
+   Q8_0 keeps its values and changes only the storage, so it should translate as Q4_K_M does and run
+   on the NPU as Q8_0 does. One `llama-quantize` run, then this bench.
+2. Find which revision of Tencent's repository each file came from. The manifest pins the Q4_K_M to
+   revision `a0c709d9`; the Q8_0 was fetched on 12 December. If Tencent replaced the weights, the
+   Q4_K_M published today may behave as this Q8_0 does.
+3. A context label that `Global_Step_300` respects, chosen with this bench as the current label was
+   chosen on Q4_K_M. This changes the prompt for the shipped file too, so both must be re-scored.
+
+Not measured.
+
+- Any of the three fixes above.
+- A Q8_0 of the `1.8B` weights or a Q4_K_M of `Global_Step_300`, which would separate weights from
+  format completely. The Q4_0 row stands in for the second and is a coarser format.
+- The 20 minute counts (145 and 17) were not rerun; the bench reproduces the short sessions' 27 and 3.
+- Lines translated before the line ahead of them was complete, and clauses the recogniser revised.
+  The bench treats every earlier line as complete. The line-for-line match with the app says this
+  matters little on this audio.
+- Translation quality of the retried lines, English to Chinese, and any audio but `family-zh`.
+
 ## Build order
 
 Each step is measured on the replay bench before the phone, so improvements stay attributable.

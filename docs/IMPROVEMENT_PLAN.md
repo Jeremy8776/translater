@@ -74,7 +74,9 @@ retried without it on 145 of 367 lines against 17 of 361, and the trial build ca
 CPU (every load fails without the pushed NPU library). Also open: today's CPU build is far worse with
 the screen off than the 8 December run was, and the cause is not known. Nothing is adopted;
 `GPU_LAYERS` stays 0. Detail in [Fluid interpretation](FLUID_INTERPRETATION.md), section "The NPU
-beside FireRed and over 20 minutes".
+beside FireRed and over 20 minutes". The context repeats were then traced to the Q8_0 file and not the NPU: on the
+phone bench with the app's prompt Q8_0 repeats on 22 of 66 clauses on the CPU and 25 on the NPU, Q4_K_M
+on 3 and 3, and the two files do not hold the same weights (section "Why Q8_0 repeats its context").
 
 The original case, as written before the measurement:
 

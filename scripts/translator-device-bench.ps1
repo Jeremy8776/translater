@@ -11,17 +11,20 @@
 # -Model names another GGUF file under .local\candidate-models (a Q4_0 requantise, say); without it the
 # shipped model of config\translation-model.json is used. -Environment adds variables to the run, for
 # backend switches such as GGML_HEXAGON_VERBOSE=1.
+# -Prepared runs the prompts scripts/context-leak-bench.mjs wrote for -Conversation (the app's context
+# prompt and its retry, two per line) instead of building context-free ones here.
 # The hexagon backend (build-translator-hexagon.ps1) also pushes the NPU-side libraries beside the bench
 # and points ADSP_LIBRARY_PATH at them, which is where the phone's DSP loader looks.
 # Usage: ./scripts/translator-device-bench.ps1 [-Conversation family-zh] [-Passes 2] [-Threads 4]
-#   [-Backends cpu,opencl,hexagon] [-Model Hy-MT2-1.8B-Q4_0.gguf] [-Environment 'NAME=value ...']
+#   [-Backends cpu,opencl,hexagon] [-Model Hy-MT2-1.8B-Q4_0.gguf] [-Environment 'NAME=value ...'] [-Prepared]
 param(
     [string]$Conversation = 'family-zh',
     [int]$Passes = 2,
     [int]$Threads = 4,
     [string[]]$Backends = @('cpu', 'opencl'),
     [string]$Model = '',
-    [string]$Environment = ''
+    [string]$Environment = '',
+    [switch]$Prepared
 )
 $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
@@ -34,17 +37,21 @@ if (-not $Model -and $modelFile.Length -ne $manifest.files[0].bytes) { throw "$m
 # Rows are saved per model, so a Q4_0 run does not overwrite a Q4_K_M one.
 $modelTag = if ($modelName -match '-(Q[0-9][^.]*)\.gguf$') { $Matches[1].ToLower() } else { [IO.Path]::GetFileNameWithoutExtension($modelName) }
 
-# The instruction is read from the Java that owns it, escapes and all (the bench turns \n into newlines).
-# It also keeps Chinese out of this file, which Windows PowerShell 5.1 would misread without a byte order mark.
-$java = Get-Content (Join-Path $root 'native\translate\TranslationPrompt.java') -Raw -Encoding UTF8
-if ($java -notmatch '\+ "([^"]+)" \+ plain\(text\)') { throw 'Chinese-to-English instruction not found in TranslationPrompt.java' }
-$instruction = $Matches[1]
-$lines = Import-Csv (Join-Path $root "config\test-conversations\$Conversation.tsv") -Delimiter "`t" -Encoding UTF8
 $results = Join-Path $root '.local\bench\translator-device'
 New-Item -ItemType Directory -Force $results | Out-Null
 $prompts = Join-Path $results "$Conversation.prompts.txt"
-# No byte order mark: the bench would read it as part of the first prompt.
-[IO.File]::WriteAllLines($prompts, [string[]]@($lines | ForEach-Object { $instruction + $_.text }), (New-Object Text.UTF8Encoding $false))
+if ($Prepared) {
+    if (-not (Test-Path $prompts)) { throw "$prompts not found; run scripts/context-leak-bench.mjs prepare $Conversation" }
+} else {
+    # The instruction is read from the Java that owns it, escapes and all (the bench turns \n into newlines).
+    # It also keeps Chinese out of this file, which Windows PowerShell 5.1 would misread without a byte order mark.
+    $java = Get-Content (Join-Path $root 'native\translate\TranslationPrompt.java') -Raw -Encoding UTF8
+    if ($java -notmatch '\+ "([^"]+)" \+ plain\(text\)') { throw 'Chinese-to-English instruction not found in TranslationPrompt.java' }
+    $instruction = $Matches[1]
+    $lines = Import-Csv (Join-Path $root "config\test-conversations\$Conversation.tsv") -Delimiter "`t" -Encoding UTF8
+    # No byte order mark: the bench would read it as part of the first prompt.
+    [IO.File]::WriteAllLines($prompts, [string[]]@($lines | ForEach-Object { $instruction + $_.text }), (New-Object Text.UTF8Encoding $false))
+}
 
 $ErrorActionPreference = 'Continue'
 adb shell "mkdir -p $remote"
