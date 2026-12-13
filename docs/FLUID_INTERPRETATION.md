@@ -1214,6 +1214,33 @@ Not measured.
   matters little on this audio.
 - Translation quality of the retried lines, English to Chinese, and any audio but `family-zh`.
 
+### CPU fallback in the Hexagon build, 13 December 2026
+
+The finding above: the trial build gets no Hy-MT2 at all on a phone without the pushed NPU library,
+because the Hexagon library opens an NPU session even with no layers offloaded.
+
+- Mechanism, from the pinned llama.cpp source. With no device list in the model parameters,
+  `llama_prepare_model_devices` adds every device the library was built with, whatever
+  `n_gpu_layers` says, and the context then opens a backend for each (`ggml_backend_dev_init` in
+  `llama-context.cpp`). In a Hexagon build that is `HTP0`, and opening it needs
+  `libggml-htp-v75.so` on the phone.
+- Change. `translator_core.h` now passes an empty device list when no layers are offloaded, so only
+  the CPU backend is opened. A load with layers still lets llama.cpp choose, as before.
+- Measured with the phone bench, the shipped Q4_K_M, two prompts, 4 threads, no NPU library pushed.
+
+| Bench binary | Layers | NPU library on the phone | Result |
+| --- | --- | --- | --- |
+| Before | 0 | no | exit 1, `HTP0 failed to open session ... error 0x80000406` |
+| After | 0 | no | loads in 1.3 s, translates, 1278 ms a prompt, no NPU session opened |
+| After | 0 | yes | loads, translates, 1369 ms a prompt, no NPU session opened |
+| After | 99 | yes | loads, 33 layers assigned to `HTP0`, translates |
+
+Not measured: the app. `LlmTranslatorModule` already tries the trial model first and the installed
+model on the CPU second, and the second step is the load this change repairs, but the APK on the
+phone still carries the old library. The rebuilt one is in `.local/translator-runtime/hexagon`.
+The CPU build (`scripts/build-translator.ps1`) shares the header and was not rebuilt; it has no other
+device, so the empty list should change nothing there, and that too is unverified.
+
 ## Build order
 
 Each step is measured on the replay bench before the phone, so improvements stay attributable.

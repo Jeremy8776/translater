@@ -58,6 +58,11 @@ inline Translator* load(const char* file, int32_t threads, int32_t contextSize, 
     std::call_once(backend, [] { llama_backend_init(); });
     llama_model_params modelParams = llama_model_default_params();
     modelParams.n_gpu_layers = gpuLayers;
+    // With nothing to offload, name no device. Left to pick, llama.cpp adds every device the library
+    // was built with and opens each one when the context is made, so a Hexagon build with no NPU
+    // library on the phone failed here with all layers on the CPU ("HTP0 failed to open session").
+    static ggml_backend_dev_t noDevices[] = {nullptr};
+    if (gpuLayers <= 0) modelParams.devices = noDevices;
     llama_model* model = llama_model_load_from_file(file, modelParams);
     if (model == nullptr) return nullptr;
     llama_context_params contextParams = llama_context_default_params();
