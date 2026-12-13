@@ -1552,7 +1552,26 @@ What it shows.
 - Timing holds in a real room: delay median under 0.82 s in every quarter, no slowdown.
 
 Not measured: real speakers rather than a recording; English to Chinese; more than one run; the battery
-drain (it stayed at 100%); why the leak check missed the 好上哪了 lines.
+drain (it stayed at 100%).
+
+### Why the leak check missed 好上哪了, 13 December 2026
+
+The check (`src/services/translationLeak.ts`) took each earlier translation on its own and called a leak
+when at least 60% of that line's words came back. This leak rewords two earlier lines and merges them,
+so no single line reaches 60%:
+
+| Earlier line | Words shared |
+| --- | --- |
+| "He hasn't been back for several years. Yeah, everyone." | 4 of 9 |
+| "With my cousin, she got into university this year." (passes 3, 5) | 4 of 9 |
+| "My cousin is in college this year, along with her little sister." (pass 7) | 7 of 12 |
+
+Fix: the check now also takes the source line. A translation is also a leak when it has more than twice
+the units of its source and at least half of its distinct units come from the earlier translations. 好上哪了
+is 3 units; the leak is 14 distinct words, 8 (passes 3, 5) or 11 (pass 7) of them from the context. The
+app passes the source; so do the two bench scripts that replay its verdict. Replayed over all 157 lines of
+the room run, the new rule flags the three leaks and nothing else. Tests: `tests/translation-leak.test.mjs`.
+Not yet seen on the phone.
 
 ## Build order
 

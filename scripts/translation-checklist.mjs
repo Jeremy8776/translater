@@ -80,7 +80,7 @@ function score(name, files, showFailures) {
             const direction = `${line.from}>${line.to}`;
             const key = `${line.script}|${line.from}`;
             const before = earlier.get(key) ?? [];
-            const results = scoreLine(row.translation, line.to, checks.get(`${line.script}|${line.line}`), before, repeatsEarlier);
+            const results = scoreLine(row.translation, line.to, checks.get(`${line.script}|${line.line}`), before, repeatsEarlier, line.text);
             tally(totals, direction, results);
             before.push(row.translation);
             earlier.set(key, before);

@@ -348,7 +348,7 @@ export class ConversationSession {
             let outcome = await engine.translate({ text: entry.original, from: entry.from, to: entry.to, signal: this.abort.signal, context });
             const first = this.deps.now() - began;
             const previous = earlier.filter(other => other.status === 'complete' && other.to === entry.to).map(other => other.translated);
-            if (context.length && !this.stopped && repeatsEarlier(outcome.text, previous)) {
+            if (context.length && !this.stopped && repeatsEarlier(outcome.text, previous, entry.original)) {
                 // The model rendered its context instead of this line; the line alone is the safer translation.
                 const retried = this.deps.now();
                 outcome = await engine.translate({ text: entry.original, from: entry.from, to: entry.to, signal: this.abort.signal, context: [] });

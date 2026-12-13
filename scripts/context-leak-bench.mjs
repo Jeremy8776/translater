@@ -74,11 +74,11 @@ function score(name, file) {
     for (let index = 0; index < count; index++) {
         const withContext = outputs.get(index * 2 + 1);
         const alone = outputs.get(index * 2 + 2);
-        const repeats = index > 0 && repeatsEarlier(withContext, final.slice(Math.max(0, index - CONTEXT_LINES), index));
+        const source = lines[index % lines.length];
+        const repeats = index > 0 && repeatsEarlier(withContext, final.slice(Math.max(0, index - CONTEXT_LINES), index), source);
         if (repeats) retried++;
         final.push(repeats ? alone : withContext);
         if (process.argv.includes('--quiet')) continue;
-        const source = lines[index % lines.length];
         console.log(`${index + 1}\t${repeats ? 'RETRY' : 'ok'}\t${[...source].length} chars\t${source}\t${withContext}${repeats ? `\t=> ${alone}` : ''}`);
     }
     console.log(`${file}: ${retried} of ${count} lines repeated their context`);

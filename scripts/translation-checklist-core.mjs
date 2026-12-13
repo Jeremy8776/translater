@@ -45,17 +45,18 @@ export function inTargetLanguage(text, to) {
 
 /**
  * Score one translated line. earlier is the final translations of the lines before it in the same
- * script and direction, oldest first; repeatsEarlier is the app's leak verdict (translationLeak.ts).
+ * script and direction, oldest first; repeatsEarlier is the app's leak verdict (translationLeak.ts), given
+ * the source line as the app gives it.
  * Returns one result per check: { kind, pass, note }.
  */
-export function scoreLine(translation, to, checks, earlier, repeatsEarlier) {
+export function scoreLine(translation, to, checks, earlier, repeatsEarlier, source) {
     const results = (checks ?? []).map(check => ({
         kind: check.kind,
         pass: check.must.test(translation) && !(check.not && check.not.test(translation)),
         note: check.note,
     }));
     results.push({ kind: 'language', pass: inTargetLanguage(translation, to), note: `in ${to}` });
-    results.push({ kind: 'leak', pass: !repeatsEarlier(translation, earlier.slice(-2)), note: 'repeats an earlier line' });
+    results.push({ kind: 'leak', pass: !repeatsEarlier(translation, earlier.slice(-2), source), note: 'repeats an earlier line' });
     return results;
 }
 

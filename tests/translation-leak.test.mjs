@@ -20,3 +20,15 @@ test('ordinary lines after their context are not flagged', () => {
     assert.equal(repeatsEarlier('Okay, okay, okay.', ['Okay,', 'Mom,']), false, 'short earlier lines never count');
     assert.equal(repeatsEarlier('Then let\'s drink tea.', []), false, 'no context, nothing to repeat');
 });
+
+test('a leak that rewords and merges two earlier lines is caught (room run 13/12/2026, 好上哪了)', () => {
+    const leak = 'How is he? Everyone hasn\'t seen him in years. My cousin is in college this year.';
+    assert.equal(repeatsEarlier(leak, ['He hasn\'t been back for several years. Yeah, everyone.', 'With my cousin, she got into university this year.'], '好上哪了'), true, 'passes 3 and 5');
+    assert.equal(repeatsEarlier(leak, ['He hasn\'t been back for several years. Yeah, everyone.', 'My cousin is in college this year, along with her little sister.'], '好上哪了'), true, 'pass 7');
+});
+
+test('a long translation of a short line is not a leak unless it is made of the context', () => {
+    assert.equal(repeatsEarlier('Where did she get in?', ['He hasn\'t been back for several years. Yeah, everyone.', 'With my cousin, she got into university this year.'], '考上哪了'), false, 'the right reply to the same context');
+    assert.equal(repeatsEarlier('Is the soup ready yet, or should we wait a little longer for it?', ['He hasn\'t been back for several years.', 'My cousin is in college this year.'], '汤好了吗'), false, 'long and new');
+    assert.equal(repeatsEarlier('Studying medicine at Zhengzhou University', ['With my cousin, she got into university this year.', 'How is he?'], '郑州大学学医的'), false, 'short source, ordinary length');
+});

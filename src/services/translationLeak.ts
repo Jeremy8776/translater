@@ -8,9 +8,18 @@
  * An earlier translation counts when it has at least three units and most of them reappear. Units are words
  * in English and overlapping character pairs in Chinese: split on spaces, a whole Chinese translation was
  * one "word", so leaks in English-to-Chinese translation could never be caught.
+ *
+ * A leak can also reword and merge several earlier lines, so no single one passes the rule above. The room
+ * run of 13/12/2026 heard "好上哪了" and gave "How is he? Everyone hasn't seen him in years. My cousin is in
+ * college this year." after two lines it shares only 4 of 9 words with each. Given the source line, a
+ * translation also counts as a leak when it is far longer than its source (more than LONGER times its
+ * units) and at least half of its distinct units come from the earlier translations. A long, faithful
+ * translation of a short line is rare, and one made mostly of the context's words rarer.
  */
 const MIN_WORDS = 3;
 const SHARED = 0.6;
+const LONGER = 2;
+const FROM_CONTEXT = 0.5;
 const HAN = /[㐀-䶿一-鿿豈-﫿]/;
 
 function words(text: string): string[] {
@@ -24,8 +33,12 @@ function words(text: string): string[] {
     return units;
 }
 
-export function repeatsEarlier(output: string, earlier: string[]): boolean {
+export function repeatsEarlier(output: string, earlier: string[], source?: string): boolean {
     const heard = new Set(words(output));
+    if (source !== undefined && heard.size > LONGER * Math.max(1, words(source).length)) {
+        const context = new Set(earlier.flatMap(words));
+        if ([...heard].filter(word => context.has(word)).length / heard.size >= FROM_CONTEXT) return true;
+    }
     return earlier.some(previous => {
         const previousWords = words(previous);
         if (previousWords.length < MIN_WORDS) return false;
