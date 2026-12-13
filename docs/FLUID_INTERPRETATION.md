@@ -1393,6 +1393,86 @@ Not measured.
   matters little; its CPU fallback would get the fix once rebuilt.
 - More than one run per row.
 
+### Translation checklist, first run: Q8_0 on the NPU against Q4_K_M on the CPU, 13 December 2026
+
+The question: does the shipped Q4_K_M, requantised to Q8_0 and run on the NPU, translate as well as
+the shipped file on the CPU, in both directions? Stage 3 of `IMPROVEMENT_PLAN.md` asked for a fixed
+checklist first, so that errors are counted, not read. It did not exist, so this run also builds it.
+
+Method.
+
+- Checklist: `config/translation-checklist.tsv`, 149 checks written by hand. Each check names one line,
+  a kind (name, number, negation, kinship, dialect, meaning), a pattern the translation must contain
+  and, for known literal errors, one it must not ("Mmhm" for 中中中, "packed" for 包, 只提供 for "just
+  tea"). Every line also gets two automatic checks: the output is in the target language, and it does
+  not repeat one of the two lines before it (the app's own verdict, `translationLeak.ts`).
+- Lines: all 64 lines of `family-zh`, `family-en`, `family-casual` and `family-clean`. 34 are Chinese
+  to English, 30 English to Chinese.
+- Prompts: the app's own, built by `TranslationPrompt.java` through `scripts/ChecklistPrompts.java`,
+  with the two earlier lines in the same language as context, as `conversationSession.ts` sends them.
+  The app's retry without context is not run.
+- Run: the phone bench (`translator-device-bench.ps1 -Conversation checklist -Prepared -Passes 1`),
+  greedy decoding, 4 threads, the bench alone on the phone, thermal status 0 before each run. Three
+  runs on the same prompts: the shipped Q4_K_M on the CPU, the requantised Q8_0
+  (`hy-mt2-1.8b-q8-from-q4km`) on the NPU with all layers offloaded, and the same Q8_0 on the CPU, to
+  tell the file from the backend.
+- Score: `node scripts/translation-checklist.mjs score checklist ROWS.tsv ... --failures`. Rows are in
+  `.local/bench/translator-device/2026-12-13-2057-*` and `2026-12-13-2058-*`.
+- The checklist changed after the first scoring, the same way for all three runs. Five checks failed
+  right translations in every run and were widened: "cooled down" for 凉了, 趁还热着吃 for "before it
+  gets cold", 气味真棒 and 闻起来真美味 for "smells", 还不错 for "not too bad". One wrong translation
+  passed: "3:30 p.m." for 三点多 ("a bit after three"); that check now rejects an exact minute. Before
+  the changes the totals were 11, 10 and 10 errors.
+
+| Direction | Kind | Checks | Q4_K_M, CPU | Q8_0, NPU | Q8_0, CPU |
+| --- | --- | --- | --- | --- | --- |
+| Chinese to English | name | 3 | 0 | 0 | 0 |
+| | number | 15 | 1 | 2 | 2 |
+| | negation | 5 | 1 | 1 | 1 |
+| | kinship | 7 | 0 | 0 | 0 |
+| | dialect | 3 | 0 | 0 | 0 |
+| | meaning | 50 | 2 | 2 | 2 |
+| | language | 34 | 0 | 0 | 0 |
+| | leak | 34 | 1 | 1 | 1 |
+| | all | 151 | 5 | 6 | 6 |
+| English to Chinese | name, number, negation, kinship | 30 | 0 | 0 | 0 |
+| | meaning | 36 | 1 | 1 | 1 |
+| | language, leak | 60 | 0 | 0 | 0 |
+| | all | 126 | 1 | 1 | 1 |
+| Time per line, median | Chinese to English | | 1337 ms | 853 ms | 1368 ms |
+| | English to Chinese | | 1413 ms | 689 ms | 1366 ms |
+
+What it shows.
+
+- The two files fail the same two lines, and Q8_0 fails one more.
+  - `family-clean` 9 (吃不完明天接着吃。你想喝茶还是喝果汁？), all three runs: the output is the
+    translation of the two lines before it. That one line fails five checks (number, two meaning,
+    negation, leak). The app would see the leak and retry without context; this run does not retry.
+  - `family-clean` 10, all three runs: "Just tea, please" as 请只提供茶 ("please provide only tea"),
+    the literal error recorded in September.
+  - Q8_0 only, on the NPU and on the CPU: 十八号下午三点多 as "At 3:30 p.m. on the 18th". Q4_K_M says
+    "a little after three o'clock". Both backends give it, so it comes from the requantised file, not
+    the NPU.
+- English to Chinese is no worse on Q8_0: one error each, the same line.
+- Outputs differ on 17 of 64 lines between Q4_K_M on the CPU and Q8_0 on the NPU, and on 9 of 64
+  between Q8_0 on the NPU and on the CPU. Apart from the 3:30, the differences are wording ("meet them"
+  against "pick them up", 再来 against 再回来).
+- On the NPU, Q8_0 is quicker in both directions on the bench, as in the 12 and 13 December rows.
+- Against the Stage 3 gate ("fewer checklist errors than Hy-MT2"), Q8_0 is not a new model, so the
+  gate does not fit it well. The narrower question is whether the requantisation costs accuracy. On
+  these 64 lines it cost one number error and nothing else that the checklist sees.
+
+Not measured.
+
+- The app's retry on the leaked line, and recognition errors in the input: these are typed lines, and
+  Stage 3 says a gain must survive recognition errors.
+- More than one run per row. Decoding is greedy, so each prompt has one answer per file and backend,
+  but a different context could change it.
+- Henan dialect has only three checks, all on `family-zh`, and all three runs pass them.
+- Fluency and register. The checklist looks for named items, not for natural English or Chinese.
+- One person wrote the checklist, and six checks were changed after the first scoring (above).
+- Stage 3 step 2, the TranslateGemma 4B comparator, has not run.
+
 ## Build order
 
 Each step is measured on the replay bench before the phone, so improvements stay attributable.

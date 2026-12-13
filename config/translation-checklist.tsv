@@ -1,0 +1,150 @@
+script	line	kind	must	not	note
+family-zh	1	meaning	dumpling		饺子
+family-zh	2	dialect	\byou\b		恁 is you
+family-zh	2	meaning	lunch|noon|midday		中午
+family-zh	3	kinship	grandma|granny|grandmother|nana|nainai		奶奶
+family-zh	3	meaning	noodle		面条
+family-zh	4	name	daniel
+family-zh	4	meaning	beer		啤酒
+family-zh	4	meaning	baijiu|liquor|spirit|white wine		白酒
+family-zh	5	kinship	\bdad\b|father|\bpapa\b		爸
+family-zh	5	number	tomorrow		明天
+family-zh	5	negation	don't|do not|\bnot\b|\bstop\b|\bno\b		别让他喝
+family-zh	6	dialect	okay|\bok\b|alright|all right|\bfine\b|\bsure\b|\bgood\b	mmhm|middle|china|chinese	中中中 is okay
+family-zh	6	meaning	\btea\b		茶
+family-zh	7	meaning	chive|leek		韭菜
+family-zh	7	meaning	\begg		鸡蛋
+family-zh	7	meaning	pork		猪肉
+family-zh	7	meaning	cabbage		白菜
+family-zh	8	dialect	good|tasty|delicious|\blike\b|nice|comfortable|enjoy	effective|energ|strength|vigo	得劲 is tasty
+family-zh	8	meaning	thin|skinny		瘦
+family-zh	9	kinship	uncle		舅舅
+family-zh	9	number	wednesday		礼拜三
+family-zh	9	name	luoyang		洛阳
+family-zh	10	negation	hasn't|has not|haven't|have not|\bnot\b|never		没回来
+family-zh	10	number	years		好几年
+family-zh	11	kinship	cousin		表妹
+family-zh	11	meaning	university|college		大学
+family-zh	12	meaning	where|which		哪儿
+family-zh	13	name	henan
+family-zh	13	meaning	medic|doctor		学医
+family-zh	14	meaning	doctor|physician		医生
+family-zh	15	meaning	station		车站
+family-zh	15	meaning	pick|meet|collect|fetch		接
+family-zh	16	number	\b18|eighteenth		十八号
+family-zh	16	number	\b3\b|three|15:	\b3:[1-5]\d|three[- ]?(thirty|forty|fifty)|half past	三点多 is a bit after three, not an exact minute
+family-zh	16	meaning	afternoon|p\.?m		下午
+family-zh	16	meaning	east	gao ?hong	高铁东站
+family-zh	17	meaning	pick|meet|collect|fetch|\bget\b		接
+family-zh	17	meaning	\boff\b|free|rest		休息
+family-zh	18	kinship	\bmum\b|\bmom\b|mother|\bma\b		妈
+family-zh	18	meaning	cold|cool		凉
+family-zh	18	meaning	dumpling		饺子
+family-en	1	meaning	香|好闻|气味|闻起来		smells amazing
+family-en	1	meaning	谢		thanks
+family-en	2	meaning	筷子		chopsticks
+family-en	2	meaning	帮		help
+family-en	3	kinship	妈|母亲		mum
+family-en	3	meaning	饺子		dumplings
+family-en	3	meaning	最		the best
+family-en	4	number	一百|100|百		a hundred
+family-en	4	meaning	多少|几		how many
+family-en	5	negation	不完|不了|没法|不可能|永远不		never going to finish
+family-en	5	number	今晚|晚上		tonight
+family-en	6	meaning	茶	只提供	tea for me, not a request to serve only tea
+family-en	6	number	明天|明早		tomorrow morning
+family-en	6	meaning	开车|驾车		driving
+family-en	7	meaning	几点|什么时候		what time
+family-en	7	meaning	闹钟|闹铃		alarm
+family-en	8	number	九点半|9[:：]30|九点三十		half past nine
+family-en	8	meaning	早饭|早餐		breakfast
+family-en	9	name	xiaoyu|小[雨宇玉鱼语]|晓[雨宇玉]		Xiaoyu
+family-en	9	kinship	表妹|表姐|堂妹|堂姐|表弟|堂弟|表哥|堂哥|表亲		cousin
+family-en	9	meaning	医学院|医科|医学		medical school
+family-en	10	meaning	大学		university
+family-en	10	meaning	哪		which
+family-en	11	name	河南大学		Henan University
+family-en	11	number	九月|9月		September
+family-en	12	number	十月|10月		October
+family-en	12	meaning	看|拜访|探望		visit
+family-en	13	number	十五|15		the fifteenth
+family-en	13	meaning	火车|列车|车		trains
+family-en	13	negation	不		aren't too busy
+family-en	14	number	十|10		ten
+family-en	14	meaning	再|还		another
+family-en	15	negation	别|不要|不能		don't let
+family-en	15	kinship	阿姨|姨|婶|姑		auntie
+family-en	15	meaning	再		another batch
+family-en	16	meaning	凉|冷|热		gets cold
+family-en	16	meaning	吃		eat
+family-casual	1	meaning	cold|chilly|freezing		冷
+family-casual	1	meaning	come in|\bin\b		进来
+family-casual	2	negation	不(太|算|怎么|是很)?(冷|糟|坏|错)|还好|还行|没那么		not too bad
+family-casual	2	meaning	谢		thanks
+family-casual	3	meaning	home|house|family		自己家
+family-casual	3	meaning	\bsit\b|seat		坐
+family-casual	4	meaning	香|好闻		smells so good
+family-casual	4	number	今天		today
+family-casual	5	number	two hours|2 hours		俩小时
+family-casual	5	meaning	morning		早上
+family-casual	5	meaning	dumpling		饺子
+family-casual	5	meaning	pork		红烧肉
+family-casual	6	kinship	\bmum\b|\bmom\b|mother		妈
+family-casual	6	number	100|hundred		一百多
+family-casual	6	meaning	make|made|wrap	packed	包 is make, not pack
+family-casual	7	number	一百|100|百		a hundred
+family-casual	7	negation	不完|不了|没法|不可能|永远不		never gonna finish
+family-casual	8	number	tomorrow		明天
+family-casual	8	meaning	\btea\b		茶
+family-casual	8	meaning	juice		果汁
+family-casual	8	negation	can't|cannot|can not|\bnot\b|don't|leftover|left over		吃不完
+family-casual	9	meaning	茶	只提供	tea's fine
+family-casual	9	meaning	开车|驾车		driving
+family-casual	9	number	早上|明早|上午|早晨		in the morning
+family-casual	10	number	tomorrow		明天
+family-casual	10	meaning	what time|when		几点
+family-casual	10	meaning	leav|\bgo\b|depart		走
+family-casual	11	meaning	早饭|早餐		breakfast
+family-casual	12	meaning	sleep|\bbed\b		睡
+family-casual	12	meaning	early		早点
+family-casual	12	negation	don't|do not|\bnot\b|too late		别太晚
+family-casual	13	number	十月|10月		October
+family-casual	13	meaning	回来|再来		come back
+family-casual	14	number	october		十月
+family-casual	14	meaning	hik|climb|mountain		爬山
+family-clean	1	meaning	cold|chilly|freezing		冷
+family-clean	1	meaning	come in|\bin\b		进来
+family-clean	2	negation	不(太|算|怎么|是很)?冷|没(那么|有那么)?冷		not too cold
+family-clean	2	number	今天		today
+family-clean	2	meaning	谢		thank you
+family-clean	3	meaning	home|house|family		自己家
+family-clean	4	meaning	香|好闻|气味|闻起来		smells wonderful
+family-clean	4	number	今天		today
+family-clean	5	number	two hours|2 hours		两个小时
+family-clean	5	meaning	morning		早上
+family-clean	5	meaning	dumpling		饺子
+family-clean	6	meaning	饺子		dumplings
+family-clean	6	meaning	多少|几		how many
+family-clean	7	kinship	\bmum\b|\bmom\b|mother		妈
+family-clean	7	number	100|hundred		一百多
+family-clean	7	meaning	make|made|wrap	packed	包 is make, not pack
+family-clean	8	negation	不完|不了|没法|不可能|永远不		never finish
+family-clean	8	number	今晚|晚上		tonight
+family-clean	9	number	tomorrow		明天
+family-clean	9	meaning	\btea\b		茶
+family-clean	9	meaning	juice		果汁
+family-clean	9	negation	can't|cannot|can not|\bnot\b|don't|leftover|left over		吃不完
+family-clean	10	meaning	茶	只提供	just tea
+family-clean	10	number	明天|明早		tomorrow morning
+family-clean	10	meaning	开车|驾车		driving
+family-clean	11	number	tomorrow		明天
+family-clean	11	meaning	what time|when		几点
+family-clean	12	meaning	早饭|早餐		breakfast
+family-clean	12	meaning	走|离开|出发		leaving
+family-clean	13	meaning	sleep|\bbed\b		睡觉
+family-clean	13	meaning	early		早点
+family-clean	14	number	十月|10月		October
+family-clean	15	number	october		十月
+family-clean	15	meaning	hik|climb|mountain		爬山
+family-clean	16	number	十月|10月		October
+family-clean	16	meaning	见		see you

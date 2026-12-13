@@ -523,6 +523,14 @@ and unaddressed:
 3. Decide. A candidate goes to the phone only if it wins on the checklist. Phone time per clause and
    peak memory then decide it, because 4B is larger than the model it would replace.
 
+**Step 1 done, 13 December 2026.** The checklist is `config/translation-checklist.tsv` (149 checks on
+the 64 lines of the four scripts, both directions), scored by `scripts/translation-checklist.mjs`
+from the phone bench rows. First run: the shipped Q4_K_M on the CPU makes 6 errors in 277 checks, and
+the same weights requantised to Q8_0 make 7, on the NPU and on the CPU alike. The extra error is
+三点多 as "3:30 p.m.". English to Chinese is level, one error each. Record:
+[`FLUID_INTERPRETATION.md`](FLUID_INTERPRETATION.md), "Translation checklist, first run". Step 2 is
+still open.
+
 **Gate.** Fewer checklist errors than Hy-MT2 on the same lines, a median time per clause on the S24 no
 worse than today's, and peak memory that still passes Stage 2's endurance run.
 
