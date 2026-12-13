@@ -79,3 +79,81 @@ each committed clause with the two lines before it as context.
   SenseVoice (non-autoregressive) does not have, and llama.cpp does not expose per-head attention.
 - Training-based policies (HPO, SimulSA, Hikari): need GPU clusters and aligned Chinese data.
 - Worth one later look: CUNI's 1B pocket model (2606.03948), if its 25 languages include Chinese.
+
+## Wider search, 13 December 2026
+
+A second, wider search looked beyond phones: other interpreter apps, conference systems, hearing aids,
+full-duplex voice assistants, live captioning and human interpreting. Each item below was read at its
+source unless it is marked "search summary only".
+
+### Candidates to measure
+
+| Item | Why it matters | Facts | Next step |
+| --- | --- | --- | --- |
+| [Hy-MT3-1.8B](https://huggingface.co/tencent/Hy-MT3-1.8B) (Tencent, 24/11/2026) | Direct successor to the app's Hy-MT2 | Apache 2.0 in the metadata (the LICENSE file returned 404, so no territory clause was read). 102 languages. GGUF Q8_0 1.91 GB, Q4_K_M 1.35 GB. Context 8192. Terminology and context prompt templates. No Chinese-English numbers in the card text | Run the Stage 3 checklist and the context-leak bench against Hy-MT2 Q8_0. Check that the `hunyuan-dense` llama.cpp build loads it |
+| [Hy-SimulMT 30B-A3B](https://github.com/Tencent-Hunyuan/Hy-SimulMT) (Tencent, 26/10/2026) | The only open model built for simultaneous Chinese and English, both ways | Speech to translation, about 3 s StreamLAAL (Tencent's figure). FP8 and GGUF builds. Apache 2.0 (search summary only) | Too large for the phone (30B, 3B active). Use it as a desktop reference for what "good" simultaneous output looks like, and read its emit design |
+| [Babelfish](https://arxiv.org/abs/2611.37088) (Timekettle) | Chinese and English both ways, weights released | Qwen3-Omni-30B-A3B with LoRA. LAAL 1.74 s English to Chinese, 2.08 s Chinese to English. Beats Hy-SimulMT on COMET by 2.3 to 2.9 | Borrow the method, not the model (below) |
+| [VoxNexus-ASR-zh-28M](https://huggingface.co/voxnexusai/VoxNexus-ASR-zh-28M-v1) | A 28M streaming Mandarin recogniser for sherpa | One set of weights for streaming (0.96 s chunks) and offline. 12.76% CER streaming on its own benchmark. Licence: research free, commercial use needs registration and a "Powered by VoxNexus" credit | Only if FireRed or SenseVoice fall short on streaming. Mandarin only, no dialects |
+| [Small-footprint mobile AEC](https://arxiv.org/abs/2508.07561) | Echo removal tested on 40 phones at full volume during double talk | Linear AEC, then a 432k-parameter residual suppressor. ASR WER at full volume 20.24% to 11.72% | No code released. It does show that a small suppressor after the linear stage can work on phones |
+
+### Techniques to borrow from elsewhere
+
+1. **Null steering toward the loudspeaker** (conference systems). Patents put a beam null on the device's
+   own speaker, and run echo cancelling on each microphone before beamforming. One filing notes that
+   a speaker close to the microphone can be over 30 dB louder than the talker, while a linear echo
+   canceller removes about 20 dB ([US 12682910](https://image-ppubs.uspto.gov/dirsearch-public/print/downloadPdf/12682910)).
+   That gap would explain why AEC3 alone has not been enough on the S24, but nothing measured here
+   confirms it yet. The S24 has more than one microphone, so a fixed null toward its own speaker is
+   worth measuring.
+2. **Own-voice detection from bone conduction** (hearing aids, earbuds). An accelerometer in the ear
+   hears the wearer through the skull and not the room. Earbud and hearing-aid patents use it to tell
+   the wearer from everyone else ([Weyer and Jax 2026](https://arxiv.org/abs/2609.02165),
+   [OpenEarable](https://open-earable.teco.edu/)). Ordinary Bluetooth earbuds do not expose this, so it
+   is a hardware option for later, not a software change.
+3. **Personal VAD** ([2204.03793](https://arxiv.org/abs/2204.03793)). A 130k-parameter detector,
+   conditioned on the wearer's voiceprint, labels each frame as wearer, other person or silence. The
+   app already learns voiceprints, so this could split "me" from "them" during playback.
+4. **Re-translation with masking and bias** (Google Translate live captions,
+   [1912.03393](https://arxiv.org/abs/1912.03393), [2006.00249](https://arxiv.org/abs/2006.00249)).
+   Re-translate the growing clause, hide the last few words until more source arrives, and favour the
+   previous translation's words. Google reported this almost removes flicker. For speech, the shown
+   text can run ahead while the voice speaks only the masked, stable part.
+5. **Chunks as chat turns, so the KV cache only grows** (Conversational SimulMT,
+   [2402.10552](https://arxiv.org/abs/2402.10552), code at github.com/yuriak/LLM-SimulMT). Source chunks
+   go in as user turns and translations as assistant turns, so nothing is recomputed. Up to 2 times
+   faster on Llama2-7B. ExPosST ([2603.14903](https://arxiv.org/abs/2603.14903)) fixes the position
+   problem this causes, but needs fine-tuning.
+6. **End of sentence means wait** (Babelfish). Feed audio in 320 ms steps. If the model's best next
+   token is end of sentence, it has nothing confident to add yet, so wait for more. For Hy-MT2, the text
+   version: translate the growing clause, and treat an output that stops early as a wait.
+7. **Half duplex as a fallback** ([OpenTraduko](https://github.com/Verlintas/OpenTraduko)). Without
+   headphones it stops listening while it speaks. With headphones it listens all the time. It admits it
+   can miss the next sentence. Translater already lowers playback to 35% instead, which is the better
+   trade, but this is the safe fallback if echo cancelling cannot be made reliable.
+8. **Human interpreters' lag** (Chinese and English studies). Professionals run about 3.5 s behind on
+   average, and 4 to 5 s when Chinese and English word order differ. They also cut long sentences into
+   short independent pieces ("salami"). A target of about 2 s for machine output is already faster than
+   a professional, so the gain is in cutting long sentences into self-contained clauses, not in speed.
+
+### Reference implementations
+
+- [InstantCaption](https://github.com/zmxhot/InstantCaption) (Apache 2.0): SenseVoice and Hy-MT2-1.8B on
+  Android, the same chain as Translater. On an S25+, Gemma 4 on the NPU through Qualcomm QNN/Genie took
+  324 ms per line and Hy-MT2 on the CPU 1,768 ms. First caption 1.46 s after speech starts. Captions
+  only, no spoken output, so it has no echo problem to solve. Its QNN/Genie path is worth reading next
+  to the app's llama.cpp Hexagon build.
+- [offline-interpreter](https://github.com/chosenecho/offline-interpreter): HarmonyOS dev preview with
+  SenseVoice, CAM++ speaker clustering, Hy-MT3-1.8B and MeloTTS. Early, unproven on real devices.
+- [SimulStreaming](https://github.com/ufal/SimulStreaming) (MIT): the reference for agreement on the
+  translation output (see above).
+
+### Watch list (search summary only, not read)
+
+- Dual-stream 2D grid attention ([2609.34902](https://arxiv.org/abs/2609.34902)): Chinese to English on
+  Qwen2.5-0.5B with LoRA, beats wait-k by 10 COMET. Needs training. No code.
+- MOSS-TTS-Nano (about 0.1B, Chinese and English, streaming on CPU, llama.cpp and ONNX paths) and
+  Qwen3-TTS 0.6B: streaming voices that could start speaking before a whole sentence is synthesised.
+- Full-duplex dialogue models (Moshi and the [2026 survey](https://arxiv.org/html/2606.19453v1)): they
+  listen and speak at once by modelling both streams. Useful framing for barge-in, nothing to adopt.
+- Gemma 4 E2B on LiteRT-LM: about 52 tokens per second decode on an Android GPU (Google's figure, S26
+  Ultra). No Chinese-English translation figures found.
