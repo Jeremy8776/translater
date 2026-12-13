@@ -1,11 +1,12 @@
-# Build the phone-side translation bench with llama.cpp's Hexagon NPU backend (bench candidate only,
-# never copied into the app). Separate from build-translator.ps1 because this one cannot use the local
+# Build the app's translation library with llama.cpp's Hexagon NPU backend, and the phone-side bench
+# beside it. Separate from build-translator.ps1 because this one cannot use the local
 # NDK alone: the NPU-side library is compiled with Qualcomm's Hexagon SDK, which llama.cpp's own guide
 # (docs/backend/snapdragon/README.md in the pinned source) takes from a Docker image.
 # Output: .local/translator-runtime/bench/hexagon/translator_bench (arm64, runs on the phone's CPU and
 #   calls the NPU) and libggml-htp-v75.so beside it (runs on the NPU; v75 is the S24's Hexagon version).
 #   Also .local/translator-runtime/hexagon/libtranslater_llm.so, the app's JNI library with the backend,
-#   for the NPU trial only: Android sync copies it in place of the CPU one when TRANSLATER_LLM=hexagon.
+#   and libggml-htp-v75.so beside it: Android sync copies both into the app (the second as an asset)
+#   unless TRANSLATER_LLM=cpu.
 # The smallest build that works: the same static llama.cpp configuration as the CPU build plus
 #   GGML_HEXAGON, targets `llama` and `htp-v75` only, then the bench linked inside the container. The
 #   guide's preset would also build OpenCL, every tool and four NPU libraries.
@@ -45,7 +46,8 @@ $steps = @(
     " /translate/translator_jni.cpp -Wl,--start-group `$(find $build -name '*.a') -Wl,--end-group" +
     ' -static-libstdc++ -llog -ldl -lm -Wl,-z,max-page-size=16384 -Wl,--gc-sections -o /library/libtranslater_llm.so'),
     "$clang/llvm-strip --strip-unneeded /library/libtranslater_llm.so",
-    "cp $build/ggml/src/ggml-hexagon/libggml-htp-$dsp.so /out/"
+    "cp $build/ggml/src/ggml-hexagon/libggml-htp-$dsp.so /out/",
+    "cp $build/ggml/src/ggml-hexagon/libggml-htp-$dsp.so /library/"
 ) -join ' && '
 
 # Native tools write progress to stderr; failure is judged by the exit code.

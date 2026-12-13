@@ -93,6 +93,13 @@ the front. In the app (one 4 minute background session) the slowest call fell fr
 13.6 s and the line delay median from 47 to 158 s to 5.0 s; still too slow for Listen out of the front
 on the CPU (section "Why the CPU build stalls out of the front").
 
+**Adopted, 13 December 2026.** After the Stage 3 checklist (one extra number error, English to Chinese
+level) Jeremy said yes. The manifest installs the requantised Q8_0 from
+`Jeremy8776/Hy-MT2-1.8B-Q4KM-as-Q8_0-GGUF` on Hugging Face, the APK ships the Hexagon library and the
+NPU-side library, and the model loads on the NPU first and on the CPU if that fails. In the app, one
+4 minute background session: loaded on the NPU, 66 of 66 lines translated, no retries, line delay
+median 0.67 to 0.81 s a minute. Section "Q8_0 on the NPU adopted".
+
 The original case, as written before the measurement:
 
 **Lever.** The app pins sherpa-onnx 1.13.7. Upstream is 2.0.2 (19 November 2026). Between them:

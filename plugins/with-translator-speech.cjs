@@ -34,8 +34,9 @@ function copySources(root) {
     fs.mkdirSync(translate, { recursive: true });
     fs.copyFileSync(path.join(root, 'native/translate/LlmTranslatorModule.java'), path.join(translate, 'LlmTranslatorModule.java'));
     fs.copyFileSync(path.join(root, 'native/translate/TranslationPrompt.java'), path.join(translate, 'TranslationPrompt.java'));
-    // TRANSLATER_LLM=hexagon swaps in the NPU trial library (scripts/build-translator-hexagon.ps1); never set for a release.
-    const variant = process.env.TRANSLATER_LLM === 'hexagon' ? 'hexagon' : 'arm64-v8a';
+    // The app ships the Hexagon NPU library (scripts/build-translator-hexagon.ps1), which also runs on the CPU;
+    // TRANSLATER_LLM=cpu builds with the CPU-only library (scripts/build-translator.ps1) instead.
+    const variant = process.env.TRANSLATER_LLM === 'cpu' ? 'arm64-v8a' : 'hexagon';
     const llm = path.join(root, `.local/translator-runtime/${variant}/libtranslater_llm.so`);
     if (!fs.existsSync(llm)) throw new Error(`Run scripts/build-translator${variant === 'hexagon' ? '-hexagon' : ''}.ps1 before Android sync or prebuild.`);
     fs.copyFileSync(llm, path.join(jniLibs, 'libtranslater_llm.so'));
@@ -46,6 +47,14 @@ function copySources(root) {
     fs.copyFileSync(path.join(root, 'config/listen-model.json'), path.join(assets, 'listen-model.json'));
     fs.copyFileSync(path.join(root, 'config/speaker-model.json'), path.join(assets, 'speaker-model.json'));
     fs.copyFileSync(path.join(root, 'config/translation-model.json'), path.join(assets, 'translation-model.json'));
+    // The NPU-side library runs on the DSP, which reads it from a file, so it travels as an asset that
+    // LlmTranslatorModule copies to app storage. A CPU-only build carries none, and the module skips the NPU.
+    const htp = path.join(assets, 'libggml-htp-v75.so');
+    if (variant === 'hexagon') {
+        const built = path.join(root, '.local/translator-runtime/hexagon/libggml-htp-v75.so');
+        if (!fs.existsSync(built)) throw new Error('Run scripts/build-translator-hexagon.ps1 before Android sync or prebuild.');
+        fs.copyFileSync(built, htp);
+    } else fs.rmSync(htp, { force: true });
     fs.copyFileSync(path.join(root, 'config/neural-voice.json'), path.join(assets, 'neural-voice.json'));
     // GTCRN denoiser (0.5 MB) cleans a copy of the audio so Silero hears soft, reverberant speech; shipped in the APK.
     fs.copyFileSync(path.join(root, 'native/models/gtcrn_simple.onnx'), path.join(assets, 'gtcrn_simple.onnx'));
@@ -84,7 +93,7 @@ function configureListening(manifest) {
         if (!manifest.includes('<uses-permission ')) throw new Error('Android manifest permissions missing.');
         manifest = manifest.replace('<uses-permission ', `<uses-permission android:name="${permission}"/>\n  <uses-permission `);
     }
-    // The NPU trial calls the DSP through this vendor library; an app may only open it when declared. Optional, so phones without it still install.
+    // The NPU calls the DSP through this vendor library; an app may only open it when declared. Optional, so phones without it still install.
     if (!manifest.includes(DSP_LIBRARY) && manifest.includes('</application>')) {
         manifest = manifest.replace('</application>', `  <uses-native-library android:name="${DSP_LIBRARY}" android:required="false"/>\n  </application>`);
     }

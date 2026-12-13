@@ -1,7 +1,7 @@
 {
-  "id": "hy-mt2-1.8b-q4km",
-  "revision": "a0c709d9fac510f2c807aa3af52872340dc37a4a",
+  "id": "hy-mt2-1.8b-q4km-as-q8_0",
+  "revision": "d788e9bc975227c3a058bbdbd8f0656e9afa8e21",
   "files": [
-    { "name": "Hy-MT2-1.8B-Q4_K_M.gguf", "bytes": 1133080448, "sha256": "dc5f44fcf1fa496ee7ad725982c0c8c553a4de00259b53af84c4b89fb0c06699", "url": "https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF/resolve/a0c709d9fac510f2c807aa3af52872340dc37a4a/Hy-MT2-1.8B-Q4_K_M.gguf" }
+    { "name": "Hy-MT2-1.8B-Q4KM-as-Q8_0.gguf", "bytes": 1908528224, "sha256": "d7ff8ca1d1ee337424781c9ca99b7e6c74378caa4527a2783dd4204d3af28f13", "url": "https://huggingface.co/Jeremy8776/Hy-MT2-1.8B-Q4KM-as-Q8_0-GGUF/resolve/d788e9bc975227c3a058bbdbd8f0656e9afa8e21/Hy-MT2-1.8B-Q4KM-as-Q8_0.gguf" }
   ]
 }

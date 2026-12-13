@@ -1473,6 +1473,46 @@ Not measured.
 - One person wrote the checklist, and six checks were changed after the first scoring (above).
 - Stage 3 step 2, the TranslateGemma 4B comparator, has not run.
 
+### Q8_0 on the NPU adopted, 13 December 2026
+
+Decision. After the checklist above, Jeremy chose to adopt the requantised Q8_0 on the NPU, with the
+CPU fallback kept.
+
+What changed.
+
+- Hosting. The installer needs an `https` address for every file, and the requantised file had none.
+  It is now public at `Jeremy8776/Hy-MT2-1.8B-Q4KM-as-Q8_0-GGUF` on Hugging Face (commit `d788e9b`),
+  with Tencent's Apache 2.0 licence file unchanged and a card that says how it was made. Size and
+  SHA-256 on the Hub match the tested file, and the address answers without sign-in with byte ranges,
+  so the installer can resume.
+- `config/translation-model.json` names that file. Its id is new (`hy-mt2-1.8b-q4km-as-q8_0`), so a
+  phone with the old Q4_K_M installs the new pack; the old 1.1 GB file is not removed.
+- `LlmTranslatorModule` loads the installed model with all layers on the NPU first, and on the CPU if
+  that load fails or the APK carries no NPU library. The USB trial folder is gone.
+- The APK ships the Hexagon build of `libtranslater_llm.so` (rebuilt with the thread fix) and
+  `libggml-htp-v75.so` as an uncompressed asset. The DSP reads that library from a file, so the module
+  copies it to `files/npu` and points `ADSP_LIBRARY_PATH` there. `TRANSLATER_LLM=cpu` at Android sync
+  gives the CPU-only build, with no NPU asset.
+- APK kept as `.local/apk-backup/app-release-2026-12-13-2129-npu-adopted.apk`.
+
+In the app. The model was moved on the phone into the new pack folder (USB provisioning, not the
+installer). One 4 minute session on the test recording input (`family-zh` looped), app out of the front
+with the screen on over USB (`2026-12-13-npu-adopted`).
+
+| Minute | FireRed compute over audio | Hy-MT2 per call, median | Calls | Retries | Line shown to translated, median | Worst |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 0.61 | 668 ms | 16 | 0 | 684 ms | 1376 ms |
+| 2 | 0.88 | 782 ms | 19 | 0 | 814 ms | 1419 ms |
+| 3 | 0.82 | 648 ms | 18 | 0 | 670 ms | 1451 ms |
+| 4 | 0.91 | 673 ms | 13 | 0 | 715 ms | 1361 ms |
+
+- `llm model load (npu) ok in 3916 ms`, one NPU session, 66 of 66 lines translated.
+- Peak app memory 2460 MB, thermal status 0, cpuset `moderate` in 8 of 9 samples.
+
+Not measured: a download through the in-app installer; a phone without a v75 NPU, where the NPU load
+should fail and the CPU load follow; the CPU-only build since this change; a screen-off or 20 minute
+run on this APK; the room run with the microphone (handoff item 8).
+
 ## Build order
 
 Each step is measured on the replay bench before the phone, so improvements stay attributable.

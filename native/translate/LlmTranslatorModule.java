@@ -30,20 +30,15 @@ public final class LlmTranslatorModule extends ReactContextBaseJavaModule {
     private static final int CONTEXT = 1024;
     private static final int MAX_TOKENS = 256;
     /**
-     * Layers run off the CPU. 0 until the phone bench (scripts/translator-device-bench.ps1) shows a
-     * backend that is faster and translates the same; it only has an effect in a library built with one.
+     * The NPU (docs/FLUID_INTERPRETATION.md, "Hy-MT2 on the Hexagon NPU" and "Translation checklist"):
+     * the installed model loads with every layer on the Hexagon NPU when the APK carries the NPU-side
+     * library as an asset (Android sync copies it from scripts/build-translator-hexagon.ps1). The library
+     * is copied to app storage, where the phone's DSP loader can read it. If the NPU load fails, or the
+     * asset is absent (a CPU-only build), the same model loads on the CPU.
      */
-    private static final int GPU_LAYERS = 0;
-    /**
-     * NPU trial, provisioned over USB only (docs/FLUID_INTERPRETATION.md, "Hy-MT2 on the Hexagon NPU"):
-     * when this folder in the app's external files holds the NPU-side library and one .gguf file, that
-     * model is loaded with every layer off the CPU. It needs the library built by
-     * scripts/build-translator-hexagon.ps1; with the shipped CPU library the layers stay on the CPU.
-     * If the trial load fails, the installed model loads on the CPU as usual.
-     */
-    private static final String NPU_TRIAL = "translation-npu";
     private static final String NPU_LIBRARY = "libggml-htp-v75.so";
     private static final int NPU_LAYERS = 99;
+    private static final int CPU_LAYERS = 0;
 
     private final ReactApplicationContext context;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -63,7 +58,7 @@ public final class LlmTranslatorModule extends ReactContextBaseJavaModule {
 
     /** Whether the runtime and a complete model file are on this phone; never downloads or loads. */
     @ReactMethod public void ready(Promise promise) {
-        promise.resolve(LOADED && (locate(context) != null || npuTrial(context) != null));
+        promise.resolve(LOADED && locate(context) != null);
     }
 
     /**
@@ -103,20 +98,19 @@ public final class LlmTranslatorModule extends ReactContextBaseJavaModule {
     private boolean ensureLoaded() {
         if (handle != 0) return true;
         if (!LOADED) return false;
-        File trial = npuTrial(context);
-        if (trial != null) {
+        File model = locate(context);
+        if (model == null) return false;
+        File library = npuLibrary(context);
+        if (library != null) {
             try {
-                // The phone's DSP loader looks here for the NPU-side library.
-                android.system.Os.setenv("ADSP_LIBRARY_PATH", trial.getParent(), true);
-                load(trial, NPU_LAYERS, "npu trial " + trial.getName());
+                android.system.Os.setenv("ADSP_LIBRARY_PATH", library.getParent(), true);
+                load(model, NPU_LAYERS, "npu");
             } catch (android.system.ErrnoException error) {
-                android.util.Log.w("TranslaterTiming", "llm npu trial skipped: " + error.getMessage());
+                android.util.Log.w("TranslaterTiming", "llm npu skipped: " + error.getMessage());
             }
             if (handle != 0) return true;
         }
-        File model = locate(context);
-        if (model == null) return false;
-        load(model, GPU_LAYERS, "cpu");
+        load(model, CPU_LAYERS, "cpu");
         return handle != 0;
     }
 
@@ -127,12 +121,30 @@ public final class LlmTranslatorModule extends ReactContextBaseJavaModule {
             + (android.os.SystemClock.elapsedRealtime() - began) + " ms");
     }
 
-    /** The trial model, or null when the trial folder is absent or incomplete. */
-    private static File npuTrial(Context context) {
-        File folder = context.getExternalFilesDir(NPU_TRIAL);
-        if (folder == null || !new File(folder, NPU_LIBRARY).isFile()) return null;
-        File[] models = folder.listFiles((directory, name) -> name.endsWith(".gguf"));
-        return models != null && models.length == 1 ? models[0] : null;
+    /**
+     * The NPU-side library copied from the APK's assets to app storage, or null when the APK has none
+     * or the copy fails. Copied again only when its size differs, so an app update replaces it.
+     */
+    private static File npuLibrary(Context context) {
+        File target = new File(context.getFilesDir(), "npu/" + NPU_LIBRARY);
+        try (android.content.res.AssetFileDescriptor asset = context.getAssets().openFd(NPU_LIBRARY)) {
+            if (target.isFile() && target.length() == asset.getLength()) return target;
+        } catch (java.io.IOException compressedOrAbsent) {
+            // openFd fails for a compressed asset; the copy below still works, and fails for an absent one.
+        }
+        File partial = new File(target.getPath() + ".part");
+        try (java.io.InputStream input = context.getAssets().open(NPU_LIBRARY)) {
+            if (!target.getParentFile().isDirectory() && !target.getParentFile().mkdirs()) return null;
+            try (java.io.OutputStream output = new java.io.FileOutputStream(partial)) {
+                byte[] buffer = new byte[65536];
+                int size;
+                while ((size = input.read(buffer)) != -1) output.write(buffer, 0, size);
+            }
+            if (target.exists() && !target.delete()) return null;
+            return partial.renameTo(target) ? target : null;
+        } catch (java.io.IOException absent) {
+            return null;
+        }
     }
 
     /**

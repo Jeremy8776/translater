@@ -182,7 +182,7 @@ during a conversation.
 | Sentence accuracy | about 240 MB | SenseVoice commits and the speech detector |
 | Chinese listening | about 1.2 GB | FireRedASR2 in Listen: 21% against 38% error on hard audio, about 1.5 s later; Listen falls back to SenseVoice without it |
 | Voice identity | about 28 MB | Recognising a returning voice |
-| Translation accuracy | about 1.1 GB | Hy-MT2 translation; ML Kit covers anything without it |
+| Translation accuracy | about 1.9 GB | Hy-MT2 translation, on the NPU where the phone has one; ML Kit covers anything without it |
 
 Peak app memory with the listening pack and Hy-MT2 loaded is about 3.9 GB.
 

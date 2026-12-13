@@ -37,7 +37,7 @@ test('the manifest gains the background listening service and its permissions on
     }
     assert.ok(configured.includes('android:name="com.translater.recognition.ListeningService" android:foregroundServiceType="microphone" android:exported="false"'));
     assert.ok(configured.includes('android.permission.RECORD_AUDIO') && configured.includes('.MainActivity'));
-    // The NPU trial's vendor library is declared once and optional, so phones without it still install.
+    // The NPU's vendor library is declared once and optional, so phones without it still install.
     assert.equal(configured.split('<uses-native-library android:name="libcdsprpc.so" android:required="false"/>').length, 2);
     assert.equal(configureListening(configured), configured);
 });

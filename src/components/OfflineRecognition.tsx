@@ -70,7 +70,7 @@ export function OfflineRecognition() {
         {/* Listen needs the sentence pack's speech detector, so the listening pack is offered after it. */}
         {ready === true && sentenceReady === true && pack('listen', 'Chinese listening', listenReady, 'Optional, 1.2 GB. Far more accurate Chinese and Henan dialect in Listen, about a second later.')}
         {ready === true && pack('speaker', 'Voice identity', speakerReady, 'Optional, 28 MB. Recognises a voice when it returns.')}
-        {ready === true && supportsLlm() && pack('translation', 'Translation accuracy', translationReady, 'Optional, 1.1 GB. Keeps Chinese and English meaning the basic translator loses.')}
+        {ready === true && supportsLlm() && pack('translation', 'Translation accuracy', translationReady, 'Optional, 1.9 GB. Keeps Chinese and English meaning the basic translator loses.')}
         {!!error && <SettingRow title="Download failed" error={error} />}
     </>;
 }
