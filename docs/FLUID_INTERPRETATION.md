@@ -1143,7 +1143,9 @@ What the logs show.
   samples at temperature 0.7, so it is not a test of what the app sends.
 
 **Decision.** The repeats come from the Q8_0 file, and within the file from its weights, which are not
-the weights of the shipped Q4_K_M. The NPU backend is not responsible beyond one clause in 22. Nothing
+the weights of the shipped Q4_K_M. The NPU backend is not responsible beyond one clause in 22. The
+shipped weights requantised to Q8_0 remove the repeats on the NPU, in the bench and in the app over
+20 minutes, so the context finding no longer stands in the way of adoption with that file. Nothing
 is adopted and nothing in the app changed: `config/translation-model.json`, the prompt and
 `GPU_LAYERS` are as they were. What would fix it, in order of cost, none of it measured:
 
@@ -1157,7 +1159,7 @@ is adopted and nothing in the app changed: `config/translation-model.json`, the 
    51 of 66 lines match the shipped file on the CPU word for word with context, on either backend.
    Line 20 on the NPU passes the detector but still opens with the line before it ("They will arrive
    on the 18th at around 3 p.m. at East High-speed Railway Station"). So this file removes the repeats
-   in the bench. It has not been run in the app, and its translations have not been scored.
+   in the bench. Its translations have not been scored.
 2. (Checked the same day.) Tencent publishes no Q8_0 of the `1.8B` weights. `tencent/Hy-MT2-1.8B-GGUF`
    holds the same three files at the pinned revision `a0c709d9` and at its latest commit (1 December,
    a README change): same sizes, same hashes, and the local Q8_0 matches. So nothing was replaced.
@@ -1167,9 +1169,43 @@ is adopted and nothing in the app changed: `config/translation-model.json`, the 
 3. A context label that `Global_Step_300` respects, chosen with this bench as the current label was
    chosen on Q4_K_M. This changes the prompt for the shipped file too, so both must be re-scored.
 
+The requantised file in the app, the same afternoon. `Hy-MT2-1.8B-Q4KM-as-Q8_0.gguf` took the place
+of Tencent's Q8_0 in the `translation-npu` folder of the NPU trial build; nothing else changed. Same
+method as the section above: the test recording input, `family-zh` looped, one run per row.
+
+| | Tencent's Q8_0, NPU (morning) | Q8_0 made from Q4_K_M, NPU |
+| --- | --- | --- |
+| Short session, 66 lines: retried for repeating context | 27 | 0 |
+| Short session: Hy-MT2 per call, median | 827 to 863 ms | 689 ms |
+| Short session: line shown to line translated, median | 1.0 to 1.1 s | 712 ms |
+| 20 minutes, screen off: retried for repeating context | 145 of 367 | 0 of 367 |
+| Lines translated by the end of the audio | 366 of 367 | 367 of 367 |
+| Hy-MT2 per call, median, by quarter | 851, 843, 850, 906 ms | 711, 703, 731, 704 ms |
+| Hy-MT2, slowest call | 2.4 s | 1.5 s |
+| Line shown to line translated, median, by quarter | 1059, 1046, 1071, 1074 ms | 776, 772, 770, 777 ms |
+| The same, 90th percentile | 2.0 to 2.3 s | 1.2 to 1.3 s |
+| FireRed decode, compute time over audio time | 0.61 to 0.78 | 0.76 to 0.86 |
+| Thermal status, highest | 2 | 1 |
+| App memory, peak | 2498 MB | 2565 MB |
+| `MemAvailable`, lowest sample | 1.48 GB | 1.37 GB |
+| Battery temperature, start and highest | 38.0 and 44.9 °C | 35.4 and 40.0 °C |
+
+- No line was retried in either session, so every line was translated with the conversation behind it.
+- Line delay fell from about 1.06 s to about 0.77 s and stayed flat across the quarters. The log shows
+  why: a retried line costs a second call, and there were none. The single call is also shorter.
+- The screen was off for the whole run (`mWakefulness=Dozing` in all 43 samples) and the app sat in
+  the `moderate` cpuset, as in the morning.
+- FireRed took a larger share of real time than in the morning run (0.76 to 0.86 against 0.61 to
+  0.78). No log line says why, so no cause is claimed. Audio was never more than 198 ms behind in a
+  scored quarter, and capture was never renewed.
+- The afternoon run began cooler than the morning's and stayed cooler. One run, so the difference is
+  not attributed to the file.
+
 Not measured.
 
-- Fix 3 above. Fix 1 only in the bench: not in the app, not for 20 minutes, not beside FireRed.
+- Fix 3 above.
+- What the requantised file's translations said in the app. The timing lines carry no text.
+- Why FireRed's share of real time was higher in the afternoon run than in the morning's.
 - A Q8_0 of the `1.8B` weights or a Q4_K_M of `Global_Step_300`, which would separate weights from
   format completely. The Q4_0 row stands in for the second and is a coarser format.
 - The 20 minute counts (145 and 17) were not rerun; the bench reproduces the short sessions' 27 and 3.
