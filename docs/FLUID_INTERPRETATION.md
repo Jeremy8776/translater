@@ -1100,6 +1100,8 @@ Lines whose output repeats the context, by the app's detector.
 | Q8_0 | `Global_Step_300` | NPU | 25 | 8 | 816 ms |
 | Q4_0, made from Q8_0 | `Global_Step_300` | CPU | 37 | not run | 1274 ms |
 | Q4_0, made from Q8_0 | `Global_Step_300` | NPU | 37 | not run | 1125 ms |
+| Q8_0, made from Q4_K_M | `1.8B` | CPU | 3 | 0 | 1057 ms |
+| Q8_0, made from Q4_K_M | `1.8B` | NPU | 0 | 0 | 684 ms |
 
 The same count in the app, short sessions above (66 lines): Q4_K_M on the CPU 3, Q8_0 on the NPU 27.
 
@@ -1145,9 +1147,17 @@ the weights of the shipped Q4_K_M. The NPU backend is not responsible beyond one
 is adopted and nothing in the app changed: `config/translation-model.json`, the prompt and
 `GPU_LAYERS` are as they were. What would fix it, in order of cost, none of it measured:
 
-1. A file the NPU has kernels for, made from the `1.8B` weights. Requantising the shipped Q4_K_M to
-   Q8_0 keeps its values and changes only the storage, so it should translate as Q4_K_M does and run
-   on the NPU as Q8_0 does. One `llama-quantize` run, then this bench.
+1. (Measured the same day, last two rows of the table.) A file the NPU has kernels for, made from the
+   `1.8B` weights: the shipped Q4_K_M requantised to Q8_0 (`llama_model_quantize` in `.local/venv-mt`,
+   `allow_requantize`, 5 s, 1.9 GB, kept as
+   `.local/candidate-models/hy-mt2-1.8b-q8-from-q4km/Hy-MT2-1.8B-Q4KM-as-Q8_0.gguf`). It repeats its
+   context on 3 of 66 clauses on the CPU, the same three lines as the shipped file, and on none on the
+   NPU, at the NPU speed of Tencent's Q8_0. All 33 layers load on the NPU; the token embedding stays
+   on the CPU (251 MiB), as it does for Tencent's Q8_0. Its words are not exactly the shipped file's:
+   51 of 66 lines match the shipped file on the CPU word for word with context, on either backend.
+   Line 20 on the NPU passes the detector but still opens with the line before it ("They will arrive
+   on the 18th at around 3 p.m. at East High-speed Railway Station"). So this file removes the repeats
+   in the bench. It has not been run in the app, and its translations have not been scored.
 2. (Checked the same day.) Tencent publishes no Q8_0 of the `1.8B` weights. `tencent/Hy-MT2-1.8B-GGUF`
    holds the same three files at the pinned revision `a0c709d9` and at its latest commit (1 December,
    a README change): same sizes, same hashes, and the local Q8_0 matches. So nothing was replaced.
@@ -1159,7 +1169,7 @@ is adopted and nothing in the app changed: `config/translation-model.json`, the 
 
 Not measured.
 
-- Any of the three fixes above.
+- Fix 3 above. Fix 1 only in the bench: not in the app, not for 20 minutes, not beside FireRed.
 - A Q8_0 of the `1.8B` weights or a Q4_K_M of `Global_Step_300`, which would separate weights from
   format completely. The Q4_0 row stands in for the second and is a coarser format.
 - The 20 minute counts (145 and 17) were not rerun; the bench reproduces the short sessions' 27 and 3.
