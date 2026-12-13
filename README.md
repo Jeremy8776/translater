@@ -248,6 +248,8 @@ adb install -r android/app/build/outputs/apk/release/app-release.apk
 | `scripts/rolling-recognition.py` | Desktop replay of the phone's recogniser: `--language`, `--silence`, `--max-utterance`, `--fire-red-asr`, `--finish-only`, `--realtime` to charge phone-speed decodes |
 | `scripts/score-conversation.py` | Error per scripted line window |
 | `scripts/score-latency.py` | Error in conversation order, and when each line finished after it was spoken |
+| `scripts/endurance-run.sh` | Git Bash: one Listen session on the test recording over adb, in the background, screen off (`OFF=1`) or in front (`FRONT=1`), with thermal, memory and cpuset sampled every 30 s |
+| `scripts/score-endurance.py` | Per-quarter decode ratio, Hy-MT2 time and line shown to line translated from that session's log |
 | `scripts/translation-bench.py` | Hy-MT2 on scripted or recorded lines, with `--context` and `--glossary` |
 | `scripts/translator-device-bench.ps1` | Hy-MT2 on the phone itself over adb, CPU against a GPU build (`build-translator.ps1 -OpenCL`) or an NPU build (`build-translator-hexagon.ps1`, needs Docker), with the app's own translation code |
 

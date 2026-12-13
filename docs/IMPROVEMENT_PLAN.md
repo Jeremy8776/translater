@@ -62,6 +62,20 @@ needs files pushed over USB. A normal build is unchanged: `GPU_LAYERS` stays 0 u
 pass (FireRed beside it, a long run, memory with every model loaded). Detail in
 [Fluid interpretation](FLUID_INTERPRETATION.md), section "Hy-MT2 on the Hexagon NPU".
 
+**The NPU beside FireRed and over 20 minutes, 13 December 2026: it holds.** Listen on the app's file
+input, the same `family-zh` loop for both builds, screen off, one run each. With Q8_0 on the NPU the
+line shown to line translated median was 1.05 to 1.07 s in every quarter of 20 minutes (Hy-MT2 843 to
+906 ms a call, 366 of 367 lines translated, thermal status up to 2). The CPU build on the same audio
+was a median 71 to 107 s behind in three quarters of four, with single calls stalling for up to 159 s,
+and it returns to 1.2 to 1.5 s a call when the app is in front. Out of the front the app is held to
+cores 0, 1, 5 and 6. Phone-wide free memory was about 1.0 GB lower on the NPU (lowest 1.48 GB of
+11 GB). Two findings stand in the way of adopting it: Q8_0 on the NPU repeated its context and was
+retried without it on 145 of 367 lines against 17 of 361, and the trial build cannot fall back to the
+CPU (every load fails without the pushed NPU library). Also open: today's CPU build is far worse with
+the screen off than the 8 December run was, and the cause is not known. Nothing is adopted;
+`GPU_LAYERS` stays 0. Detail in [Fluid interpretation](FLUID_INTERPRETATION.md), section "The NPU
+beside FireRed and over 20 minutes".
+
 The original case, as written before the measurement:
 
 **Lever.** The app pins sherpa-onnx 1.13.7. Upstream is 2.0.2 (19 November 2026). Between them:

@@ -907,8 +907,10 @@ start the NPU at all. It may. A trial build (release variant, debug certificate)
 S24 with three changes: the manifest declares `libcdsprpc.so` as an optional vendor library, the JNI
 library is the Hexagon build (`TRANSLATER_LLM=hexagon` at Android sync), and `LlmTranslatorModule`
 loads a trial model with every layer off the CPU when the folder `translation-npu` in the app's
-external files holds `libggml-htp-v75.so` and one `.gguf` file, both pushed over USB. Without that
-folder the app behaves as before, and if the trial load fails it loads the installed model on the CPU.
+external files holds `libggml-htp-v75.so` and one `.gguf` file, both pushed over USB. The intent was
+that without that folder the app behaves as before, and that a failed trial load falls back to the
+installed model on the CPU. That fallback does not work in the trial build (measured 13 December, next
+section): a normal build is unaffected, because it carries the CPU library.
 
 Logcat (`TranslaterLlm`, `TranslaterTiming`) from the app process: `Hexagon Arch version v75`,
 `HTP0 new session`, `offloaded 33/33 layers`, `HTP0 model buffer size = 1815.29 MiB`,
@@ -929,6 +931,140 @@ Not measured, in the order they matter:
   half the size if it translated well.
 - The Stage 3 translation checklist on Q8_0, and English to Chinese on the phone.
 - A newer llama.cpp pin. The backend calls itself experimental.
+
+### The NPU beside FireRed and over 20 minutes, measured, 13 December 2026
+
+The question the NPU section left open: does Q8_0 on the NPU keep line delay steady with FireRed
+decoding beside it, and for 20 minutes. Short answer: yes. On the same audio the CPU build does not.
+
+Method.
+
+- Listen, Chinese to English, in the installed app on the S24. FireRed, the streaming model, the
+  speaker model and Hy-MT2 all loaded, as in normal use. No earbuds, so nothing was spoken
+  (`via no headphones`), as on 8 December.
+- Audio. The app's developer input (Settings, Developer tools, Processing: Test recording) feeds
+  `test-input/input.wav` into recognition in real time in place of the microphone. The file is
+  `family-zh-16k.wav` (72 s, 18 lines) repeated: 3 times for the short sessions, 17 times (20 min 26 s)
+  for the long ones. Both builds hear exactly the same samples. This is not the 8 December method,
+  which played the same script through the desktop speakers, so today's figures are compared with each
+  other and only loosely with that run.
+- Builds. NPU: the trial APK with Tencent's `Hy-MT2-1.8B-Q8_0.gguf`; logcat on every start shows
+  `offloaded 33/33 layers`, `HTP0 model buffer size = 1815.29 MiB`. CPU: the release APK built before
+  the trial (`.local/apk-backup/app-release-2026-12-12-1847-cpu.apk`, Q4_K_M, 4 threads), which has no
+  Hexagon code in it.
+- Driving and scoring. [`scripts/endurance-run.sh`](../scripts/endurance-run.sh) starts the session
+  over adb, moves the app out of the way, and samples thermal status, battery temperature,
+  `MemAvailable`, the app's cpuset and the screen state every 30 s.
+  [`scripts/score-endurance.py`](../scripts/score-endurance.py) reads the per-quarter figures from the
+  timing lines. Run on the 8 December log it gives medians of 1664, 1888, 3394 and 4228 ms against the
+  recorded 1613, 1789, 2787 and 4285 ms and the same 33.6 s worst line, so it is close to the earlier
+  method but not identical in the third quarter.
+- Each run began at thermal status 0. One run per row. First readings, not benchmarks.
+
+Short sessions, 3 min 36 s of speech, 66 lines.
+
+| Build, where the app was | Hy-MT2 per call, median | Line shown to line translated, median | FireRed compute over audio | Translated when the audio ended |
+| --- | --- | --- | --- | --- |
+| NPU, background, screen on | 827 to 863 ms | 1.0 to 1.1 s | 0.77 to 0.84 | 66 of 66 |
+| CPU, background, screen on | 1.3 s for 8 calls, then 26 s | 1.3 s, then 93 to 158 s | 0.88 to 1.07 | 31 of 66 |
+| CPU, in front | 1.2 to 1.5 s | 1.2 to 1.8 s | 0.42 to 0.57 | 66 of 66 |
+
+Twenty minutes, screen off 5 s after listening began and off for the whole run (`mWakefulness=Dozing`
+in every sample), by quarter. Scored over the first 1200 s.
+
+| | Build | 1 | 2 | 3 | 4 |
+| --- | --- | --- | --- | --- | --- |
+| Thermal status at the end of the quarter | NPU | 1 | 1 | 2 | 2 |
+| | CPU | 1 | 1 | 2 | 2 |
+| FireRed decode, compute time over audio time | NPU | 0.61 | 0.66 | 0.63 | 0.78 |
+| | CPU | 1.01 | 0.89 | 0.96 | 1.09 |
+| Hy-MT2 per call, median | NPU | 851 ms | 843 ms | 850 ms | 906 ms |
+| | CPU | 2129 ms | 2330 ms | 2183 ms | 2712 ms |
+| Hy-MT2, slowest call | NPU | 1.7 s | 1.7 s | 2.4 s | 1.9 s |
+| | CPU | 159 s | 5.0 s | 18.8 s | 73.8 s |
+| Line shown to line translated, median | NPU | 1059 ms | 1046 ms | 1071 ms | 1074 ms |
+| | CPU | 107 s | 71 s | 5.8 s | 75 s |
+| The same, 90th percentile | NPU | 2.0 s | 2.0 s | 2.0 s | 2.3 s |
+| | CPU | 139 s | 101 s | 17.9 s | 99 s |
+
+| Over the 20 minutes | NPU | CPU |
+| --- | --- | --- |
+| Lines translated by the end of the audio | 366 of 367 | 332 of 361 |
+| Lines retried for repeating their context | 145 | 17 |
+| `audio behind`, worst minute | 163 ms | 549 ms |
+| App memory (`endurance minute`), after the first minute | 2.37 to 2.47 GB, peak 2498 MB | 3.29 to 3.92 GB, peak 4136 MB |
+| `MemAvailable`, lowest sample | 1.48 GB | 2.53 GB |
+| Battery temperature, start and highest | 38.0 and 44.9 °C | 34.6 and 43.3 °C |
+| Battery, on USB both times | 85% to 83% | 86% to 85% |
+
+An earlier CPU run the same morning is kept as a third reading, not as the baseline: the phone woke 50 s
+in (a phone call arrived during the session) and the app sat in front for 12 minutes, then in the
+background for 8. In front, Hy-MT2 took a median 1.8 to 2.0 s and lines 2.3 to 2.4 s, with thermal
+status 2 from minute 3. In the background its last quarter had a median call of 57 s, and 124 of 357
+lines were still untranslated at 20 minutes. Its `endurance end` line reads worst thermal 3, peak
+memory 4135 MB.
+
+What the logs show.
+
+- The NPU's line delay did not grow: 1.05 to 1.07 s median in every quarter, with thermal status rising
+  to 2 over the same minutes. That is the figure that went from 1.6 s to 4.3 s on 8 December.
+- Where the app runs. In front the process is in the `top-app` cpuset, all eight cores. In the
+  background or with the screen off it is in `moderate`, which on this phone is cores 0, 1, 5 and 6
+  (`/dev/cpuset/moderate/cpus`), and at times `foreground` (cores 0 to 6). The samples show it moving
+  between those two about once a minute during both long runs.
+- The CPU build fails there. Its median call is 2.1 to 2.7 s, but single calls stall for 19 to 159 s
+  and the queue behind them does not clear until the speech stops. In the short background session it
+  returned to 1.3 s a call within seconds of the app coming back to the front. Swap was not in use
+  (`VmSwap` 20 MB). Why a call stalls for a minute rather than merely slowing is not shown by any log
+  line here, so no cause is claimed beyond "it happens off the front cores, and not on the NPU".
+- FireRed is still CPU-bound and is slower out of the front on both builds: 0.42 to 0.57 of real time
+  in front, 0.61 to 0.84 with the NPU carrying translation, 0.89 to 1.09 with translation on the CPU
+  beside it. The NPU gives FireRed room; it does not make it fast.
+- Memory. The app's own figure falls by about 1.3 GB on the NPU because the 1815 MiB of weights, a
+  64 MiB cache and a 240 MiB compute buffer live in NPU shared memory and are not counted in it.
+  The phone-wide figure is the honest one: `MemAvailable` was about 1.0 GB lower on the NPU run
+  (lowest 1.48 GB against 2.53 GB, of 11 GB). Nothing was killed and capture was never renewed.
+- Retries. The app retries a line without context when the translation repeats its context. Q8_0 on
+  the NPU did that on 145 of 367 lines (27 of 66 in the short session); Q4_K_M on the CPU on 17 of 361.
+  The retry is inside the 1.06 s median, so it is paid for, but four lines in ten are then translated
+  without the conversation behind them. Whether that comes from the Q8_0 file or from the NPU backend
+  is not known: the desktop bench with context broke none of 18 lines on Q8_0 on the CPU.
+- The trial build has no CPU fallback. With the `translation-npu` folder moved aside, every load
+  failed: `HTP0 failed to open session : uri file:///libggml-htp-v75.so... error 0x80000406`,
+  `llama_init_from_model: failed to initialize the context`, `llm model load (cpu) failed`, 69 times in
+  one short session, about 1.5 s each. Lines were still translated, by the app's other translator, with
+  no `llm translation` line. So the Hexagon library tries to open an NPU session even with no layers
+  offloaded, and a phone without the pushed library gets no Hy-MT2 at all from this build.
+- Model load on the NPU took 3477 and 5115 ms today (4675 ms on 12 December) against 1.3 to 2.8 s for
+  the CPU build. In the log, opening the NPU session takes 0.3 s; 2.8 s then pass between
+  `load_tensors: HTP0 model buffer size` and `llama_kv_cache: HTP0 KV buffer size`. What runs in that
+  gap is not logged. It is paid once, when the screen opens.
+
+Against 8 December. That CPU run, screen off, held 1.6 s for ten minutes and ended at 4.3 s. Today's
+CPU run, screen off, was at 107 s in its first quarter. The differences between the two are the build
+(the streaming model is now paused out of the front, the runtime is 2.0.2, the translation code was
+restructured on 12 December), the input (file against speakers) and the day. The 8 December log has
+no cpuset samples. Which of these changed the result is not known, and it should be found before the
+CPU build is relied on for screen-off Listen at all, whatever is decided about the NPU.
+
+**Decision.** The measured answer is yes: with Q8_0 on the NPU, line delay stays at about 1.06 s with
+FireRed beside it and across 20 minutes with the screen off, on audio where the CPU build falls a
+minute or more behind. Nothing is adopted. `GPU_LAYERS` stays 0, `config/translation-model.json` is
+unchanged and a normal build ships the CPU library. Before adoption is worth asking for, two findings
+need work: the context retries on four lines in ten, and a build that can fall back to the CPU.
+
+Not measured.
+
+- The Stage 3 translation checklist on Q8_0. The checklist itself has not been written yet (Stage 3,
+  step 1), so there was nothing to run. English to Chinese on the NPU, beyond three typed lines.
+- What the translations said. The timing lines carry no text, so today's runs score delay only.
+- The microphone path, a real room, earbuds connected and speech synthesis running. The file input
+  skips the echo canceller and plays nothing.
+- CPU frequency as a cause. It was sampled every 30 s but a 30 s sample of a governor says little, and
+  thermal status reached 2 on both builds.
+- Off USB. Both long runs were on USB, so the battery figures are not discharge rates.
+- More than one run per row, and a session longer than 20 minutes.
+- Why the CPU build's calls stall off the front cores, and why 8 December did not show it.
 
 ## Build order
 
