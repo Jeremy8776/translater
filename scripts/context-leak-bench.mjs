@@ -13,9 +13,12 @@
 // and the recogniser can revise a line. Here every earlier line is complete.
 //
 // Usage (from the app folder):
-//   node scripts/context-leak-bench.mjs prepare NAME (--script family-zh | --events FILE.events.tsv) [--loops 3]
+//   node scripts/context-leak-bench.mjs prepare NAME (--script family-zh | --events FILE.events.tsv | --lines FILE.txt) [--loops 3] [--context 2]
 //   ./scripts/translator-device-bench.ps1 -Conversation NAME -Prepared -Passes 1 -Backends cpu,hexagon -Model ...
-//   node scripts/context-leak-bench.mjs score NAME ROWS.tsv [--quiet]
+//   node scripts/context-leak-bench.mjs score NAME ROWS.tsv [--quiet] [--context 2]
+// --context sets how many earlier lines go in the prompt and in the leak check (the app uses 2); give
+// the same number to prepare and score. Rows can also come from scripts/translation-checklist-desktop.py
+// with --name NAME.
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
@@ -23,7 +26,7 @@ import { join } from 'node:path';
 import { sourceLoader } from '../tests/load-source.mjs';
 
 const FOLDER = '.local/bench/translator-device';
-const CONTEXT_LINES = 2;
+const CONTEXT_LINES = Number(process.argv.includes('--context') ? process.argv[process.argv.indexOf('--context') + 1] : 2);
 
 function option(name, fallback) {
     const at = process.argv.indexOf('--' + name);
@@ -37,6 +40,8 @@ function rows(file) {
 }
 
 function sourceLines() {
+    const plain = option('lines');
+    if (plain) return readFileSync(plain, 'utf8').replace(/^\uFEFF/, '').split(/\r?\n/).map(line => line.trim()).filter(Boolean);
     const events = option('events');
     // entry rows are id|from>to|original|translated|voice; only Chinese lines are benched.
     if (events) return rows(events).filter(row => row.type === 'entry').map(row => row.value.split('|'))
@@ -56,7 +61,7 @@ function prepare(name) {
     writeFileSync(`${FOLDER}/${name}.lines.txt`, lines.join('\n') + '\n', 'utf8');
     const classes = mkdtempSync(join(tmpdir(), 'context-prompts-'));
     run('javac', ['-encoding', 'UTF-8', '-d', classes, 'native/translate/TranslationPrompt.java', 'scripts/ContextPrompts.java']);
-    run('java', ['-cp', classes, 'com.translater.translate.ContextPrompts', `${FOLDER}/${name}.lines.txt`, `${FOLDER}/${name}.prompts.txt`, loops]);
+    run('java', ['-cp', classes, 'com.translater.translate.ContextPrompts', `${FOLDER}/${name}.lines.txt`, `${FOLDER}/${name}.prompts.txt`, loops, String(CONTEXT_LINES)]);
     console.log(`${lines.length} lines x ${loops} loops, two prompts each, in ${FOLDER}/${name}.prompts.txt`);
 }
 
@@ -87,4 +92,4 @@ function score(name, file) {
 const [command, name, file] = process.argv.slice(2);
 if (command === 'prepare' && name) prepare(name);
 else if (command === 'score' && name && file) score(name, file);
-else { console.error('usage: context-leak-bench.mjs prepare NAME [--script S | --events F] [--loops N] | score NAME ROWS.tsv [--quiet]'); process.exit(2); }
+else { console.error('usage: context-leak-bench.mjs prepare NAME [--script S | --events F | --lines F] [--loops N] [--context N] | score NAME ROWS.tsv [--quiet] [--context N]'); process.exit(2); }

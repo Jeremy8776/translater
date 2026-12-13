@@ -71,6 +71,8 @@ each committed clause with the two lines before it as context.
 3. **Trim context at the last full stop** (DOA found this better than keeping a fixed number of words).
    Context that ends mid-thought is a possible trigger for the context leaks, but nothing measured so
    far shows that. Worth testing on the context-leak bench (`scripts/context-leak-bench.mjs`).
+   Measured 13/12/2026, see "Trimming the context, measured" below: the recogniser writes no full
+   stops, and 1 context line leaked more than 2. Not adopted.
 4. **A fixed lookahead as a ceiling** (Google uses about 2 s). If a clause has not closed after a set
    time, translate what is committed anyway, so long run-on speech still gets spoken.
 
@@ -238,3 +240,44 @@ tokens, about 0.6 s a call on the NPU.
 Method, to repeat: `awk` over the bench TSV (columns `prompt_tokens`, `prompt_ms`, `output_ms`), and
 `llama_cpp.Llama(model, vocab_only=True).tokenize()` from `.local\venv-mt` on the context prompts in
 `clauses-3.prompts.txt`, counting the common prefix of each pair in order.
+
+## Trimming the context, measured, 13 December 2026
+
+Question: does context that ends mid-thought cause the leaks, so that trimming it (idea 3 above, from
+DOA) would help?
+
+First finding: there is no full stop to trim at. The shipped recogniser (FireRed) writes no
+punctuation. In the room run on the adopted build, 0 of 157 Chinese lines had any. So DOA's trim cannot
+be applied as described. The nearest test is a shorter window: 1 earlier line as context against the
+app's 2. That removes the older line, which is the part most likely to belong to another thought.
+
+Method: the 157 recognised lines of the room run, in order, through `scripts/context-leak-bench.mjs`
+(new options `--lines` and `--context N`) and `scripts/translation-checklist-desktop.py --name`, on the
+desktop with the app's file (Hy-MT2 Q4KM-as-Q8_0), greedy. Leak check as the app runs it, over the same
+window as the context. Rows: `.local\bench\translator-device\2026-12-13-230{2,5}-room-ctx{2,1}-*.tsv`,
+scores in `room-ctx{2,1}.score.txt`.
+
+| Context | Lines flagged by the leak check | Real leaks among them | 考上哪了 (cousin, female) |
+| --- | --- | --- | --- |
+| 2 lines (the app) | 7 of 157 | 0 | she 1, he 2, he on retry 1 |
+| 1 line | 7 of 157 | 7 | she 1, I 3 |
+
+Findings.
+
+- With 1 line, all 7 flags are real leaks: the line before is rendered with the line.
+  "带着表妹一起表妹今年考上大学了" came out 4 times as "He hasn't been back for a few years, but... His
+  cousin got into university this year.", and "啤酒还是白酒" 3 times as "What is JEREMY drinking? What
+  is beer or baijiu?" or similar. The app's retry would catch these, at the cost of a second call.
+- With 2 lines, none of the 7 flags is a wrong translation. 6 are "十八号下午三点多高铁东站" as "They
+  will arrive on the 18th at around 3 p.m. at East High-speed Railway Station": the subject comes from
+  the context two lines back, which is correct. The check still flags it, so each costs a retry.
+- 1 line also got the pronoun wrong more often ("Where did I get in?" 3 times).
+- The desktop did not reproduce the phone's 好上哪了 leak with either window ("How is he doing now?"
+  and "How's it going?"), so desktop and phone leak counts are not interchangeable.
+- 87 of 157 final translations differ in wording between the two windows. There is no reference here,
+  so this is not a quality score.
+
+Decision: keep 2 context lines. A shorter window leaked more, not less, so nothing here supports
+"context ending mid-thought causes leaks". Revisit sentence-bounded context only if the recogniser
+gains punctuation. Open: the leak check flags correct translations that take a subject from the
+context (6 extra retries here); not seen in the phone replay of the same run.
