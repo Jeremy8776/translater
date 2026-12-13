@@ -1513,6 +1513,47 @@ Not measured: a download through the in-app installer; a phone without a v75 NPU
 should fail and the CPU load follow; the CPU-only build since this change; a screen-off or 20 minute
 run on this APK; the room run with the microphone (handoff item 8).
 
+### Room run on the adopted build, 13 December 2026
+
+Method. The adopted APK, off USB, earbuds connected, Processing on app echo cancellation. Ten minutes of
+`family-zh-loop-20min.wav` played through the PC speakers about 1 m from the phone, Listen with the
+phone locked. One run. Timing from logcat (`2026-12-13-room-npu.log`). The session was not saved, so
+the translations were read back from the conversation screen with uiautomator
+(`2026-12-13-room-npu.screen.txt`), matched to `family-zh` lines by character overlap, and scored
+against the Stage 3 checklist one pass of the conversation at a time (about 75 s a pass).
+
+| Quarter | FireRed compute over audio | Hy-MT2 per call, median | Calls | Retries | Line shown to translated, median | Worst |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 0.39 | 765 ms | 42 | 2 | 745 ms | 2442 ms |
+| 2 | 0.40 | 740 ms | 44 | 0 | 757 ms | 1578 ms |
+| 3 | 0.42 | 770 ms | 46 | 3 | 820 ms | 2501 ms |
+| 4 | 0.45 | 764 ms | 41 | 0 | 776 ms | 1329 ms |
+
+168 of 170 lines translated, peak memory 2457 MB, thermal status 0, battery 100% at both ends.
+
+| Pass | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 (cut short) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Checklist errors | 7 of 41 | 7 of 40 | 7 of 41 | 9 of 40 | 8 of 43 | 7 of 34 | 6 of 38 | 5 of 25 |
+
+What it shows.
+
+- Jeremy noticed the translations degrading. Per pass the error count does not rise over the ten
+  minutes. Some lines did change between passes:
+  - 多吃点看你瘦的 was "see how you get thin" in passes 1, 2 and 8 and "see if you lose weight" in
+    passes 3 to 7. The recognised text was the same each time, so the prompt differed only in its two
+    lines of context.
+  - 考上哪了 was heard as 好上哪了 in passes 3, 5 and 7, and each time came out as earlier lines ("How is
+    he? Everyone hasn't seen him in years. My cousin is in college this year."). The leak check did not
+    catch it.
+  - 三点多 became "3:30" once, in pass 6 (the Q8_0 error from the checklist).
+- Most other errors start in recognition and repeat in every pass: 洛阳 heard as 郑州, 河南大学 as
+  郑州大学, "Daniel" and 爸 dropped. 中中中 is rewritten to 行行行 but its translation drops it ("Then,
+  let's drink tea").
+- Timing holds in a real room: delay median under 0.82 s in every quarter, no slowdown.
+
+Not measured: real speakers rather than a recording; English to Chinese; more than one run; the battery
+drain (it stayed at 100%); why the leak check missed the 好上哪了 lines.
+
 ## Build order
 
 Each step is measured on the replay bench before the phone, so improvements stay attributable.
