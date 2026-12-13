@@ -1148,9 +1148,12 @@ is adopted and nothing in the app changed: `config/translation-model.json`, the 
 1. A file the NPU has kernels for, made from the `1.8B` weights. Requantising the shipped Q4_K_M to
    Q8_0 keeps its values and changes only the storage, so it should translate as Q4_K_M does and run
    on the NPU as Q8_0 does. One `llama-quantize` run, then this bench.
-2. Find which revision of Tencent's repository each file came from. The manifest pins the Q4_K_M to
-   revision `a0c709d9`; the Q8_0 was fetched on 12 December. If Tencent replaced the weights, the
-   Q4_K_M published today may behave as this Q8_0 does.
+2. (Checked the same day.) Tencent publishes no Q8_0 of the `1.8B` weights. `tencent/Hy-MT2-1.8B-GGUF`
+   holds the same three files at the pinned revision `a0c709d9` and at its latest commit (1 December,
+   a README change): same sizes, same hashes, and the local Q8_0 matches. So nothing was replaced.
+   Within that one revision the Q4_K_M is named `1.8B` and both the Q6_K and the Q8_0 are named
+   `Global_Step_300`. The unquantised weights are published as `tencent/Hy-MT2-1.8B`; which of the two
+   names they match was not checked. That README now recommends Hy-MT3, which has not been looked at.
 3. A context label that `Global_Step_300` respects, chosen with this bench as the current label was
    chosen on Q4_K_M. This changes the prompt for the shipped file too, so both must be re-scored.
 
