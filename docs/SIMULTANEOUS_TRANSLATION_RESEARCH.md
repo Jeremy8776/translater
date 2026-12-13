@@ -62,6 +62,8 @@ each committed clause with the two lines before it as context.
    finishes, despite the change in word order. Cost: Hy-MT2 takes about 1 s per call on the NPU,
    so a second translation per clause roughly doubles translation load. That has to be measured before
    it is built.
+   Measured 13/12/2026, see "Agreement on the translation output, cost measured" below: 3.3 times the
+   NPU time and a new error in about one line in four. Not built.
 2. **Reuse the context's KV cache** (HPO keeps a fixed prefix and a sliding window, re-applying RoPE).
    The two context lines are sent again with every call. If llama.cpp's prompt cache kept them, each
    call would only process the new clause. This needs no training, only a check of how the app calls
@@ -321,3 +323,53 @@ on the NPU (none in 66 bench lines and none in the room run), while a missed lea
 sentence. Revisit the retry comparison when more phone runs give flagged lines to label. Tools:
 `.local\bench\translator-device\why.mjs` (which rule fired, per flagged line) and `extra.mjs` (new-word
 share per flagged line, over a folder of score files).
+
+## Agreement on the translation output, cost measured, 13 December 2026
+
+Question: what would idea 1 (SimulStreaming's agreement on the output) cost, and what would it buy?
+
+Method: `scripts/agreement-bench-desktop.py`, desktop, the app's file, on the 157 room-run lines. Each
+line is translated again every 2 characters (about 0.5 s of speech), with the app's prompt and two
+context lines (`scripts/GrowingPrompts.java`, built by TranslationPrompt). English words that two
+translations in a row agree on are committed and fed back as the start of the answer, so later calls
+must continue them. One last call finishes the line. Baseline: the whole line once, as the app does
+now; it matched the earlier desktop run word for word. Phone NPU time is estimated from the phone bench
+(94 ms a call plus 53.7 ms an output token). Speech time assumes 4 characters a second; this rate was
+not measured on the recordings. Rows: `.local\bench\translator-device\
+2026-12-13-2331-room-grow2-agreement-desktop.tsv`.
+
+| | Agreement | Today |
+| --- | --- | --- |
+| Calls per line | 5.3 (up to 11) | 1 |
+| Estimated NPU time per line | 2,342 ms | 719 ms |
+| NPU busy, share of speech time | 93% | 29% |
+| English words ready before the line ends | 41% (first word at a third of the line, median; 99 of 157 lines) | 0% |
+| Final text the same as today's | 70 of 157 | |
+| Lines with a clear new error | 37 of 157 | 0 on the same checks |
+
+The new errors come from committing words before the Chinese is complete, which the model then has
+to continue:
+
+- Chinese left in the English, 12 lines: "This is 韭菜 and egg; that is pork and cabbage."
+- Broken or wrong words, 18 lines: "the dumplings iced up", "she iced up to university", "He will be
+  riving tomorrow", "That day I had a 12-hour break".
+- Wrong meaning, 6 lines: 中午吃的啥 as "Let's eat at noon.", 郑州大学学医的 as "Zhengzhou University
+  studies medicine", 这二位喝啥啤酒还是白酒 as "These two are drinking what kind of beer? Or white
+  wine?".
+- One context leak.
+
+The checks were chosen from the agreement output, so they count only new errors, not every error.
+
+Findings.
+
+- Cost: 3.3 times today's NPU time. At 4 characters a second the NPU would be busy 93% of the time
+  someone speaks, so a queue would form in any fast exchange, and that delay would cancel the early
+  start.
+- Benefit: 41% of the English is ready before the line ends. That is a real gain, but only if speech
+  could start on it.
+- Quality: Chinese puts the verb and object late, so the first words agreed are often wrong, and once
+  committed they cannot be taken back. About one line in four gets a new, clear error.
+
+Decision: do not build it. Smaller variants (a longer step, committing only at a pause or a comma)
+would cut the cost but not the cause of the errors. Of the borrowed ideas, the two left need audio
+recorded on the phone: the beam null toward the phone's speaker (several microphones), and personal VAD.
