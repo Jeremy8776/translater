@@ -90,7 +90,7 @@ source unless it is marked "search summary only".
 
 | Item | Why it matters | Facts | Next step |
 | --- | --- | --- | --- |
-| [Hy-MT3-1.8B](https://huggingface.co/tencent/Hy-MT3-1.8B) (Tencent, 24/11/2026) | Direct successor to the app's Hy-MT2 | Apache 2.0 in the metadata (the LICENSE file returned 404, so no territory clause was read). 102 languages. GGUF Q8_0 1.91 GB, Q4_K_M 1.35 GB. Context 8192. Terminology and context prompt templates. No Chinese-English numbers in the card text | Run the Stage 3 checklist and the context-leak bench against Hy-MT2 Q8_0. Check that the `hunyuan-dense` llama.cpp build loads it |
+| [Hy-MT3-1.8B](https://huggingface.co/tencent/Hy-MT3-1.8B) (Tencent, 24/11/2026) | Direct successor to the app's Hy-MT2 | Apache 2.0 in the metadata (the LICENSE file returned 404, so no territory clause was read). 102 languages. GGUF Q8_0 1.91 GB, Q4_K_M 1.35 GB. Context 8192. Terminology and context prompt templates. No Chinese-English numbers in the card text | Measured 13/12/2026, see "Hy-MT3-1.8B on the checklist" below: more errors than Hy-MT2, not adopted |
 | [Hy-SimulMT 30B-A3B](https://github.com/Tencent-Hunyuan/Hy-SimulMT) (Tencent, 26/10/2026) | The only open model built for simultaneous Chinese and English, both ways | Speech to translation, about 3 s StreamLAAL (Tencent's figure). FP8 and GGUF builds. Apache 2.0 (search summary only) | Too large for the phone (30B, 3B active). Use it as a desktop reference for what "good" simultaneous output looks like, and read its emit design |
 | [Babelfish](https://arxiv.org/abs/2611.37088) (Timekettle) | Chinese and English both ways, weights released | Qwen3-Omni-30B-A3B with LoRA. LAAL 1.74 s English to Chinese, 2.08 s Chinese to English. Beats Hy-SimulMT on COMET by 2.3 to 2.9 | Borrow the method, not the model (below) |
 | [VoxNexus-ASR-zh-28M](https://huggingface.co/voxnexusai/VoxNexus-ASR-zh-28M-v1) | A 28M streaming Mandarin recogniser for sherpa | One set of weights for streaming (0.96 s chunks) and offline. 12.76% CER streaming on its own benchmark. Licence: research free, commercial use needs registration and a "Powered by VoxNexus" credit | Only if FireRed or SenseVoice fall short on streaming. Mandarin only, no dialects |
@@ -157,3 +157,40 @@ source unless it is marked "search summary only".
   listen and speak at once by modelling both streams. Useful framing for barge-in, nothing to adopt.
 - Gemma 4 E2B on LiteRT-LM: about 52 tokens per second decode on an Android GPU (Google's figure, S26
   Ultra). No Chinese-English translation figures found.
+
+## Hy-MT3-1.8B on the checklist, 13 December 2026
+
+Question: is Hy-MT3-1.8B better than the app's Hy-MT2 on the Stage 3 checklist (64 lines, both
+directions, the app's own prompts with two lines of context)?
+
+Method. The phone was locked, so this ran on the desktop: `scripts/translation-checklist-desktop.py`
+feeds `checklist.prompts.txt` through llama-cpp-python 0.3.35 (4 threads) with the app's sampling
+(greedy after a 1.05 repetition penalty over 64 tokens, at most 256 tokens), and
+`scripts/translation-checklist.mjs score` scores the rows unchanged. The licence was read first:
+Hy-MT3's LICENSE.txt is plain Apache 2.0 with "no additional restrictions", so it is usable in the UK.
+Both Tencent files were tested, because Tencent's own Hy-MT2 Q8_0 had leaked context until it was
+rebuilt from Q4_K_M.
+
+| File | Errors, Chinese to English (151 checks) | Errors, English to Chinese (126) | Context leaks | Median ms, Chinese to English |
+| --- | --- | --- | --- | --- |
+| Hy-MT2 Q4KM-as-Q8_0 (in the app) | 3 | 0 | 0 | 672 |
+| Hy-MT3 Q8_0 (Tencent) | 10 | 1 | 2 | 721 |
+| Hy-MT3 Q4_K_M (Tencent) | 10 | 1 | 2 | 595 |
+
+For reference, Tencent's own Hy-MT2 Q8_0 file on the desktop: 51 errors and 13 leaks, Chinese to
+English. The app's file on the phone (NPU, 13/12/2026) had 6 errors and 1 leak Chinese to English and
+1 error English to Chinese, against 3, 0 and 0 here, so desktop and phone counts are close but not
+identical.
+
+Findings.
+
+- Hy-MT3 is worse at both quantisations, so this is the model, not a faulty file.
+- Both leaks are real and happen on short idiomatic lines. "恁都饿了吧？中午吃的啥？" came out as the
+  line before ("Everyone, come on, sit down, the dumplings are about to be served."), and
+  "不用客气，就当是自己家一样。" came out as "You're here, come in quickly, is it cold outside?"
+  Hy-MT2 translated both correctly.
+- Hy-MT3 also drops meaning the checklist asks for (自己家, 坐, 早点) and misses one Henan dialect word.
+- Hy-MT3 writes em dashes in English; harmless for speech, but noted.
+
+Decision: keep Hy-MT2. Retest Hy-MT3 if Tencent publishes a revised file, or with the context leak
+check on, since the app would retry these two lines without context.
