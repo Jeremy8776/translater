@@ -53,6 +53,7 @@ int main(int argc, char** argv) {
     std::printf("pass\tline\tprompt_tokens\tprompt_ms\toutput_tokens\toutput_ms\ttotal_ms\ttranslation\n");
 
     std::vector<double> totals, promptRates, outputRates;
+    int fewestThreads = threads, mostThreads = 0;
     for (int pass = 1; pass <= passes; ++pass) {
         for (size_t index = 0; index < prompts.size(); ++index) {
             std::string output;
@@ -65,14 +66,17 @@ int main(int argc, char** argv) {
             std::printf("%d\t%zu\t%d\t%.0f\t%d\t%.0f\t%.0f\t%s\n", pass, index + 1, cost.promptTokens, cost.promptMs,
                 cost.outputTokens, cost.outputMs, cost.promptMs + cost.outputMs, output.c_str());
             std::fflush(stdout);
+            // threadsFor may use fewer threads than asked when the bench runs under taskset.
+            fewestThreads = std::min(fewestThreads, cost.threads);
+            mostThreads = std::max(mostThreads, cost.threads);
             totals.push_back(cost.promptMs + cost.outputMs);
             if (cost.promptMs > 0) promptRates.push_back(cost.promptTokens * 1000.0 / cost.promptMs);
             if (cost.outputMs > 0 && cost.outputTokens > 0) outputRates.push_back(cost.outputTokens * 1000.0 / cost.outputMs);
         }
     }
-    std::printf("summary\tlines %zu\tmedian_total_ms %.0f\tworst_total_ms %.0f\tmedian_prompt_tok_s %.1f\tmedian_output_tok_s %.1f\n",
+    std::printf("summary\tlines %zu\tmedian_total_ms %.0f\tworst_total_ms %.0f\tmedian_prompt_tok_s %.1f\tmedian_output_tok_s %.1f\tthreads_used %d-%d\n",
         totals.size(), median(totals), totals.empty() ? 0 : *std::max_element(totals.begin(), totals.end()),
-        median(promptRates), median(outputRates));
+        median(promptRates), median(outputRates), fewestThreads, mostThreads);
     translater::release(translator);
     return 0;
 }

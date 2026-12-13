@@ -83,6 +83,13 @@ with the NPU folder empty, the rebuilt trial build loads the installed Q4_K_M on
 translates with it (44 calls, no failed loads, against 69 failed loads before), and with the files in
 place it loads on the NPU with no retries (section "CPU fallback in the Hexagon build"). Still not
 adopted.
+The CPU stall out of the front is found the same evening: out of the front Android gives the app 4
+cores (0, 1, 5, 6), FireRed keeps 2 of them busy, and 4 llama.cpp threads that wait for each other at
+every step then stall. On the phone bench, 4 threads beside two busy threads on those cores managed 2
+of 18 lines in 240 s (86 and 120 s each); 2 threads did all 18. `translator_core.h` now sizes the
+thread count per call to the cores allowed less FireRed's two (2 out of the front, 4 in front): every
+line returns, at a 6.9 s median, so the stall is gone but the CPU build still cannot keep up out of
+the front. Not yet run in the app (section "Why the CPU build stalls out of the front").
 
 The original case, as written before the measurement:
 

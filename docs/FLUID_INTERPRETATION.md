@@ -1065,7 +1065,8 @@ Not measured.
   thermal status reached 2 on both builds.
 - Off USB. Both long runs were on USB, so the battery figures are not discharge rates.
 - More than one run per row, and a session longer than 20 minutes.
-- Why the CPU build's calls stall off the front cores, and why 8 December did not show it.
+- Why the CPU build's calls stall off the front cores, and why 8 December did not show it. Found the
+  same evening: section "Why the CPU build stalls out of the front".
 
 ### Why Q8_0 repeats its context: the file, not the NPU, 13 December 2026
 
@@ -1276,6 +1277,92 @@ moved back.
 
 Not measured: the CPU build (`build-translator.ps1`) with the new header; a phone without a v75 NPU;
 more than one run per row; why the second run sat in the `abnormal` cpuset.
+
+### Why the CPU build stalls out of the front: more threads than cores, 13 December 2026
+
+The question from the sections above: why do single Hy-MT2 calls on the CPU take 19 to 159 s when the
+app is out of the front, when the 8 December run held 1.6 s for ten minutes?
+
+Method.
+
+- Logs first. The 13 December CPU runs (`cpu-short`, `cpu-short-front`, `cpu-20min`, `cpu-20min-off`
+  and `trial-fallback-fixed`, under `.local/endurance`) were bucketed by minute: Hy-MT2 calls, median
+  and slowest, and FireRed compute over audio, set against the app's cpuset in the 30 s samples.
+- Then an A/B on the phone, with the app not involved. The phone bench (`translator_bench`, the app's
+  own `translator_core.h`), the shipped Q4_K_M, the 18 `family-zh` prompts once, run under
+  `taskset 63`, which is cores 0, 1, 5 and 6, the cores of the `moderate` cpuset
+  (`/dev/cpuset/moderate/cpus` reads `0-1,5-6`). Two shell busy loops on the same cores stand in for
+  FireRed's two decode threads, which run near real time out of the front (0.89 to 1.09 of audio
+  time). Each run was capped at 240 s. Thermal status 0 before and after. One run per row.
+
+What the logs show.
+
+| Run | Where the app was | Hy-MT2 per call, median by minute | Slowest calls |
+| --- | --- | --- | --- |
+| `cpu-short-front` | `top-app` (8 cores) in every sample | 1.0 to 1.5 s | 2.6 s |
+| `cpu-20min` | `top-app` to 708 s, `moderate` from 735 s | 1.5 to 2.2 s, then 32 to 90 s | 6.8 s, then 90 s |
+| `cpu-short` | background, screen on | 1.3 s, then 20 to 32 s | 45 s |
+| `trial-fallback-fixed` | `moderate` in 8 of 9 samples | 1.0 s, then 30 s, then 1.2 s | 52 s |
+| `cpu-20min-off` | `moderate` and `foreground` (7 cores), about once a minute | 1.6 to 2.9 s | 19 to 159 s |
+
+- The stalls sit with the 4-core cpuset. In `cpu-20min` the same session ran clean for 12 minutes in
+  front and stalled from the minute it moved to `moderate`. The screen-off run, which spent part of its
+  time in `foreground` (7 cores), stalled less often than the runs that sat in `moderate`.
+- FireRed was near real time in every stalled stretch (1.06 to 1.37 of audio time), and at 0.42 to
+  0.85 while the app was in front.
+
+The A/B, bench binary from 12 December (4 threads fixed).
+
+| Llama.cpp threads | Busy threads beside it | Lines done in 240 s | Per line |
+| --- | --- | --- | --- |
+| 4 | 0 | 18 of 18 (39 s) | 1.0 to 2.7 s |
+| 4 | 2 | 2 of 18 | 86 and 120 s |
+| 3 | 2 | 4 of 18 | 24 to 90 s |
+| 2 | 2 | 18 of 18 (113 s) | 3.5 to 9.6 s |
+
+- That is the stall, reproduced without the app: 86 to 120 s a line against 159 s in the app. It
+  appears as soon as llama.cpp's threads and the busy threads together outnumber the four cores, and
+  not before. llama.cpp's threads wait for each other at every step of every token, so one thread
+  that the scheduler has set aside holds up the other three, many times a token. With four cores
+  this is a cliff, not a slope: 3 threads were as bad as 4.
+- Cause, then: the app runs 4 llama.cpp threads beside FireRed's 2. In front it has 7 or 8 cores and
+  that fits. Out of the front Android gives it 4, FireRed keeps 2 of them busy, and translation stalls.
+
+Fix. `translator_core.h` now reads the cores the process may use before each translation
+(`sched_getaffinity`) and sets llama.cpp's thread count to the cores left after FireRed's two, at most
+the 4 asked for and at least 1 (`threadsFor`, `llama_set_n_threads`). Out of the front that is 2;
+in front it stays 4. The app logs `llm threads N (M cores allowed)` each time the count changes. The
+bench prints the count it used in its summary row. Rebuilt with `scripts/build-translator.ps1` (CPU).
+
+| New bench binary, 4 threads asked for | Busy threads beside it | Lines done | Median, slowest | Threads used |
+| --- | --- | --- | --- | --- |
+| Cores 0, 1, 5, 6 | 2 | 18 of 18 (126 s) | 6.9 s, 15.5 s | 2 |
+| All cores | 0 | 18 of 18 (24 s) | 1.3 s, 1.6 s | 4 |
+| Cores 0, 1, 5, 6 | 0 | 18 of 18 (45 s) | 2.2 s, 4.6 s | 2 |
+
+- No stall: every line returns, at 7 s rather than 2 minutes, beside two fully busy threads. In front
+  nothing changes. On the 4-core set with nothing beside it, 2 threads cost about 0.2 s a line against
+  the 12 December binary's 4 (2.2 s against 2.0 s median).
+- 7 s a line is still too slow to keep up with speech. Two cores of which one or both may be the
+  small ones are not enough for Hy-MT2 beside FireRed. The fix turns a stall into a slowdown; it does
+  not make the CPU build fit for screen-off Listen. The NPU does (section "The NPU beside FireRed").
+
+Against 8 December. Its FireRed ran at 0.37 to 0.60 of audio time for the first ten minutes, so its two
+threads left room on four cores; its slowest calls (11 s at minute 10, 22 s at minute 14) came as
+FireRed rose to 0.92 and 1.12. That fits the cause, but the 8 December log has no cpuset samples and
+why FireRed worked harder on 13 December (file input against speakers is the obvious candidate) was
+not tested, so it is not claimed.
+
+Not measured.
+
+- The app with the fix. The CPU APK was not rebuilt and no Listen session ran with the new library,
+  so the `llm threads` line and the in-app line delay out of the front are not yet seen.
+- Real FireRed beside the bench, rather than busy loops. FireRed does not use 100% of its two threads,
+  so the bench rows are the worst case.
+- Which cores the two threads land on, and whether 1 thread or a reserve of 1 core does better.
+- The Hexagon trial library with the new header. With all layers on the NPU the CPU thread count
+  matters little; its CPU fallback would get the fix once rebuilt.
+- More than one run per row.
 
 ## Build order
 

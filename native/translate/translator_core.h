@@ -7,8 +7,14 @@
 // translates the same way on the same backend. gpuLayers is how many layers leave the CPU (0 for none,
 // 99 for all); it does nothing unless the library was built with a GPU or NPU backend
 // (scripts/build-translator.ps1 -OpenCL).
+// Threads are sized per call to the cores the process may use now (threadsFor), because Android moves
+// an app out of the front into a cpuset of four cores, and llama.cpp's threads wait on each other at
+// every step: four of them beside FireRed's two on four cores ran 40 to 60 times slower.
 #pragma once
 
+#include <sched.h>
+
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <mutex>
@@ -23,6 +29,8 @@ struct Translator {
     llama_model* model;
     llama_context* context;
     const llama_vocab* vocab;
+    int32_t threads;  // the most this translator uses; threadsFor lowers it per call
+    int32_t current;  // what the context is set to now
     std::mutex lock;
 };
 
@@ -30,6 +38,8 @@ struct Translator {
 struct Cost {
     int32_t promptTokens = 0;
     int32_t outputTokens = 0;
+    int32_t threads = 0;
+    int32_t cores = 0;
     double promptMs = 0;
     double outputMs = 0;
 };
@@ -52,6 +62,29 @@ inline std::string chat(const llama_model* model, const std::string& prompt) {
     return std::string(buffer.data(), static_cast<size_t>(size));
 }
 
+/** Cores the speech recognisers keep busy beside translation (FireRed's two threads). */
+constexpr int32_t RECOGNISER_CORES = 2;
+
+/**
+ * Threads for one translation: no more than asked for, and no more than the cores left once the
+ * recognisers have theirs, but at least one. cores is 0 when the count is unknown, which keeps the ask.
+ * Out of the front the app gets cores 0, 1, 5 and 6 (cpuset "moderate"), so 4 becomes 2; in front it
+ * gets 7 or 8 cores and keeps 4. Checked by the phone bench under taskset (FLUID_INTERPRETATION.md,
+ * "Why the CPU build stalls out of the front").
+ */
+inline int32_t threadsFor(int32_t requested, int32_t cores) {
+    if (cores <= 0) return requested;
+    return std::max(1, std::min(requested, cores - RECOGNISER_CORES));
+}
+
+/** Cores this thread may run on now; 0 when the kernel does not say. */
+inline int32_t allowedCores() {
+    cpu_set_t set;
+    CPU_ZERO(&set);
+    if (sched_getaffinity(0, sizeof(set), &set) != 0) return 0;
+    return CPU_COUNT(&set);
+}
+
 /** Null when the file does not load or the context cannot be made. */
 inline Translator* load(const char* file, int32_t threads, int32_t contextSize, int32_t gpuLayers) {
     static std::once_flag backend;
@@ -72,7 +105,7 @@ inline Translator* load(const char* file, int32_t threads, int32_t contextSize, 
     contextParams.n_threads_batch = threads;
     llama_context* context = llama_init_from_model(model, contextParams);
     if (context == nullptr) { llama_model_free(model); return nullptr; }
-    return new Translator{model, context, llama_model_get_vocab(model), {}};
+    return new Translator{model, context, llama_model_get_vocab(model), threads, threads, {}};
 }
 
 /** False when the prompt does not fit the context or decoding fails; output is then unspecified. */
@@ -85,6 +118,14 @@ inline bool translate(Translator* translator, const std::string& prompt, int32_t
     std::vector<llama_token> tokens(static_cast<size_t>(needed));
     if (llama_tokenize(translator->vocab, formatted.c_str(), static_cast<int32_t>(formatted.size()), tokens.data(), needed, true, true) < 0) return false;
     if (needed + maxTokens > static_cast<int32_t>(llama_n_ctx(translator->context))) return false;
+
+    // The cpuset can change between calls (app sent to the back, screen off), so it is read each time.
+    int32_t cores = allowedCores();
+    int32_t threads = threadsFor(translator->threads, cores);
+    if (threads != translator->current) {
+        llama_set_n_threads(translator->context, threads, threads);
+        translator->current = threads;
+    }
 
     llama_memory_clear(llama_get_memory(translator->context), true);
     llama_sampler* sampler = llama_sampler_chain_init(llama_sampler_chain_default_params());
@@ -107,7 +148,7 @@ inline bool translate(Translator* translator, const std::string& prompt, int32_t
         failed = llama_decode(translator->context, llama_batch_get_one(&token, 1)) != 0;
     }
     llama_sampler_free(sampler);
-    if (cost != nullptr) *cost = Cost{needed, produced, promptMs, elapsedMs(began)};
+    if (cost != nullptr) *cost = Cost{needed, produced, threads, cores, promptMs, elapsedMs(began)};
     return !failed;
 }
 

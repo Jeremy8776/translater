@@ -48,7 +48,15 @@ JNIEXPORT jbyteArray JNICALL Java_com_translater_translate_LlmTranslatorModule_n
     translater::Translator* translator = from(handle);
     if (translator == nullptr) return nullptr;
     std::string output;
-    if (!translater::translate(translator, text(env, promptBytes), maxTokens, output)) return nullptr;
+    translater::Cost cost;
+    bool done = translater::translate(translator, text(env, promptBytes), maxTokens, output, &cost);
+    // Logged when the thread count changes, so a run shows when the app lost or regained cores.
+    static int32_t loggedThreads = 0;
+    if (cost.threads != 0 && cost.threads != loggedThreads) {
+        loggedThreads = cost.threads;
+        __android_log_print(ANDROID_LOG_INFO, "TranslaterTiming", "llm threads %d (%d cores allowed)", cost.threads, cost.cores);
+    }
+    if (!done) return nullptr;
     jbyteArray result = env->NewByteArray(static_cast<jsize>(output.size()));
     env->SetByteArrayRegion(result, 0, static_cast<jsize>(output.size()), reinterpret_cast<const jbyte*>(output.data()));
     return result;
