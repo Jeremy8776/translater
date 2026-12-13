@@ -1034,7 +1034,8 @@ What the logs show.
   `llama_init_from_model: failed to initialize the context`, `llm model load (cpu) failed`, 69 times in
   one short session, about 1.5 s each. Lines were still translated, by the app's other translator, with
   no `llm translation` line. So the Hexagon library tries to open an NPU session even with no layers
-  offloaded, and a phone without the pushed library gets no Hy-MT2 at all from this build.
+  offloaded, and a phone without the pushed library gets no Hy-MT2 at all from this build. Fixed and
+  verified in the app the same evening: section "CPU fallback in the Hexagon build".
 - Model load on the NPU took 3477 and 5115 ms today (4675 ms on 12 December) against 1.3 to 2.8 s for
   the CPU build. In the log, opening the NPU session takes 0.3 s; 2.8 s then pass between
   `load_tensors: HTP0 model buffer size` and `llama_kv_cache: HTP0 KV buffer size`. What runs in that
@@ -1240,6 +1241,41 @@ model on the CPU second, and the second step is the load this change repairs, bu
 phone still carries the old library. The rebuilt one is in `.local/translator-runtime/hexagon`.
 The CPU build (`scripts/build-translator.ps1`) shares the header and was not rebuilt; it has no other
 device, so the empty list should change nothing there, and that too is unverified.
+
+In the app, the same evening. The NPU trial APK was rebuilt with the new library (`TRANSLATER_LLM=hexagon`
+at Android sync, `assembleRelease --max-workers=4`; the library in the APK matches
+`.local/translator-runtime/hexagon` by hash) and kept as
+`.local/apk-backup/app-release-2026-12-13-1943-npu-trial-cpu-fallback.apk`. Two short sessions on the
+test recording input, `family-zh` looped, app out of the front with the screen on over USB, one run per
+row. For the first, both files in `translation-npu` were moved to `npu-aside`; for the second they were
+moved back.
+
+| | Old library, folder emptied (morning) | New library, folder emptied | New library, NPU files in place |
+| --- | --- | --- | --- |
+| Model load | `llm model load (cpu) failed`, 69 times | `llm model load (cpu) ok in 1254 ms`, once | `npu trial ... ok in 4410 ms`, once |
+| `HTP0 failed to open session` | 138 lines | none | none |
+| `llm translation` lines | 0 | 44 | 51 |
+| Lines in 240 s, translated by Hy-MT2 by then | 66, none | 66, 18 | 48, 47 |
+| Retried for repeating context | none (no Hy-MT2) | 0 | 0 |
+| Hy-MT2 per call, median | none | 2203 ms (scored), 1358 ms (all calls) | 872 ms |
+| Line shown to line translated, median | none | 47 s | 921 ms |
+| FireRed decode, compute time over audio time | not scored | 1.04 | 1.46 |
+| App memory, peak | not scored | 3923 MB | 2435 MB |
+
+- The fix holds in the app. With the folder empty, the trial build loads the installed Q4_K_M on the
+  CPU once and translates with it. The Hexagon library still registers `HTP0` at start (one
+  `ggml-hex: device 0: HTP0` line) but opens no session.
+- The CPU fallback run falls behind as the CPU build did in its short session this morning (124 s
+  median there, 47 s here; one slowest call of 52 s). That is the open CPU stall (handoff item 5), not
+  this fix: the load succeeded and every call that ran returned.
+- With the files back, the trial loads on the NPU as before, all 33 layers on `HTP0`, with no retries.
+- That second run saw fewer lines than the afternoon's (48 against 66 in 240 s) and FireRed was
+  slower (1.46 of real time against 0.73). The app's cpuset was `abnormal` in five of nine samples
+  (91 s to 204 s), where the afternoon run held `moderate`. No log line says why, so no cause is
+  claimed. Hy-MT2 per call was also slower (872 against 689 ms).
+
+Not measured: the CPU build (`build-translator.ps1`) with the new header; a phone without a v75 NPU;
+more than one run per row; why the second run sat in the `abnormal` cpuset.
 
 ## Build order
 

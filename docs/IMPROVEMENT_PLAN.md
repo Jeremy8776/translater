@@ -78,7 +78,11 @@ beside FireRed and over 20 minutes". The context repeats were then traced to the
 phone bench with the app's prompt Q8_0 repeats on 22 of 66 clauses on the CPU and 25 on the NPU, Q4_K_M
 on 3 and 3, and the two files do not hold the same weights (section "Why Q8_0 repeats its context"). The shipped Q4_K_M requantised to Q8_0 keeps the shipped
 weights in a format the NPU runs: 0 of 367 lines retried in a 20 minute screen-off run, line delay
-about 0.77 s in every quarter. Still not adopted; the CPU fallback remains.
+about 0.77 s in every quarter. The CPU fallback is fixed and verified in the app the same evening:
+with the NPU folder empty, the rebuilt trial build loads the installed Q4_K_M on the CPU once and
+translates with it (44 calls, no failed loads, against 69 failed loads before), and with the files in
+place it loads on the NPU with no retries (section "CPU fallback in the Hexagon build"). Still not
+adopted.
 
 The original case, as written before the measurement:
 
