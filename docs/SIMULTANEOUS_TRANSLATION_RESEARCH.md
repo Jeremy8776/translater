@@ -66,6 +66,8 @@ each committed clause with the two lines before it as context.
    The two context lines are sent again with every call. If llama.cpp's prompt cache kept them, each
    call would only process the new clause. This needs no training, only a check of how the app calls
    llama.cpp today.
+   Measured 13/12/2026, see "Reusing the context's KV cache, measured" below: no gain on the NPU,
+   not built.
 3. **Trim context at the last full stop** (DOA found this better than keeping a fixed number of words).
    Context that ends mid-thought is a possible trigger for the context leaks, but nothing measured so
    far shows that. Worth testing on the context-leak bench (`scripts/context-leak-bench.mjs`).
@@ -194,3 +196,45 @@ Findings.
 
 Decision: keep Hy-MT2. Retest Hy-MT3 if Tencent publishes a revised file, or with the context leak
 check on, since the app would retry these two lines without context.
+
+## Reusing the context's KV cache, measured, 13 December 2026
+
+Question: would keeping the context's KV cache between calls (idea 2 above) make each translation
+faster? Measured from the phone bench rows already recorded (`.local\bench\translator-device\
+2026-12-13-1317-clauses-3-q4km-as-q8_0-{hexagon,cpu}.tsv`: the app's file and prompt, 22 family-zh
+clauses, 3 passes, with and without context) and the model's tokenizer on the PC.
+
+Where the time goes in one call, per backend:
+
+| Backend | Prompt tokens, without / with context | Prompt ms, without / with context | Prompt ms per extra token | Output ms | Prompt share of a call with context |
+| --- | --- | --- | --- | --- | --- |
+| NPU (in the app) | 24 / 46 | 90 / 84 | -0.2 (flat, about 94 ms fixed) | 612 | 12% |
+| CPU (fallback) | 24 / 46 | 236 / 418 | 8.4 | 741 | 36% |
+
+How much of a prompt a cache could keep. The app sends the two lines before as context, so the
+window slides: line N-1 is the second context line in one call and the first in the next. Exact prefix
+reuse, which is what llama.cpp's prompt cache does, can only keep the tokens up to the first change.
+Tokenising the 65 consecutive context prompts: median 42 tokens, of which 7 are shared with the
+previous prompt (the label "前文（仅供参考，不要翻译）："), at most 18. The chat template adds the same
+2 or 3 tokens to each.
+
+Findings.
+
+- On the NPU, prompt time does not depend on prompt length between 19 and 56 tokens. A call costs
+  about 90 ms before the first output token, however many tokens it reuses. KV reuse would save
+  nothing measurable in the app as shipped.
+- On the CPU fallback, reusing the shared 9 or 10 tokens would save about 80 ms of about 1,160 ms (7%).
+- Keeping line N-1's cache too, shifted to its new position (HPO's method), would save about 10 more
+  tokens on the CPU. Those cache entries were computed while line N-2 was still in front of them, so
+  the output can change, and the leak and checklist scores would need rerunning. Not worth it for
+  about 85 ms on the fallback path only.
+- The real cost is output: about 53 ms a token on the NPU, 11 to 14 tokens a line. Anything that
+  speeds up translation has to shorten or speed up decoding, not the prompt.
+
+Decision: do not build KV reuse. This also lowers the cost estimate for idea 1 (agreement on the
+output): a second call on a growing clause costs another full decode, so its price is set by output
+tokens, about 0.6 s a call on the NPU.
+
+Method, to repeat: `awk` over the bench TSV (columns `prompt_tokens`, `prompt_ms`, `output_ms`), and
+`llama_cpp.Llama(model, vocab_only=True).tokenize()` from `.local\venv-mt` on the context prompts in
+`clauses-3.prompts.txt`, counting the common prefix of each pair in order.
