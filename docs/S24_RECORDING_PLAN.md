@@ -63,8 +63,17 @@ Two one-minute `family-casual` trials through the PC speakers, earbuds connected
 - The trial script pulled the recording while the session was still running in the background, so the
   WAV header said 0 frames and the events file was cut off. Fixed: the script now taps End
   conversation and waits for the recording to close, and `replay-recognition.py --pull` repairs the
-  sizes of an unfinished WAV and leaves it on the phone instead of deleting it. The repair is tested
-  on the cut-off file; the script change is not yet run on the phone.
+  sizes of an unfinished WAV and leaves it on the phone instead of deleting it.
+- Face to face trial (`acoustic-trial.ps1 -Mode face`), two video microphones: 24 translations on the
+  phone speaker, and channel 3 held playback in 52 of 150 s. The pull repaired the header correctly.
+  Two things are still open:
+  - The script did not find **End conversation** on screen, even with six tries, although the
+    screenshot shows it. The session ran on after the trial and the file stayed open. The repaired
+    copy is complete, so no audio is lost, but the cause is not known.
+  - The echo delay from channel 3 to the microphones is not settled. Cross-correlation over 2 s
+    stretches gave weak peaks (0.02 to 0.11), most often near 120 ms, but ranging from 5 to 420 ms.
+    The desktop conversation was playing at the same time. Step B (echo only, nobody speaking) is the
+    clean measurement.
 
 ## The session
 

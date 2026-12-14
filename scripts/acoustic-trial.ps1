@@ -13,6 +13,9 @@ param(
     [switch]$Reactive,
     # Swap the language pair before starting and back afterwards, to test the other direction (Listen English to Chinese).
     [switch]$Swap,
+    # Conversation mode to start in. Listen (the app's opening mode) never plays on the phone speaker;
+    # face plays translations aloud, which echo tests need. The app does not save the mode.
+    [ValidateSet('listen', 'face')][string]$Mode = 'listen',
     # Only put the app back on its everyday microphone setting with recording off, then exit.
     [switch]$Restore
 )
@@ -96,6 +99,11 @@ if ($Swap) {
     if (-not $swapButton) { throw 'Swap languages not found' }
     Tap $swapButton
 }
+if ($Mode -eq 'face') {
+    $tab = Elements | Where-Object Label -eq 'Split screen for two people across a table' | Select-Object -First 1
+    if (-not $tab) { throw 'Face to face tab not found' }
+    Tap $tab
+}
 $start = Elements | Where-Object { $_.Label -eq 'Start conversation' -and $_.Y2 -gt $_.Y1 } | Select-Object -First 1
 if (-not $start) { throw 'Start conversation not found' }
 adb logcat -c
@@ -139,7 +147,12 @@ adb shell screencap -p /sdcard/screen.png; adb pull /sdcard/screen.png $shot 2>&
 # End the conversation before leaving the app: Home alone keeps it listening in the background, and a
 # recording pulled while open has a 0-frame header and a cut-off events file. The app writes the
 # reference line just before it closes a recording, so that line marks the file as finished.
-$end = Elements | Where-Object { $_.Label -eq 'End conversation' -and $_.Y2 -gt $_.Y1 } | Select-Object -First 1
+# uiautomator can fail to dump while captions are still changing, so look a few times.
+$end = $null
+for ($i = 0; $i -lt 6 -and -not $end; $i++) {
+    $end = Elements | Where-Object { $_.Label -eq 'End conversation' -and $_.Y2 -gt $_.Y1 } | Select-Object -First 1
+    if (-not $end) { Start-Sleep -Seconds 1 }
+}
 if ($end) { Tap $end } else { 'End conversation not found; the recording may still be open when pulled' }
 $closed = $false
 for ($i = 0; $i -lt 20 -and -not $closed; $i++) {
