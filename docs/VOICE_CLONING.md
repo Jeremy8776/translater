@@ -57,7 +57,7 @@ with the right words, apart from the name Daniel.
   minute.
 - At RTF 0.6, three hours of training audio takes about two hours of GPU time with CosyVoice.
 
-Jeremy's choice: pending.
+Jeremy's choice, 14/12/2026: **CosyVoice 2 with the transcript** (zero-shot) sounds most like him.
 
 ## Next: make the voice on the PC, run it fast on the phone
 
@@ -69,3 +69,31 @@ Live cloning on the phone cannot have both quality and speed. The plan instead:
 2. Fine-tune the shipped Matcha zh-en model on that audio. It keeps Lena's speed (RTF 0.028), the same
    phonemes and the same playback path (`NeuralVoices.java`), so the app gains a voice row, not an engine.
 3. Ship it as a manifest row in `config/neural-voice.json`, kept on the phone only.
+
+## Stage 2 plan: fine-tune the shipped Matcha voice (waiting for Jeremy's yes)
+
+The shipped model (`matcha-icefall-zh-en`, the voice behind Lena and Xiaolin) is dengcunqin's
+`matcha_tts_zh_en_20251010` on ModelScope. Its PyTorch weights are published (`pytorch_model.bin`, 74 MB,
+Apache 2.0). It was trained with icefall's `egs/baker_zh/TTS` Matcha recipe and was itself a one-hour
+fine-tune on a 4090 from the base `matcha_tts_zh_en`, so a voice swap by fine-tuning is proven on this model.
+
+1. **Check the starting point (about 30 min).** Download `pytorch_model.bin`, export it to ONNX with icefall's
+   script and check it gives the same mel as the shipped `model-steps-3.onnx`. Find the mel settings that
+   `vocos-16khz-univ.onnx` expects by resynthesising a real clip. If either check fails, stop and report.
+2. **Text (about 30 min).** About 3,000 everyday Chinese sentences, 4 to 20 characters, from Tatoeba
+   (CC BY 2.0, about 2 MB), plus the app's own phrase prompts and a few lines with English names (Daniel).
+   Tokenised with the shipped `lexicon.txt` and `tokens.txt`, so the IDs match the phone.
+3. **Audio (about 2 h of GPU).** CosyVoice 2 zero-shot from the cleaned clip, at RTF 0.55, for about 3 hours
+   of speech. SenseVoice reads each line back; any line with more than 10% wrong characters is dropped.
+   Resampled to 16 kHz.
+4. **Fine-tune (2 to 3 h of GPU).** icefall's Matcha recipe in WSL Ubuntu 22.04 (icefall is Linux-first),
+   starting from `pytorch_model.bin`, Chinese only. Checkpoints every 2,000 steps; samples rendered at each
+   one so Jeremy can pick the best by ear, not the last.
+5. **Export and measure (about 30 min).** ONNX with 3 steps, same inputs as the shipped file. Check RTF on
+   the PC with `scripts/tts-bench.py` (target 0.03) and send samples beside Xiaolin and CosyVoice 2.
+6. **Ship (separate yes).** A new model row and `zh-neural-jeremy` voice in `config/neural-voice.json`, kept
+   on the phone only. Lena and Xiaolin keep the original model, so English is untouched.
+
+Total: about 6 to 7 hours, mostly unattended GPU time in the background, spread over two sittings.
+Disk: about 4 GB (audio 0.9 GB, icefall and WSL packages 2 GB, checkpoints 1 GB). The phone gains 76 MB.
+The 13 GB of stage 1 models not chosen (IndexTTS 2, CosyVoice 3, ZipVoice fp32) can be deleted.
