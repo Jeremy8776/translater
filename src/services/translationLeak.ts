@@ -33,6 +33,18 @@ function words(text: string): string[] {
     return units;
 }
 
+/**
+ * A translation many times longer than its source: the model ran on. In a live S24 run (14/12/2026) a
+ * 4-character fragment, all that survived of speech masked by the phone's own playback, came back as 49
+ * Chinese characters. A faithful translation stays within about 2 units per source unit (English words to
+ * Chinese character pairs, or back); RUNAWAY leaves wide room for that.
+ */
+const RUNAWAY = 8;
+
+export function runsAway(output: string, source: string): boolean {
+    return words(output).length > RUNAWAY * Math.max(2, words(source).length);
+}
+
 export function repeatsEarlier(output: string, earlier: string[], source?: string): boolean {
     const heard = new Set(words(output));
     if (source !== undefined && heard.size > LONGER * Math.max(1, words(source).length)) {

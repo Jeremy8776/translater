@@ -101,12 +101,12 @@ test('each mode hears, translates and plays its own way', () => {
     const { modePlan } = sourceLoader()('src/config/conversationModes.ts');
     const plain = value => JSON.parse(JSON.stringify(value));
     assert.deepEqual(plain(modePlan('listen', 'ENGLISH', 'CHINESE')),
-        { direction: 'in', recogniser: 'zh', expected: 'zh', voices: ['ENGLISH'], yieldsToRoom: false, holdToSpeak: false, speakerAlways: false });
+        { direction: 'in', recogniser: 'zh', expected: 'zh', voices: ['ENGLISH'], yieldsToRoom: false, holdToSpeak: false, speakerAlways: false, breathWaitMs: 0 });
     assert.deepEqual(plain(modePlan('face', 'ENGLISH', 'CHINESE')),
-        { direction: 'both', recogniser: '', expected: 'en,zh', voices: ['ENGLISH', 'CHINESE'], yieldsToRoom: true, holdToSpeak: false, speakerAlways: false });
+        { direction: 'both', recogniser: '', expected: 'en,zh', voices: ['ENGLISH', 'CHINESE'], yieldsToRoom: true, holdToSpeak: false, speakerAlways: false, breathWaitMs: 0 });
     // Speaker detects the language: the wearer may speak either, and its own playback comes back in the opposite one.
     assert.deepEqual(plain(modePlan('speaker', 'ENGLISH', 'CHINESE')),
-        { direction: 'out', recogniser: '', expected: 'en,zh', voices: ['ENGLISH', 'CHINESE'], yieldsToRoom: false, holdToSpeak: true, speakerAlways: true });
+        { direction: 'out', recogniser: '', expected: 'en,zh', voices: ['ENGLISH', 'CHINESE'], yieldsToRoom: false, holdToSpeak: true, speakerAlways: true, breathWaitMs: 4000 });
     assert.equal(modePlan('speaker', 'ENGLISH', 'CHINESE', 'open').holdToSpeak, false, 'open mic is hands-free');
     assert.equal(modePlan('speaker', 'ENGLISH', 'CHINESE', 'hold').holdToSpeak, true);
 });
@@ -275,4 +275,27 @@ test('spokenWhileHeld judges by the audio span when there is one, else by arriva
     assert.equal(spokenWhileHeld(holds, null, 3001 + RELEASE_GRACE_MS), false);
     assert.equal(spokenWhileHeld([{ from: 1000, to: null }], { from: 9000, to: 9500 }, 9600), true, 'still held');
     assert.equal(spokenWhileHeld([], null, 1000), false);
+});
+
+test('a translation that runs on is never spoken, and the next line still is', async () => {
+    const load = sourceLoader();
+    const { ConversationSession } = load('src/services/conversationSession.ts');
+    const { EngineRegistry } = load('src/services/translationEngine.ts');
+    const spoken = [], reports = [];
+    let clock = 1000;
+    const engines = new EngineRegistry();
+    engines.register({
+        id: 'fake', offline: true, isReady: () => true,
+        translate: async request => ({ text: request.text === 'Yes.' ? '我们今天晚上一起去吃饭然后看电影再去公园散步最后回家睡觉明天早上还要早起去上班' : `[zh] ${request.text}`, from: request.from, to: request.to, engine: 'fake' }),
+    });
+    const session = new ConversationSession(
+        { selfLanguage: 'ENGLISH', otherLanguage: 'CHINESE', preferOffline: true, commit: { stabilityMs: 100, minUnits: 1 }, maxQueueDepth: 3, speakOnly: true },
+        { engines, speak: async job => { spoken.push(job.text); }, identify: () => null, now: () => clock, report: message => reports.push(message) },
+        { onEntry: () => undefined, onError: () => undefined, onBacklog: () => undefined },
+    );
+    const say = async text => { clock += 3000; session.observe({ text, isFinal: true, at: clock, spokenFrom: clock - 900, spokenTo: clock }); await settle(); };
+    await say('Yes.');
+    await say('Where is the station?');
+    assert.deepEqual(spoken, ['[zh] Where is the station?']);
+    assert.ok(reports.some(report => /^translation ran on \(4 chars in, \d+ out\), not spoken$/.test(report)), 'counted, never quoted');
 });

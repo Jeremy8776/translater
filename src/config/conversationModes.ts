@@ -38,7 +38,17 @@ export interface ModePlan {
     holdToSpeak: boolean;
     /** Whether the phone speaker is always allowed, whatever the Face to face switch says. */
     speakerAlways: boolean;
+    /**
+     * Speaker mode: the longest a ready line waits for the wearer's next breath before playing anyway; 0 plays at
+     * once. In a live S24 run (14/12/2026) talking straight through, the phone spoke over the wearer, an 8 s
+     * stretch of their speech decoded as 4 characters, and lines queued 13 s behind. Waiting for a 0.3 s breath
+     * keeps the phone near instant and off the wearer's voice; the limit keeps a monologue moving.
+     */
+    breathWaitMs: number;
 }
+
+/** Speaker mode's longest wait for a breath, the limit quietGate.ts used in a room. */
+export const BREATH_WAIT_MS = 4000;
 
 /** Speaker mode's microphone: hold to talk, or open mic (hands-free, the first language heard locks the direction). */
 export type SpeakerInput = 'hold' | 'open';
@@ -47,14 +57,14 @@ export function modePlan(view: ConversationView, selfLanguage: string, otherLang
     const codes = (languages: string[]) => languages.map(speechCode).filter(Boolean).join(',');
     if (view === 'listen') {
         // Headphones cannot mask the room for the microphone, so waiting for a gap would only delay the wearer.
-        return { direction: 'in', recogniser: speechCode(otherLanguage), expected: codes([otherLanguage]), voices: [selfLanguage], yieldsToRoom: false, holdToSpeak: false, speakerAlways: false };
+        return { direction: 'in', recogniser: speechCode(otherLanguage), expected: codes([otherLanguage]), voices: [selfLanguage], yieldsToRoom: false, holdToSpeak: false, speakerAlways: false, breathWaitMs: 0 };
     }
     if (view === 'speaker') {
-        // The point is to speak as the wearer talks, so phrases play as they are ready, without waiting for the
-        // room to go quiet. Holding to talk, each press may be in either language and its first phrase fixes its
+        // The point is to speak as the wearer talks, so a ready line plays at the wearer's next breath, not
+        // after the room has gone quiet. Holding to talk, each press may be in either language and its first phrase fixes its
         // direction; with an open mic, the first phrase fixes it for the conversation. Either way the opposite
         // language (the phone's own playback) is dropped.
-        return { direction: 'out', recogniser: '', expected: codes([selfLanguage, otherLanguage]), voices: [selfLanguage, otherLanguage], yieldsToRoom: false, holdToSpeak: speakerInput === 'hold', speakerAlways: true };
+        return { direction: 'out', recogniser: '', expected: codes([selfLanguage, otherLanguage]), voices: [selfLanguage, otherLanguage], yieldsToRoom: false, holdToSpeak: speakerInput === 'hold', speakerAlways: true, breathWaitMs: BREATH_WAIT_MS };
     }
-    return { direction: 'both', recogniser: '', expected: codes([selfLanguage, otherLanguage]), voices: [selfLanguage, otherLanguage], yieldsToRoom: true, holdToSpeak: false, speakerAlways: false };
+    return { direction: 'both', recogniser: '', expected: codes([selfLanguage, otherLanguage]), voices: [selfLanguage, otherLanguage], yieldsToRoom: true, holdToSpeak: false, speakerAlways: false, breathWaitMs: 0 };
 }

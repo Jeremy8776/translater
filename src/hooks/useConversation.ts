@@ -126,8 +126,10 @@ export function useConversation(options: ConversationOptions) {
         const began = Date.now();
         // Face to face gives way to people: a line ready while someone talks gets one breath, then is dropped.
         // They have read it on screen already; queuing it (up to 1.5 s before 14/12/2026) played it over their reply.
-        // Listen and Speaker never wait: headphones cannot mask the room, and Speaker speaks while the wearer talks.
-        const gap = !plan.yieldsToRoom ? 0 : await waitForQuiet(() => roomSpeaking.current, { maxWaitMs: YIELD_GRACE_MS });
+        // Listen never waits: headphones cannot mask the room.
+        // Speaker waits for the wearer's next breath, never dropping the line; see ModePlan.breathWaitMs.
+        const gap = plan.yieldsToRoom ? await waitForQuiet(() => roomSpeaking.current, { maxWaitMs: YIELD_GRACE_MS })
+            : plan.breathWaitMs > 0 ? await waitForQuiet(() => roomSpeaking.current, { maxWaitMs: plan.breathWaitMs }) : 0;
         if (plan.yieldsToRoom && roomSpeaking.current) {
             timingLog(`speech dropped after ${gap} ms: someone is talking, the caption stays`);
             timings.delete(job.id);

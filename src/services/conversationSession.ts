@@ -5,7 +5,7 @@ import { destinationFor, OutputQueue, SpeechJob } from './outputRouter';
 import { isNoisePhrase, resolveDirection, splitByLanguage } from './languageDetection';
 import { TranslationQueue } from './translationQueue';
 import { cleanRecognized, joinSegments, segment } from './textSegments';
-import { repeatsEarlier } from './translationLeak';
+import { repeatsEarlier, runsAway } from './translationLeak';
 import { genderFromPitch, VoiceGender } from './voiceGender';
 import { endsPress, Hold, lockRuns, RELEASE_GRACE_MS, spokenWhileHeld } from './speakerLock';
 
@@ -434,13 +434,22 @@ export class ConversationSession {
             let outcome = await engine.translate({ text: entry.original, from: entry.from, to: entry.to, signal: this.abort.signal, context });
             const first = this.deps.now() - began;
             const previous = earlier.filter(other => other.status === 'complete' && other.to === entry.to).map(other => other.translated);
-            if (context.length && !this.stopped && repeatsEarlier(outcome.text, previous, entry.original)) {
+            const ranAway = runsAway(outcome.text, entry.original);
+            if (context.length && !this.stopped && (ranAway || repeatsEarlier(outcome.text, previous, entry.original))) {
                 // The model rendered its context instead of this line; the line alone is the safer translation.
                 const retried = this.deps.now();
                 outcome = await engine.translate({ text: entry.original, from: entry.from, to: entry.to, signal: this.abort.signal, context: [] });
                 this.deps.report?.(`translation repeated its context after ${first} ms, retried in ${this.deps.now() - retried} ms`);
             }
             if (this.stopped || this.versions.get(entry.id) !== entry.original) return;
+            if (runsAway(outcome.text, entry.original)) {
+                // Still running on without context: saying it aloud would put words in the wearer's mouth.
+                this.deps.report?.(`translation ran on (${entry.original.length} chars in, ${outcome.text.length} out), not spoken`);
+                const failed: ConversationEntry = { ...(this.entries.get(entry.id) ?? entry), status: 'failed' };
+                if (this.open?.entry.id === entry.id) this.open = { ...this.open, entry: failed };
+                this.publish(failed);
+                return;
+            }
             // Voice evidence may have relabelled the entry while it translated; build on the latest copy.
             const done: ConversationEntry = { ...(this.entries.get(entry.id) ?? entry), translated: outcome.text, status: 'complete' };
             this.publish(done);

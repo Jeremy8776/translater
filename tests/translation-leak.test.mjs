@@ -32,3 +32,12 @@ test('a long translation of a short line is not a leak unless it is made of the 
     assert.equal(repeatsEarlier('Is the soup ready yet, or should we wait a little longer for it?', ['He hasn\'t been back for several years.', 'My cousin is in college this year.'], '汤好了吗'), false, 'long and new');
     assert.equal(repeatsEarlier('Studying medicine at Zhengzhou University', ['With my cousin, she got into university this year.', 'How is he?'], '郑州大学学医的'), false, 'short source, ordinary length');
 });
+
+test('a translation many times longer than its source has run on', () => {
+    const { runsAway } = sourceLoader()('src/services/translationLeak.ts');
+    // The S24 case: four characters of masked speech came back as 49 Chinese characters.
+    assert.equal(runsAway('我们今天晚上一起去吃饭然后看电影再去公园散步最后回家睡觉明天早上还要早起去上班所以不要太晚了', 'Yes.'), true);
+    assert.equal(runsAway('是的。', 'Yes.'), false);
+    assert.equal(runsAway('我要一杯大拿铁，两个牛角包，还有一瓶水。', 'Can I get a large latte, two croissants, and a bottle of water.'), false);
+    assert.equal(runsAway('I want to buy a ticket.', '我要买票'), false);
+});
