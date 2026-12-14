@@ -13,21 +13,30 @@ audio recorded on the phone:
 
 One session of about 45 minutes collects everything. The desk work happens afterwards, on replay.
 
-## Before the session: one build change
+## Before the session: the build change (done 14/12/2026)
 
-The replay recorder (`SessionRecorder`) captures one channel and writes 2: raw mic and processed.
-That is not enough for either idea. Add a developer-only mode:
+The replay recorder (`SessionRecorder`) used to write 2 channels: raw mic and processed. It now
+writes a **4-channel** 16 kHz WAV for every saved session:
 
-- Capture **stereo** from the chosen source (`AudioFormat.CHANNEL_IN_STEREO`), only when the probe
-  (step A) shows two independent channels.
-- Write a **4-channel** WAV: 0 = mic A raw, 1 = mic B raw, 2 = processed signal the recognizer got,
-  3 = **playback reference**, the exact PCM the app played, placed at the time it sounded (the
-  timestamps `ReferenceQueue` already uses).
-- Recognition still runs on mic A through the normal path, so the session behaves as it does today.
-  `WavSource` already reads channel 0 of a multi-channel file, so replay keeps working.
-- Log `getActiveMicrophones()` and the channel mapping once at the start, in the events file.
+| Channel | Content |
+| --- | --- |
+| 0 | Mic A before gain (unchanged) |
+| 1 | The processed signal the recognizer got (unchanged) |
+| 2 | Mic B, when a stereo setting is chosen; silence otherwise |
+| 3 | The app's own playback, placed at the time it sounded (`ReferenceTrack`, resampled to 16 kHz) |
 
-Tests: extend `SessionRecorderTest` for 4 channels and the reference placement. No acoustic test.
+Channels 0 and 1 kept their places, so the replay scripts read old and new files alike.
+
+- Settings > Developer tools > Microphone processing has two new choices: **Two microphones**
+  (`MIC`, stereo) and **Two raw microphones** (`UNPROCESSED`, stereo). `PhoneMicrophone` opens the
+  capture; recognition, gain and AEC3 still run on the first channel only.
+- The events file gets a `microphones` line at the start (channel count, active microphones, their
+  positions and whether each channel is direct or processed) and a `reference` line at the end with
+  the count of playback frames that arrived too late to place.
+- Host tests: `ReferenceTrackTest` (placement, 24 kHz resampling without gaps, split reads, late
+  frames, active only while recording) and `SessionRecorderTest` (4-channel layout). The Android
+  classes compile against `android.jar`. Not verified: the recognizer module in a full app build,
+  and real stereo capture on the S24.
 
 ## The session
 
@@ -42,6 +51,10 @@ edge.
 
 Record per source: channel count granted, per-channel level, channel correlation, active microphones
 and their mapping (direct or processed).
+
+Then pick the matching Settings choice for steps B to F: **Two microphones** for `MIC`, **Two raw
+microphones** for `UNPROCESSED`. If only `VOICE_RECOGNITION` or `CAMCORDER` gives two real channels,
+the build needs that source added first.
 
 **Go:** at least one source gives two channels mapped "direct", with correlation clearly below 1
 and levels that change when you move from front to top.

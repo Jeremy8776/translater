@@ -48,9 +48,10 @@ public final class EchoCanceller implements AutoCloseable {
 
     /**
      * Playback thread: one 10 ms frame (rate / 100 samples) and the System.nanoTime at which it will
-     * leave the speaker. Does nothing when no capture is running.
+     * leave the speaker. Does nothing when no capture is running. A replay recording also gets the frame.
      */
     public static void render(short[] frame, int rate, long presentNanos) {
+        ReferenceTrack.offer(frame, rate, presentNanos);
         EchoCanceller canceller = active;
         if (canceller != null && rate >= 8000 && frame.length == rate / 100) canceller.reference.push(frame.clone(), rate, presentNanos);
     }

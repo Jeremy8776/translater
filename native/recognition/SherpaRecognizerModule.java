@@ -3,8 +3,6 @@ package com.translater.recognition;
 import android.Manifest;
 import android.content.pm.PackageManager;
 import android.media.AudioDeviceInfo;
-import android.media.AudioFormat;
-import android.media.AudioManager;
 import android.media.AudioRecord;
 import android.media.MediaRecorder;
 import android.os.SystemClock;
@@ -125,10 +123,14 @@ public final class SherpaRecognizerModule extends ReactContextBaseJavaModule imp
         });
     }
 
-    /** call uses the telephony path vendors process (multi-mic, level, noise, echo); speech is unprocessed. */
+    /**
+     * call uses the telephony path vendors process (multi-mic, level, noise, echo); speech is unprocessed.
+     * stereo and raw-stereo record two microphones for the replay bench; recognition still uses the first.
+     */
     private static int audioSource(String processing) {
         if ("call".equals(processing)) return MediaRecorder.AudioSource.VOICE_COMMUNICATION;
-        if ("standard".equals(processing)) return MediaRecorder.AudioSource.MIC;
+        if ("standard".equals(processing) || "stereo".equals(processing)) return MediaRecorder.AudioSource.MIC;
+        if ("raw-stereo".equals(processing)) return MediaRecorder.AudioSource.UNPROCESSED;
         return MediaRecorder.AudioSource.VOICE_RECOGNITION;
     }
 
@@ -137,6 +139,8 @@ public final class SherpaRecognizerModule extends ReactContextBaseJavaModule imp
         OnlineRecognizer recognizer = null;
         OnlineStream stream = null;
         AudioRecord capture = null;
+        PhoneMicrophone microphone = null;
+        ReferenceTrack playback = null;
         SessionRecorder tape = null;
         WavSource testInput = null;
         RollingRecognizer sentences = null;
@@ -204,7 +208,8 @@ public final class SherpaRecognizerModule extends ReactContextBaseJavaModule imp
                     // Developer test input: a pushed WAV replaces the microphone, paced in real time.
                     testInput = WavSource.open(new File(context.getExternalFilesDir("test-input"), "input.wav"));
                 } else {
-                    capture = openPhoneMicrophone(audioSource(processing));
+                    microphone = PhoneMicrophone.open(context, audioSource(processing), processing.endsWith("stereo"));
+                    capture = microphone.audio;
                     recorder = capture;
                     // The phone's own spoken translations masked and re-entered recognition at 50 cm;
                     // the platform canceller uses the device playback reference where the vendor supports it.
@@ -234,6 +239,8 @@ public final class SherpaRecognizerModule extends ReactContextBaseJavaModule imp
             File recordings = record ? context.getExternalFilesDir("recordings") : null;
             if (recordings != null) tape = openTape(recordings, processing);
             if (tape != null) tape.event("start", startup);
+            if (tape != null && microphone != null) tape.event("microphones", microphone.describe());
+            if (tape != null) { playback = new ReferenceTrack(); ReferenceTrack.setActive(playback); }
             while (token == generation && (seconds == 0 || SystemClock.elapsedRealtime() - began < seconds * 1000L)) {
                 int count;
                 if (testInput != null) {
@@ -242,10 +249,10 @@ public final class SherpaRecognizerModule extends ReactContextBaseJavaModule imp
                     count = testInput.read(input);
                     // After the file ends, feed silence so the session keeps listening instead of replaying.
                     if (count <= 0) { java.util.Arrays.fill(input, (short) 0); count = input.length; }
-                } else count = capture.read(input, 0, input.length, AudioRecord.READ_BLOCKING);
+                } else count = microphone.read(input);
                 if (token != generation) break;
                 if (count <= 0) throw new IllegalStateException("CAPTURE_READ");
-                long capturedNanos = captureNanos(capture, stamp, fed, count);
+                long capturedNanos = PhoneMicrophone.captureNanos(capture, stamp, fed, count);
                 fed += count;
                 float[] raw = tape == null ? null : toFloat(input, count);
                 // The phone's own playback is removed before gain, so it is never amplified into recognition.
@@ -254,7 +261,7 @@ public final class SherpaRecognizerModule extends ReactContextBaseJavaModule imp
                 float[] ungained = sentences == null ? null : toFloat(input, count);
                 float[] pcm = toFloat(input, count);
                 level.process(pcm, count);
-                if (tape != null) tape.frame(raw, pcm, count);
+                if (tape != null) tape.frame(raw, pcm, microphone == null ? null : microphone.second(), playback.fill(capturedNanos, count), count);
                 // A recording is capped at half an hour. An unbounded run used to be cut into ten-minute
                 // native runs, each with its own file, so rolling over keeps a long sitting fully covered.
                 if (tape != null && tape.full()) { closeTape(tape); tape = openTape(recordings, processing); }
@@ -360,7 +367,8 @@ public final class SherpaRecognizerModule extends ReactContextBaseJavaModule imp
             if (recognizer != null) recognizer.release();
             String ended = stamina.end();
             if (ended != null) { android.util.Log.i("TranslaterTiming", ended); if (tape != null) tape.event("endurance", ended); }
-            if (tape != null) closeTape(tape);
+            if (tape != null) { if (playback != null) tape.event("reference", "late frames " + playback.late()); closeTape(tape); }
+            ReferenceTrack.clearActive(playback);
             if (canceller != null) canceller.release();
             if (ownVoice != null) ownVoice.close();
             if (testInput != null) try { testInput.close(); } catch (java.io.IOException ignored) { }
@@ -389,43 +397,10 @@ public final class SherpaRecognizerModule extends ReactContextBaseJavaModule imp
         tape.close();
     }
 
-    /**
-     * When the first sample of this read was recorded, on the System.nanoTime clock the playback
-     * reference uses. AudioRecord timestamps give it exactly; without one, the read's return time less
-     * its duration stands in.
-     */
-    private static long captureNanos(AudioRecord capture, android.media.AudioTimestamp stamp, long position, int count) {
-        if (capture != null && capture.getTimestamp(stamp, android.media.AudioTimestamp.TIMEBASE_MONOTONIC) == AudioRecord.SUCCESS) {
-            return stamp.nanoTime + (position - stamp.framePosition) * 1_000_000_000L / 16000;
-        }
-        return System.nanoTime() - count * 1_000_000_000L / 16000;
-    }
-
     private static float[] toFloat(short[] input, int count) {
         float[] pcm = new float[count];
         for (int index = 0; index < count; index++) pcm[index] = input[index] / 32768.0f;
         return pcm;
-    }
-
-    /** Phone input is deliberate; Bluetooth remains an output peripheral for this experiment. */
-    private AudioRecord openPhoneMicrophone(int source) {
-        int minimum = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
-        if (minimum <= 0) throw new IllegalStateException();
-        AudioRecord audio = new AudioRecord.Builder().setAudioSource(source)
-            .setBufferSizeInBytes(Math.max(minimum * 4, 32000))
-            .setAudioFormat(new AudioFormat.Builder().setSampleRate(16000).setChannelMask(AudioFormat.CHANNEL_IN_MONO)
-                .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build()).build();
-        try {
-            AudioManager manager = (AudioManager) context.getSystemService(android.content.Context.AUDIO_SERVICE);
-            AudioDeviceInfo phone = null;
-            for (AudioDeviceInfo device : manager.getDevices(AudioManager.GET_DEVICES_INPUTS)) {
-                if (device.getType() == AudioDeviceInfo.TYPE_BUILTIN_MIC) { phone = device; break; }
-            }
-            if (phone == null || !audio.setPreferredDevice(phone)) throw new IllegalStateException();
-            audio.startRecording();
-            if (audio.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) throw new IllegalStateException();
-            return audio;
-        } catch (Exception error) { audio.release(); throw error; }
     }
 
     /**

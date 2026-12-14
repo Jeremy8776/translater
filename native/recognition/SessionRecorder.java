@@ -14,9 +14,11 @@ import java.nio.charset.StandardCharsets;
 /**
  * Opt-in local recording for the replay bench: exactly what recognition received.
  *
- * Writes a 16 kHz 16-bit stereo WAV where channel 0 is the microphone before InputGain and
- * channel 1 is the signal the recognizer decoded, plus a tab-separated events file with
- * audio-time stamps for levels and recognizer results. Files stay in the app's external files
+ * Writes a 16 kHz 16-bit 4-channel WAV: 0 is the microphone before InputGain, 1 is the signal the
+ * recognizer decoded, 2 is the second microphone when capture is stereo (silence otherwise), and 3 is
+ * the app's own playback at the time it sounded (ReferenceTrack). Channels 0 and 1 kept their places
+ * from the older stereo files, so the replay scripts read both formats. A tab-separated events file
+ * carries audio-time stamps for levels and recognizer results. Files stay in the app's external files
  * directory until pulled and deleted over adb; nothing is uploaded.
  *
  * Invariants: recording can never stop recognition, so write failures only end recording; the
@@ -24,6 +26,7 @@ import java.nio.charset.StandardCharsets;
  */
 public final class SessionRecorder implements Closeable {
     static final int RATE = 16000;
+    static final int CHANNELS = 4;
     static final long MAX_SAMPLES = RATE * 60L * 30;
 
     private final RandomAccessFile wav;
@@ -40,14 +43,19 @@ public final class SessionRecorder implements Closeable {
         events.write("ms\ttype\tvalue\n");
     }
 
-    /** Append one capture frame: raw microphone and the processed signal given to the recognizer. */
-    public void frame(float[] raw, float[] processed, int count) {
+    /**
+     * Append one capture frame: raw microphone, the processed signal given to the recognizer, the second
+     * microphone and the playback reference. second and reference may be null, which writes silence.
+     */
+    public void frame(float[] raw, float[] processed, float[] second, float[] reference, int count) {
         if (failed || atCap(samples) || count <= 0) return;
         int frames = (int) Math.min(count, MAX_SAMPLES - samples);
-        ByteBuffer buffer = ByteBuffer.allocate(frames * 4).order(ByteOrder.LITTLE_ENDIAN);
+        ByteBuffer buffer = ByteBuffer.allocate(frames * CHANNELS * 2).order(ByteOrder.LITTLE_ENDIAN);
         for (int index = 0; index < frames; index++) {
             buffer.putShort(pcm16(raw[index]));
             buffer.putShort(pcm16(processed[index]));
+            buffer.putShort(second == null ? 0 : pcm16(second[index]));
+            buffer.putShort(reference == null ? 0 : pcm16(reference[index]));
         }
         try { wav.write(buffer.array()); samples += frames; } catch (IOException error) { failed = true; }
     }
@@ -90,11 +98,11 @@ public final class SessionRecorder implements Closeable {
     }
 
     static byte[] header(long frames) {
-        long data = frames * 4;
+        long data = frames * CHANNELS * 2;
         ByteBuffer buffer = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN);
         buffer.put("RIFF".getBytes(StandardCharsets.US_ASCII)).putInt((int) (36 + data)).put("WAVE".getBytes(StandardCharsets.US_ASCII));
-        buffer.put("fmt ".getBytes(StandardCharsets.US_ASCII)).putInt(16).putShort((short) 1).putShort((short) 2);
-        buffer.putInt(RATE).putInt(RATE * 4).putShort((short) 4).putShort((short) 16);
+        buffer.put("fmt ".getBytes(StandardCharsets.US_ASCII)).putInt(16).putShort((short) 1).putShort((short) CHANNELS);
+        buffer.putInt(RATE).putInt(RATE * CHANNELS * 2).putShort((short) (CHANNELS * 2)).putShort((short) 16);
         buffer.put("data".getBytes(StandardCharsets.US_ASCII)).putInt((int) data);
         return buffer.array();
     }

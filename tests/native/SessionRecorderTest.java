@@ -17,22 +17,28 @@ public final class SessionRecorderTest {
             SessionRecorder recorder = new SessionRecorder(new File(directory, "nested"), "session");
             float[] raw = new float[1600];
             float[] processed = new float[1600];
-            for (int index = 0; index < 1600; index++) { raw[index] = 0.25f; processed[index] = index == 0 ? 1.5f : -0.5f; }
-            recorder.frame(raw, processed, 1600);
+            float[] second = new float[1600];
+            float[] reference = new float[1600];
+            for (int index = 0; index < 1600; index++) { raw[index] = 0.25f; processed[index] = index == 0 ? 1.5f : -0.5f; second[index] = -0.125f; reference[index] = 0.0625f; }
+            recorder.frame(raw, processed, second, reference, 1600);
             recorder.event("partial", "can you\thear\nme");
-            recorder.frame(raw, processed, 800);
+            recorder.frame(raw, processed, null, null, 800);
             recorder.event("final", "can you hear me");
             recorder.close();
 
             byte[] bytes = Files.readAllBytes(new File(directory, "nested/session.wav").toPath());
             ByteBuffer wav = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
             check(new String(bytes, 0, 4, StandardCharsets.US_ASCII).equals("RIFF"), "not RIFF");
-            check(wav.getInt(4) == 36 + 2400 * 4, "RIFF size wrong: " + wav.getInt(4));
-            check(wav.getShort(22) == 2 && wav.getInt(24) == 16000 && wav.getShort(34) == 16, "format wrong");
-            check(wav.getInt(40) == 2400 * 4 && bytes.length == 44 + 2400 * 4, "data size wrong");
+            check(wav.getInt(4) == 36 + 2400 * 8, "RIFF size wrong: " + wav.getInt(4));
+            check(wav.getShort(22) == 4 && wav.getInt(24) == 16000 && wav.getInt(28) == 16000 * 8 && wav.getShort(32) == 8 && wav.getShort(34) == 16, "format wrong");
+            check(wav.getInt(40) == 2400 * 8 && bytes.length == 44 + 2400 * 8, "data size wrong");
             check(wav.getShort(44) == 8192, "raw channel first: " + wav.getShort(44));
             check(wav.getShort(46) == 32767, "processed channel clamps: " + wav.getShort(46));
-            check(wav.getShort(50) == -16384, "processed channel second: " + wav.getShort(50));
+            check(wav.getShort(48) == -4096, "second microphone third: " + wav.getShort(48));
+            check(wav.getShort(50) == 2048, "playback reference fourth: " + wav.getShort(50));
+            check(wav.getShort(54) == -16384, "processed channel second: " + wav.getShort(54));
+            int laterFrame = 44 + 1600 * 8;
+            check(wav.getShort(laterFrame + 4) == 0 && wav.getShort(laterFrame + 6) == 0, "missing channels are silence");
 
             List<String> lines = Files.readAllLines(new File(directory, "nested/session.events.tsv").toPath());
             check(lines.get(0).equals("ms\ttype\tvalue"), "events header");
@@ -43,7 +49,7 @@ public final class SessionRecorderTest {
             // fills rather than silently keeping only the first half hour of a long sitting.
             SessionRecorder rolling = new SessionRecorder(directory, "capped");
             check(!rolling.full(), "an empty recording is not full");
-            rolling.frame(raw, processed, 1600);
+            rolling.frame(raw, processed, null, null, 1600);
             check(!rolling.full(), "a tenth of a second is not full");
             rolling.close();
             check(SessionRecorder.MAX_SAMPLES == 16000L * 60 * 30, "the cap is half an hour of audio");

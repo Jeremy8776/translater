@@ -6,8 +6,9 @@ Usage (from the app folder):
   python scripts/replay-recognition.py .local/recordings/session-*.wav [--channel processed|raw]
       [--endpoint 0.8] [--threads 2] [--model DIR]
 
-Recordings from the app are stereo: channel 0 is the microphone before gain, channel 1 is
-exactly what the phone recognizer decoded. Replaying channel 1 with the phone's settings should
+Channel 0 of an app recording is the microphone before gain and channel 1 is exactly what the
+phone recognizer decoded. Recordings since 14/12/2026 have four channels: 2 is the second
+microphone (silence unless a stereo setting was chosen) and 3 is the phone's own playback. Replaying channel 1 with the phone's settings should
 reproduce the phone's results (compare with the .events.tsv beside the WAV), which is what makes
 any other setting or model a fair comparison on identical audio.
 
