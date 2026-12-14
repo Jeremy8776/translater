@@ -17,7 +17,8 @@ import { preference } from '../config/voiceChoice';
 import { DEFAULT_MICROPHONE_PROCESSING, MicrophoneProcessing } from '../config/microphone';
 import { SpeechJob } from '../services/outputRouter';
 import { ScreenAwake } from '../services/screenAwake';
-import { languageCode, speechCode } from '../config/languages';
+import { languageCode } from '../config/languages';
+import { ConversationView, modePlan } from '../config/conversationModes';
 import { RoomLevel } from '../services/roomLevel';
 import { SpeakerVerifier } from '../services/speakerVerification';
 import { SpeakerProfileService } from '../services/speakerProfileService';
@@ -39,12 +40,14 @@ export interface ConversationOptions {
     selfLanguage: string; otherLanguage: string;
     /** False keeps translations meant for the phone speaker on screen only; read at each utterance. */
     speakerAllowed?: boolean;
-    /** One way: the other language is heard and translated into yours, in headphones only. Read at start. */
-    listen?: boolean;
+    /** Listen, Face to face or Speaker; see modePlan. Read at start. */
+    view: ConversationView;
 }
 
-/** The recogniser language for one-way listening, or '' when no installed model hears it. */
-const listenLanguage = speechCode;
+/** A transcript belongs to its mode and language pair; Speaker is kept apart from Face to face. */
+function scopeOf(options: ConversationOptions) {
+    return { listen: options.view === 'listen', speaker: options.view === 'speaker', selfLanguage: options.selfLanguage, otherLanguage: options.otherLanguage };
+}
 
 /** Adapt the tested capture lifetime to React without depending on render callback identity. */
 export function useConversation(options: ConversationOptions) {
@@ -101,20 +104,22 @@ export function useConversation(options: ConversationOptions) {
         const translated = timings.get(job.id);
         // A test recording stands in for the room; speaking would put sound in the room it replaces.
         // Listen plays only in headphones (never the room), so a test recording still exercises its speech and voices.
-        if (processingRef.current === 'file' && !optionsRef.current.listen) { timingLog('speech skipped for test input'); timings.delete(job.id); return false; }
+        const listen = optionsRef.current.view === 'listen';
+        const plan = modePlan(optionsRef.current.view, optionsRef.current.selfLanguage, optionsRef.current.otherLanguage);
+        if (processingRef.current === 'file' && !listen) { timingLog('speech skipped for test input'); timings.delete(job.id); return false; }
         // With the phone speaker switched off, the other person reads the translation on screen instead.
-        if (job.destination === 'speaker' && optionsRef.current.speakerAllowed === false) { timingLog('speech kept on screen, speaker off'); timings.delete(job.id); return false; }
+        if (job.destination === 'speaker' && optionsRef.current.speakerAllowed === false && !plan.speakerAlways) { timingLog('speech kept on screen, speaker off'); timings.delete(job.id); return false; }
         const began = Date.now();
         // Audio waits for a gap so the phone never talks over someone mid-sentence; captions do not wait.
         // Bounded tightly: a 4 s limit let waits add tens of seconds of lag over a two-minute conversation.
         // Listening one way plays only in headphones, which cannot mask the room for the microphone, so waiting
         // for a gap there only delays the wearer: at a busy table it added the full 1.5 s to nearly every line.
-        const gap = optionsRef.current.listen ? 0 : await waitForQuiet(() => roomSpeaking.current, { maxWaitMs: 1500 });
+        const gap = !plan.waitsForGap ? 0 : await waitForQuiet(() => roomSpeaking.current, { maxWaitMs: 1500 });
         // Recognition keeps listening while the phone speaks; native echo cancellation removes our own playback.
         // The wearer's translations go to their headphones when connected; the other party's to the phone speaker.
         // Speaker off: the other person's words, translated for you, still reach your headphones but never fall back to the speaker.
         // Listening one way, translations are only ever for the wearer's headphones.
-        const destination = optionsRef.current.listen || (job.destination === 'earbuds' && optionsRef.current.speakerAllowed === false) ? 'earbuds-private' : job.destination;
+        const destination = listen || (job.destination === 'earbuds' && optionsRef.current.speakerAllowed === false) ? 'earbuds-private' : job.destination;
         let route: string | null = null;
         const voices = preference(chosenVoices.current, languageCode(job.language).toLowerCase(), job.gender, cloudVoices.current);
         try { route = await OfflineSpeechService.speak(job.text, job.language, destination, job.rate ?? 1, voices, cloudVoices.current); }
@@ -127,6 +132,8 @@ export function useConversation(options: ConversationOptions) {
 
     const build = useCallback(async () => {
         const selected = { ...optionsRef.current };
+        const plan = modePlan(selected.view, selected.selfLanguage, selected.otherLanguage);
+        const listen = selected.view === 'listen';
         const speakers = new SpeakerTracker();
         const engines = new EngineRegistry();
         const local = createOnDeviceEngine(() => ({ from: selected.selfLanguage, to: selected.otherLanguage }));
@@ -143,10 +150,10 @@ export function useConversation(options: ConversationOptions) {
             : null;
         try { engines.select(true); }
         catch { throw new Error('Download the translation packs in Settings before starting a conversation.'); }
-        await OfflineSpeechService.prepare(selected.listen ? [selected.selfLanguage] : [selected.selfLanguage, selected.otherLanguage]);
+        await OfflineSpeechService.prepare(plan.voices);
         // The wearer's taught voice, used in Listen only: two-way routing by voice has not been measured.
-        const verifier = new SpeakerVerifier(selected.listen ? await SpeakerProfileService.load() : null);
-        settingsLog(`wearer voice ${verifier.enrolled ? 'taught' : selected.listen ? 'not taught: Listen will translate the wearer too' : 'not used in this mode'}`);
+        const verifier = new SpeakerVerifier(listen ? await SpeakerProfileService.load() : null);
+        settingsLog(`wearer voice ${verifier.enrolled ? 'taught' : listen ? 'not taught: Listen will translate the wearer too' : 'not used in this mode'}`);
         const identify = (embedding: number[]): boolean | null => {
             if (!verifier.enrolled) return null;
             try {
@@ -167,7 +174,8 @@ export function useConversation(options: ConversationOptions) {
                 // A short piece ending in a comma ("Okay,", "妈，") waits to join what follows instead of being its own
                 // translation. Its continuation arrived 0.5 to 1.6 s later on the S24; 0.8 s missed most of them.
                 shortStitchMs: 1700,
-                listenOnly: selected.listen === true,
+                listenOnly: plan.direction === 'in',
+                speakOnly: plan.direction === 'out',
             },
             { engines, speak, identify, track: embedding => speakers.identify(embedding), now: () => Date.now(), report: timingLog },
             {
@@ -219,10 +227,10 @@ export function useConversation(options: ConversationOptions) {
                 processingRef.current = processing;
                 recordingRef.current = record;
                 if (mounted.current) setRecording(record);
-                const { listen, selfLanguage, otherLanguage } = optionsRef.current;
-                // Listening one way expects only their language; two-way expects both. Native keeps sentences in these.
-                const expected = (listen ? [otherLanguage] : [selfLanguage, otherLanguage]).map(speechCode).filter(Boolean).join(',');
-                return service.start(seconds, callbacks, processing, record, listen ? listenLanguage(otherLanguage) : '', expected);
+                const { view, selfLanguage, otherLanguage } = optionsRef.current;
+                // Each mode expects its own languages; native keeps sentences in these.
+                const plan = modePlan(view, selfLanguage, otherLanguage);
+                return service.start(seconds, callbacks, processing, record, plan.recogniser, plan.expected);
             },
             stop: () => service.stop(),
         },
@@ -238,7 +246,7 @@ export function useConversation(options: ConversationOptions) {
         }),
         onActivity: speaking => { roomSpeaking.current = speaking; },
         onListening: value => {
-            if (value && optionsRef.current.listen) void service.holdsBackground().then(held => {
+            if (value && optionsRef.current.view === 'listen') void service.holdsBackground().then(held => {
                 if (!held) return;
                 settingsLog('listening continues with the screen off');
                 void ScreenAwake.set(false);
@@ -283,18 +291,18 @@ export function useConversation(options: ConversationOptions) {
 
     // The sentence recogniser is loaded when the screen opens, not when Start is pressed.
     useEffect(() => {
-        if (available) void RecognitionService.warm(options.listen ? listenLanguage(options.otherLanguage) : '');
-    }, [available, options.listen, options.otherLanguage]);
+        if (available) void RecognitionService.warm(modePlan(options.view, options.selfLanguage, options.otherLanguage).recogniser);
+    }, [available, options.view, options.selfLanguage, options.otherLanguage]);
 
     // The last conversation in this mode and language pair comes back, unless one is already on screen.
     useEffect(() => {
         let wanted = true;
-        void transcript.restore({ listen: options.listen === true, selfLanguage: options.selfLanguage, otherLanguage: options.otherLanguage })
+        void transcript.restore(scopeOf(options))
             .then(kept => { if (wanted && mounted.current && kept.length) setEntries(current => current.length ? current : kept); });
         return () => { wanted = false; };
-    }, [transcript, options.listen, options.selfLanguage, options.otherLanguage]);
+    }, [transcript, options.view, options.selfLanguage, options.otherLanguage]);
     // The scope is read from a ref: only a changed transcript is worth a write.
-    useEffect(() => { transcript.update({ listen: optionsRef.current.listen === true, selfLanguage: optionsRef.current.selfLanguage, otherLanguage: optionsRef.current.otherLanguage }, entries); }, [transcript, entries]);
+    useEffect(() => { transcript.update(scopeOf(optionsRef.current), entries); }, [transcript, entries]);
 
     return {
         entries, listening, starting, error, backlog, available, input, hearing, live, recording, quiet, awake,

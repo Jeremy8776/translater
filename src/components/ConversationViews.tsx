@@ -54,19 +54,34 @@ export function SplitView(props: Props) {
  * so you can tell a mistranslation from a mishearing; words still being spoken form at the end.
  */
 export function ListenView(props: Props) {
+    return <OneWay {...props} heard={props.otherLanguage} reader={props.selfLanguage} />;
+}
+
+/**
+ * Speaker: the opposite of Listen. Your words, translated large so the other person can also read what the
+ * phone says, with your words as heard beneath so you can check recognition.
+ */
+export function SpeakerView(props: Props) {
+    return <OneWay {...props} heard={props.selfLanguage} reader={props.otherLanguage} />;
+}
+
+/** One way: lines heard in one language, shown translated for a reader of the other. */
+function OneWay(props: Props & { heard: string; reader: string }) {
     const { theme } = useAppTheme();
     const styles = createStyles(theme);
     const list = useRef<ScrollView>(null);
-    const heard = props.entries.filter(entry => entry.from === props.otherLanguage && entry.status !== 'failed');
-    const liveOriginal = formingOriginal(props.live, props.selfLanguage);
+    const heard = props.entries.filter(entry => entry.from === props.heard && entry.status !== 'failed');
+    const liveOriginal = formingOriginal(props.live, props.reader);
+    // Only Listen marks the wearer's own line: there it is not played. In Speaker every line is the wearer's.
+    const wearer = (entry: ConversationEntry) => props.heard === props.otherLanguage && entry.isSelf === true;
     return <ScrollView ref={list} style={styles.history} contentContainerStyle={styles.halfBody} onContentSizeChange={() => list.current?.scrollToEnd({ animated: true })}>
         {heard.map((entry, index) => <View key={entry.id} style={styles.line}>
             {/* The wearer's own line: kept small and readable, so a wrong voice match is seen, not lost. */}
-            <Text style={entry.isSelf ? styles.original : index === heard.length - 1 && !liveOriginal ? styles.latest : styles.earlier}>{entry.status === 'complete' ? entry.translated : '…'}</Text>
-            <Text style={styles.original}>{entry.isSelf ? `Your voice, not played · ${entry.original}` : entry.original}</Text>
+            <Text style={wearer(entry) ? styles.original : index === heard.length - 1 && !liveOriginal ? styles.latest : styles.earlier}>{entry.status === 'complete' ? entry.translated : '…'}</Text>
+            <Text style={styles.original}>{wearer(entry) ? `Your voice, not played · ${entry.original}` : entry.original}</Text>
         </View>)}
         {!!liveOriginal && <View style={styles.line} accessibilityLiveRegion="polite">
-            <Text style={styles.forming}>{forming(props.live, props.selfLanguage)}</Text>
+            <Text style={styles.forming}>{forming(props.live, props.reader)}</Text>
             <Text style={[styles.original, styles.formingOriginal]}>{liveOriginal}</Text>
         </View>}
     </ScrollView>;

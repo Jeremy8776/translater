@@ -6,14 +6,15 @@ import { Action, IconButton } from './Controls';
 import { useConversation } from '../hooks/useConversation';
 import { ListeningPulse } from './ListeningPulse';
 import { StatusTicker } from './StatusTicker';
-import { ListenView, SplitView } from './ConversationViews';
+import { ListenView, SpeakerView, SplitView } from './ConversationViews';
 import { getLanguage } from '../config/languages';
+import { ConversationView } from '../config/conversationModes';
 
-export type ConversationView = 'listen' | 'face';
+export type { ConversationView };
 
 interface Props {
     selfLanguage: string; otherLanguage: string; onSetup: () => void;
-    /** Listen translates one way into your headphones; Face to face splits the screen between two people. */
+    /** Listen translates them into your headphones; Speaker says your words aloud in their language; Face to face splits the screen. */
     view: ConversationView;
     /** Whether translations may play through the phone speaker. */
     speakerAllowed: boolean;
@@ -39,7 +40,7 @@ export function isFollowing(event: NativeScrollEvent, tolerance: number): boolea
 export function ConversationMode(props: Props) {
     const { theme } = useAppTheme();
     const styles = createStyles(theme);
-    const conversation = useConversation({ selfLanguage: props.selfLanguage, otherLanguage: props.otherLanguage, speakerAllowed: props.speakerAllowed, listen: props.view === 'listen' });
+    const conversation = useConversation({ selfLanguage: props.selfLanguage, otherLanguage: props.otherLanguage, speakerAllowed: props.speakerAllowed, view: props.view });
     const running = conversation.listening || conversation.starting;
     const { onActiveChange } = props;
     useEffect(() => { onActiveChange?.(running); }, [running, onActiveChange]);
@@ -61,7 +62,7 @@ export function ConversationMode(props: Props) {
     return <View style={styles.section}>
         {resting ? <View style={styles.centered}>
             <Text style={styles.restingBody}>{restingText(props.view, active, props.selfLanguage, props.otherLanguage)}</Text>
-        </View> : props.view === 'listen' ? <ListenView {...viewProps} /> : <SplitView {...viewProps} />}
+        </View> : props.view === 'listen' ? <ListenView {...viewProps} /> : props.view === 'speaker' ? <SpeakerView {...viewProps} /> : <SplitView {...viewProps} />}
 
         {!!conversation.error && <View style={styles.error}>
             <Text accessibilityRole="alert" style={styles.errorText}>{conversation.error}</Text>
@@ -97,6 +98,11 @@ function restingText(view: ConversationView, active: boolean, self: string, othe
         const from = getLanguage(other)?.name ?? other;
         const to = getLanguage(self)?.name ?? self;
         return active ? `Listening for ${from}.` : `Put your headphones in. ${from} around you becomes ${to} in your ears.`;
+    }
+    if (view === 'speaker') {
+        const from = getLanguage(self)?.name ?? self;
+        const to = getLanguage(other)?.name ?? other;
+        return active ? `Speak ${from}. The phone says it in ${to}.` : `Hold the phone towards them. Your ${from} is spoken aloud in ${to}.`;
     }
     return active ? 'Speak naturally. Nobody takes a turn.' : 'Place the phone between you.';
 }

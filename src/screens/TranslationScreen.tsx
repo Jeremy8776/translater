@@ -18,12 +18,13 @@ import { DEFAULT_SILENCE_WINDOW_MS } from '../services/sttService';
 import { warmLlm } from '../services/engines/llmEngine';
 import { setKeyboardLanguage } from '../services/keyboardLanguage';
 
-type Mode = 'listen' | 'face' | 'type';
+type Mode = 'listen' | 'speaker' | 'face' | 'type';
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
 
 /** The ways to use the app are peers, so they sit side by side rather than behind one another. */
 const MODES: { id: Mode; label: string; description: string; icon: IconName }[] = [
     { id: 'listen', label: 'Listen', description: 'What they say, translated into your headphones', icon: 'ear-outline' },
+    { id: 'speaker', label: 'Speaker', description: 'What you say, spoken aloud in their language', icon: 'megaphone-outline' },
     { id: 'face', label: 'Face to face', description: 'Split screen for two people across a table', icon: 'people-outline' },
     { id: 'type', label: 'Type', description: 'Type a message', icon: 'keypad-outline' },
 ];
@@ -103,12 +104,12 @@ export default function TranslationScreen() {
                 accessibilityState={{ selected: active, disabled: busy }} disabled={busy} onPress={() => setMode(item.id)}
                 style={({ pressed }) => [styles.mode, active && styles.modeActive, active && styles.modeWide, pressed && styles.pressed, busy && !active && styles.disabled]}>
                 <Ionicons name={item.icon} size={18} color={active ? theme.colors.accent : theme.colors.textSecondary} />
-                {/* Only the chosen mode is named, so three modes and two controls fit one pill on a phone. */}
+                {/* Only the chosen mode is named, so four modes and two controls fit one pill on a phone. */}
                 {active && <Text numberOfLines={1} style={[styles.modeText, styles.modeTextActive]}>{item.label}</Text>}
             </Pressable>;
         })}
         {/* Read at each utterance, so it can be switched mid-conversation. */}
-        {/* Listen never uses the phone speaker, so the switch only appears in two-way modes. */}
+        {/* Listen never uses the phone speaker and Speaker always does, so the switch only appears in Face to face. */}
         {mode === 'face' && <Pressable accessibilityRole="switch" accessibilityLabel="Play translations through the phone speaker"
             accessibilityState={{ checked: speakerOn }} onPress={() => setSpeakerOn(value => !value)}
             style={({ pressed }) => [styles.settings, pressed && styles.pressed]}>

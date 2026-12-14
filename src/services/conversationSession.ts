@@ -46,6 +46,12 @@ export interface SessionConfig {
      */
     listenOnly?: boolean;
     /**
+     * One-way speaking, the opposite of listenOnly: only the wearer's language is translated, into the other
+     * language, for the phone speaker. A run recognised in the other language is the phone's own playback or
+     * the other person, and is dropped rather than translated back.
+     */
+    speakOnly?: boolean;
+    /**
      * Only a short piece (SHORT_PIECE_UNITS words or characters at most) waits this long for its continuation.
      * Clause commits at every comma split lines into separate entries and utterances on the S24 ("Okay," /
      * "everyone," / "let's eat before it gets cold.", "奶奶，"), while holding every piece with stitchMs made
@@ -245,7 +251,15 @@ export class ConversationSession {
         const heard = this.audible(text, this.activeSpan);
         if (!heard || isNoisePhrase(heard)) return;
         if (this.config.listenOnly) { this.handleRun(id, heard); return; }
-        const runs = splitByLanguage(heard, [this.config.selfLanguage, this.config.otherLanguage]);
+        let runs = splitByLanguage(heard, [this.config.selfLanguage, this.config.otherLanguage]);
+        if (this.config.speakOnly) {
+            const kept = runs.filter(run => run.language !== this.config.otherLanguage);
+            // A count, never text: how often the phone heard its own voice or the other person.
+            if (kept.length < runs.length) this.deps.report?.(`speaker mode dropped ${runs.length - kept.length} of ${runs.length} runs in the other language`);
+            if (!kept.length) return;
+            // Once the other language is cut out, what is left is one line of the wearer's.
+            runs = [{ text: joinSegments(kept.flatMap(run => segment(run.text))), language: this.config.selfLanguage }];
+        }
         // A single-language phrase keeps its id; runs of a mixed phrase get stable suffixes.
         runs.forEach((run, index) => this.handleRun(runs.length === 1 ? id : `${id}-${index}`, run.text));
     }
@@ -262,7 +276,8 @@ export class ConversationSession {
         // with two languages, the one being spoken says who is speaking. It is only a
         // stand-in, and it cannot separate two people sharing a language, which is exactly
         // the case voice matching is for.
-        const speaker = this.config.listenOnly ? isSelf === true : isSelf ?? (directedBy === 'language' ? from === this.config.selfLanguage : null);
+        // Speaking one way, everything kept is the wearer's and is for the phone speaker.
+        const speaker = this.config.speakOnly ? true : this.config.listenOnly ? isSelf === true : isSelf ?? (directedBy === 'language' ? from === this.config.selfLanguage : null);
         const stitchMs = this.config.stitchMs ?? 0;
         const now = this.deps.now();
         const open = this.open;
@@ -335,6 +350,7 @@ export class ConversationSession {
     /** Language first, speaker as the fallback. Routing still follows the speaker. */
     private direction(text: string, isSelf: boolean | null) {
         if (this.config.listenOnly) return { from: this.config.otherLanguage, to: this.config.selfLanguage, directedBy: 'language' as const };
+        if (this.config.speakOnly) return { from: this.config.selfLanguage, to: this.config.otherLanguage, directedBy: 'language' as const };
         const resolved = resolveDirection(text, this.config.selfLanguage, this.config.otherLanguage, isSelf);
         return { from: resolved.from, to: resolved.to, directedBy: resolved.source };
     }

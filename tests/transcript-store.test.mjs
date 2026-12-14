@@ -55,6 +55,24 @@ test('a conversation written during a session is read back after a restart, in t
     same(await second.keeper.restore({ ...scope, otherLanguage: 'JAPANESE' }), [], 'nor under another language pair');
 });
 
+test('a Speaker transcript is kept apart from Face to face, and older files without the mark stay Face to face', async () => {
+    const face = { listen: false, selfLanguage: 'ENGLISH', otherLanguage: 'CHINESE' };
+    const first = harness();
+    first.keeper.update({ ...face, speaker: true }, [entry('phrase-1-900')]);
+    await first.fire();
+    const second = harness();
+    second.store.texts = first.store.texts;
+    same(await second.keeper.restore(face), [], 'a Speaker transcript is not shown in Face to face');
+    assert.equal((await second.keeper.restore({ ...face, speaker: true })).length, 1);
+    const older = harness();
+    older.keeper.update(face, [entry('phrase-1-900')]);
+    await older.fire();
+    const third = harness();
+    third.store.texts = older.store.texts.map(text => text.replace(/"speaker":false,/, ''));
+    assert.equal((await third.keeper.restore(face)).length, 1);
+    same(await third.keeper.restore({ ...face, speaker: true }), []);
+});
+
 test('kept entries get new ids, so a new phrase can never overwrite an old line', async () => {
     const h = harness();
     h.keeper.update(scope, [entry('phrase-1-900'), entry('phrase-2-950')]);
