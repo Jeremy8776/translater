@@ -379,7 +379,7 @@ test('following continues while the reader is at the newest phrase', () => {
     const { isFollowing } = sourceLoader({
         react: { useRef: () => ({ current: null }) },
         'react-native': { StyleSheet: { create: styles => styles } },
-        './Controls': {}, './ListeningPulse': {},
+        './Controls': {}, './ListeningPulse': {}, './FaceToFace': {},
         '../theme/ThemeContext': {}, '../theme/theme': {},
         '../hooks/useConversation': {}, '../services/languageDetection': {},
     })('src/components/ConversationMode.tsx');
