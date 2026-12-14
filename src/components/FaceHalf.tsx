@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { LayoutAnimation, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, LayoutAnimation, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '../theme/ThemeContext';
 import { AppTheme } from '../theme/theme';
@@ -15,6 +15,8 @@ interface Props {
     language: string;
     /** Turned to face the person across the table. */
     flipped: boolean;
+    /** This reader's colour, for the glow along their edge when it is their turn. */
+    tone: string;
     active: boolean;
     /** Shown before anything has been said: the opening card, in the reader's language. */
     opening: string;
@@ -28,13 +30,16 @@ interface Props {
 const DETAIL_MS = 6000;
 /** How long Say again and Slower stay offered after the other person finishes a line. */
 const ASK_MS = 8000;
+/** The your-turn glow: in quickly, held while the line is read, then out slowly. */
+const GLOW = { in: 180, hold: 1600, out: 900 };
 
 /**
  * One reader's half of Face to face: a caption thread read from their edge. The newest line sits nearest
  * them and older ones drift away and fade. The other person's words are large; the reader's own are small
  * and to the right, as heard, so they can check the phone understood them without looking elsewhere.
  * Tapping a line of theirs shows the words as spoken and plays it again. Say again and Slower appear only
- * just after the other person finishes a line, which is the only time they are wanted.
+ * just after the other person finishes a line, which is the only time they are wanted. At that moment a
+ * soft glow along the reader's edge says it is their turn, without anyone pointing.
  */
 export function FaceHalf(props: Props) {
     const { theme } = useAppTheme();
@@ -58,12 +63,18 @@ export function FaceHalf(props: Props) {
 
     const ask = askable(thread)?.id ?? null;
     const [offered, setOffered] = useState<string | null>(null);
+    const glow = useRef(new Animated.Value(0)).current;
     useEffect(() => {
         setOffered(ask);
         if (ask === null) return;
+        Animated.sequence([
+            Animated.timing(glow, { toValue: 1, duration: GLOW.in, useNativeDriver: true }),
+            Animated.delay(GLOW.hold),
+            Animated.timing(glow, { toValue: 0, duration: GLOW.out, useNativeDriver: true }),
+        ]).start();
         const timer = setTimeout(() => setOffered(null), ASK_MS);
         return () => clearTimeout(timer);
-    }, [ask]);
+    }, [ask, glow]);
 
     const tap = (line: Caption) => {
         if (!line.entry) return;
@@ -89,6 +100,7 @@ export function FaceHalf(props: Props) {
                 : thread.map((line, index) => caption(line, thread.length - 1 - index))}
             {!!props.request && <View style={styles.request} accessibilityLiveRegion="polite"><Text style={styles.requestText}>{props.request}</Text></View>}
         </View>
+        {props.active && <Animated.View pointerEvents="none" style={[styles.glow, { backgroundColor: props.tone, opacity: glow }]} />}
         {props.active && offered !== null && offered === ask && <View style={styles.chips}>
             {REQUESTS.map(item => <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={facePhrase(item.label, props.language)}
                 onPress={() => props.onRequest(item.id)} style={({ pressed }) => [styles.chip, pressed && styles.pressed]}>
@@ -116,6 +128,8 @@ const createStyles = (t: AppTheme) => {
         original: { marginTop: t.spacing.xs, fontSize: t.typography.sizes.body, lineHeight: t.layout.lineHeight, color: t.colors.textSecondary },
         request: { alignSelf: 'flex-start', backgroundColor: t.colors.counterpartSoft, borderRadius: t.borderRadius.md, paddingHorizontal: t.spacing.md, paddingVertical: t.spacing.sm },
         requestText: { fontSize: t.typography.sizes.h2, lineHeight: Math.round(t.typography.sizes.h2 * 1.35), color: t.colors.counterpart, fontWeight: t.typography.weight.medium },
+        // Along the reader's edge, only while it is their turn; never a resting line.
+        glow: { position: 'absolute', left: t.spacing.lg, right: t.spacing.lg, bottom: 0, height: t.spacing.xs, borderRadius: t.borderRadius.round },
         chips: { flexDirection: 'row', justifyContent: 'flex-end', gap: t.spacing.sm },
         chip: { minHeight: t.layout.touch, flexDirection: 'row', alignItems: 'center', gap: t.spacing.xs, paddingHorizontal: t.spacing.md, borderRadius: t.borderRadius.round, borderWidth: t.layout.stroke, borderColor: t.colors.border },
         chipText: { fontSize: t.typography.sizes.small, color: t.colors.textPrimary },

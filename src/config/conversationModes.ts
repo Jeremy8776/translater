@@ -26,8 +26,11 @@ export interface ModePlan {
     expected: string;
     /** Languages whose voices are loaded before the first line. */
     voices: string[];
-    /** Whether audio waits for a gap in the room before it plays. */
-    waitsForGap: boolean;
+    /**
+     * Whether audio gives way to people in the room (Face to face): a line ready while someone talks is dropped,
+     * and someone talking over a line stops it. See services/roomYield.ts.
+     */
+    yieldsToRoom: boolean;
     /**
      * Speaker mode: the wearer holds a button while speaking. While held the microphone is theirs, so either
      * language is accepted; letting go ends the sentence without waiting for a pause.
@@ -44,14 +47,14 @@ export function modePlan(view: ConversationView, selfLanguage: string, otherLang
     const codes = (languages: string[]) => languages.map(speechCode).filter(Boolean).join(',');
     if (view === 'listen') {
         // Headphones cannot mask the room for the microphone, so waiting for a gap would only delay the wearer.
-        return { direction: 'in', recogniser: speechCode(otherLanguage), expected: codes([otherLanguage]), voices: [selfLanguage], waitsForGap: false, holdToSpeak: false, speakerAlways: false };
+        return { direction: 'in', recogniser: speechCode(otherLanguage), expected: codes([otherLanguage]), voices: [selfLanguage], yieldsToRoom: false, holdToSpeak: false, speakerAlways: false };
     }
     if (view === 'speaker') {
         // The point is to speak as the wearer talks, so phrases play as they are ready, without waiting for the
         // room to go quiet. Holding to talk, each press may be in either language and its first phrase fixes its
         // direction; with an open mic, the first phrase fixes it for the conversation. Either way the opposite
         // language (the phone's own playback) is dropped.
-        return { direction: 'out', recogniser: '', expected: codes([selfLanguage, otherLanguage]), voices: [selfLanguage, otherLanguage], waitsForGap: false, holdToSpeak: speakerInput === 'hold', speakerAlways: true };
+        return { direction: 'out', recogniser: '', expected: codes([selfLanguage, otherLanguage]), voices: [selfLanguage, otherLanguage], yieldsToRoom: false, holdToSpeak: speakerInput === 'hold', speakerAlways: true };
     }
-    return { direction: 'both', recogniser: '', expected: codes([selfLanguage, otherLanguage]), voices: [selfLanguage, otherLanguage], waitsForGap: true, holdToSpeak: false, speakerAlways: false };
+    return { direction: 'both', recogniser: '', expected: codes([selfLanguage, otherLanguage]), voices: [selfLanguage, otherLanguage], yieldsToRoom: true, holdToSpeak: false, speakerAlways: false };
 }

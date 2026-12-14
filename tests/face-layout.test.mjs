@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { sourceLoader } from './load-source.mjs';
 
 const load = sourceLoader({ react: {}, 'react-native': {} });
-const { captionThread, captionOpacity, askable, speakingSide, THREAD_LINES } = load('src/services/faceLayout.ts');
+const { captionThread, captionOpacity, askable, THREAD_LINES } = load('src/services/faceLayout.ts');
 const { nextPosture, INITIAL_POSTURE, HOLD_MS } = load('src/services/posture.ts');
 const { facePhrase } = load('src/config/facePhrases.ts');
 
@@ -57,13 +57,6 @@ test('a request is offered only right after the other person finishes a line', (
     assert.equal(askable(captionThread(said, [], 'CHINESE')), null, 'the last line was the reader\'s own');
     assert.equal(askable(captionThread(said, [liveLine('CHINESE', 'ENGLISH', '明天')], 'ENGLISH')), null);
     assert.equal(askable([]), null);
-});
-
-test('the talker is found from the language of the live words', () => {
-    assert.equal(speakingSide([liveLine('CHINESE', 'ENGLISH', '你')], 'ENGLISH', 'CHINESE'), 'other');
-    assert.equal(speakingSide([liveLine('ENGLISH', 'CHINESE', 'So')], 'ENGLISH', 'CHINESE'), 'self');
-    assert.equal(speakingSide([liveLine('ENGLISH', 'CHINESE', '')], 'ENGLISH', 'CHINESE'), null);
-    assert.equal(speakingSide([], 'ENGLISH', 'CHINESE'), null);
 });
 
 test('posture changes only past a threshold held long enough, so a nudge never flips the layout', () => {

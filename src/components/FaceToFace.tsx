@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '../theme/ThemeContext';
 import { AppTheme } from '../theme/theme';
 import { Action, IconButton } from './Controls';
@@ -8,7 +7,7 @@ import { ListeningPulse } from './ListeningPulse';
 import { StatusTicker } from './StatusTicker';
 import { FaceHalf } from './FaceHalf';
 import { useConversation } from '../hooks/useConversation';
-import { Side, speakingSide } from '../services/faceLayout';
+import { Side } from '../services/faceLayout';
 import { speakOnTable } from '../services/faceSpeech';
 import { useFlat } from '../services/posture';
 import { facePhrase, Request } from '../config/facePhrases';
@@ -29,8 +28,8 @@ const REQUEST_MS = 5000;
  * Face to face: the phone lies between two people. The far half is turned to the other person, the near
  * half faces you, and each is a caption thread of the conversation. The halves stay the same size, since a
  * screen that resizes as people talk is hard to read. The controls sit on the line between the halves,
- * where both can reach them, and carry no status text while all is well: a chevron points at whoever is
- * talking. Lifting the phone shows only your half, upright; laying it down splits the screen again.
+ * where both can reach them, and carry only the listening dot while all is well. Whose turn it is shows
+ * as a glow along the reader's own edge (FaceHalf), where they are already looking. Lifting the phone shows only your half, upright; laying it down splits the screen again.
  */
 export function FaceToFace(props: Props) {
     const { theme } = useAppTheme();
@@ -39,7 +38,6 @@ export function FaceToFace(props: Props) {
     const active = conversation.listening || conversation.starting;
     const live = conversation.listening ? conversation.live : [];
     const flat = useFlat(active);
-    const speaking = speakingSide(live, selfLanguage, otherLanguage);
 
     const [request, setRequest] = useState<{ to: Side; id: Request } | null>(null);
     useEffect(() => {
@@ -56,7 +54,7 @@ export function FaceToFace(props: Props) {
     const requestFor = (side: Side) => request?.to === side ? facePhrase(request.id, side === 'self' ? selfLanguage : otherLanguage) : '';
 
     const half = (side: Side) => <FaceHalf entries={conversation.entries} live={live} active={active} speakerAllowed={props.speakerAllowed}
-        language={side === 'self' ? selfLanguage : otherLanguage} flipped={side === 'other'}
+        language={side === 'self' ? selfLanguage : otherLanguage} flipped={side === 'other'} tone={side === 'self' ? theme.colors.accent : theme.colors.counterpart}
         opening={side === 'other' ? facePhrase('intro', otherLanguage) : active ? 'Speak naturally. Nobody takes a turn.' : 'Place the phone between you.'}
         request={requestFor(side)} onRequest={id => send(side, id)} />;
 
@@ -68,8 +66,7 @@ export function FaceToFace(props: Props) {
                 <Action compact secondary label="Settings" onPress={props.onSetup} />
                 <IconButton label="Dismiss error" icon="close" onPress={conversation.dismissError} />
             </> : active ? <>
-                {speaking ? <Ionicons accessibilityLabel={speaking === 'self' ? 'You are speaking' : 'They are speaking'} name={speaking === 'self' ? 'chevron-down' : 'chevron-up'}
-                    size={theme.layout.icon} color={speaking === 'self' ? theme.colors.accent : theme.colors.counterpart} /> : conversation.listening ? <ListeningPulse /> : null}
+                {conversation.listening && <ListeningPulse />}
                 <View style={styles.grow}>{conversation.starting && <StatusTicker text={props.status} style={styles.caption} />}</View>
                 <Action compact secondary label="End" icon="stop" accessibilityLabel="End conversation" onPress={() => void conversation.stop()} />
             </> : <>
@@ -83,7 +80,7 @@ export function FaceToFace(props: Props) {
 
 const createStyles = (t: AppTheme) => StyleSheet.create({
     root: { flex: 1 },
-    // The line between the halves: controls both people can reach, with no rules drawn. The chevron says who is talking.
+    // The line between the halves: controls both people can reach, with no rules drawn.
     strip: { minHeight: t.layout.touch + t.spacing.md, flexDirection: 'row', alignItems: 'center', gap: t.spacing.sm, paddingHorizontal: t.spacing.md, paddingVertical: t.spacing.xs },
     grow: { flex: 1 },
     caption: { fontSize: t.typography.sizes.small, color: t.colors.textSecondary },

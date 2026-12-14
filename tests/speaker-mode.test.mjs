@@ -101,12 +101,12 @@ test('each mode hears, translates and plays its own way', () => {
     const { modePlan } = sourceLoader()('src/config/conversationModes.ts');
     const plain = value => JSON.parse(JSON.stringify(value));
     assert.deepEqual(plain(modePlan('listen', 'ENGLISH', 'CHINESE')),
-        { direction: 'in', recogniser: 'zh', expected: 'zh', voices: ['ENGLISH'], waitsForGap: false, holdToSpeak: false, speakerAlways: false });
+        { direction: 'in', recogniser: 'zh', expected: 'zh', voices: ['ENGLISH'], yieldsToRoom: false, holdToSpeak: false, speakerAlways: false });
     assert.deepEqual(plain(modePlan('face', 'ENGLISH', 'CHINESE')),
-        { direction: 'both', recogniser: '', expected: 'en,zh', voices: ['ENGLISH', 'CHINESE'], waitsForGap: true, holdToSpeak: false, speakerAlways: false });
+        { direction: 'both', recogniser: '', expected: 'en,zh', voices: ['ENGLISH', 'CHINESE'], yieldsToRoom: true, holdToSpeak: false, speakerAlways: false });
     // Speaker detects the language: the wearer may speak either, and its own playback comes back in the opposite one.
     assert.deepEqual(plain(modePlan('speaker', 'ENGLISH', 'CHINESE')),
-        { direction: 'out', recogniser: '', expected: 'en,zh', voices: ['ENGLISH', 'CHINESE'], waitsForGap: false, holdToSpeak: true, speakerAlways: true });
+        { direction: 'out', recogniser: '', expected: 'en,zh', voices: ['ENGLISH', 'CHINESE'], yieldsToRoom: false, holdToSpeak: true, speakerAlways: true });
     assert.equal(modePlan('speaker', 'ENGLISH', 'CHINESE', 'open').holdToSpeak, false, 'open mic is hands-free');
     assert.equal(modePlan('speaker', 'ENGLISH', 'CHINESE', 'hold').holdToSpeak, true);
 });

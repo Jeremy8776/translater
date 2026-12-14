@@ -61,11 +61,3 @@ export function askable(thread: Caption[]): ConversationEntry | null {
     const last = thread[thread.length - 1];
     return last && !last.mine && !last.live ? last.entry : null;
 }
-
-/** Whose words are arriving now, from the language of the live text; null while nobody is mid-sentence. */
-export function speakingSide(live: LiveLine[], selfLanguage: string, otherLanguage: string): Side | null {
-    const speaking = live.filter(line => line.text);
-    if (speaking.some(line => line.from === otherLanguage)) return 'other';
-    if (speaking.some(line => line.from === selfLanguage)) return 'self';
-    return null;
-}
