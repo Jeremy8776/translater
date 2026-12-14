@@ -49,6 +49,8 @@ export function useTranslation(options: Options) {
     const [status, setStatus] = useState<SessionStatus>('idle');
     const [isReady, setIsReady] = useState(false);
     const [isConfigured, setIsConfigured] = useState(false);
+    /** True until the first check of the translation packs finishes, so the empty screen does not ask for a download meanwhile. */
+    const [checking, setChecking] = useState(true);
     const [error, setError] = useState('');
     const [transcripts, setTranscripts] = useState<TranscriptEntry[]>([]);
     const transcriptsRef = useRef<TranscriptEntry[]>([]);
@@ -92,8 +94,8 @@ export function useTranslation(options: Options) {
         void engines.prepare().then(() => {
             const ready = engines.registry.list().some(engine => engine.isReady());
             canTranslate.current = ready;
-            if (mounted.current) setIsConfigured(ready);
-        });
+            if (mounted.current) { setIsConfigured(ready); setChecking(false); }
+        }).catch(() => { if (mounted.current) setChecking(false); });
     }, [engines]);
     useEffect(() => { refreshConfiguration(); }, [options.primaryLang, options.secondaryLang, refreshConfiguration]);
 
@@ -270,7 +272,7 @@ export function useTranslation(options: Options) {
     }, []);
 
     return {
-        status, isReady, isConfigured, error, transcripts, currentText, preview, audioLevel, activeSpeaker,
+        status, isReady, isConfigured, checking, error, transcripts, currentText, preview, audioLevel, activeSpeaker,
         isListening: recording.current, isSpeaking: status === 'speaking', isBusy: status !== 'idle',
         start, stop, translateText, previewDraft, retry, replay, refreshConfiguration,
         clear: () => { if (!busy.current) setTranscripts([]); },

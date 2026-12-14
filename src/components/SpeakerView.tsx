@@ -3,7 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '../theme/ThemeContext';
 import { AppTheme } from '../theme/theme';
-import { Action, ErrorNote, IconButton } from './Controls';
+import { Action, Busy, EmptyState, ErrorNote, IconButton } from './Controls';
 import { Chips } from './SettingsParts';
 import { StatusTicker } from './StatusTicker';
 import { useConversation } from '../hooks/useConversation';
@@ -60,14 +60,16 @@ export function SpeakerMode({ conversation: c, selfLanguage, otherLanguage, stat
         {!!heading && <Text style={styles.heading}>{heading}</Text>}
 
         <ScrollView ref={list} style={styles.history} contentContainerStyle={styles.body} onContentSizeChange={() => list.current?.scrollToEnd({ animated: true })}>
-            {!lines.length && !speaking && <Text style={styles.empty}>{hold
-                ? `Hold the button and speak ${either}. The phone says it aloud in the other language as you go.`
-                : `Start, then speak ${either}. The phone says it aloud in the other language as you go.`}</Text>}
+            {!lines.length && !speaking && <EmptyState icon="megaphone-outline" body={hold
+                ? `Hold the button and speak ${either}. The phone says it aloud in the other language.`
+                : `Start, then speak ${either}. The phone says it aloud in the other language.`} />}
             {lines.map((entry, index) => {
                 const latest = index === lines.length - 1 && !speaking;
                 return <View key={entry.id} style={[styles.card, latest && styles.cardLatest]}>
                     <Text style={styles.said}>{entry.original}</Text>
-                    <Text style={[styles.spoken, !latest && styles.spokenEarlier]}>{entry.status === 'complete' ? entry.translated : '…'}</Text>
+                    {entry.status === 'complete'
+                        ? <Text style={[styles.spoken, !latest && styles.spokenEarlier]}>{entry.translated}</Text>
+                        : <Text style={styles.pending}>Translating…</Text>}
                 </View>;
             })}
             {!!speaking && <View style={[styles.card, styles.cardForming]} accessibilityLiveRegion="polite">
@@ -87,7 +89,9 @@ export function SpeakerMode({ conversation: c, selfLanguage, otherLanguage, stat
                 style={({ pressed }) => [styles.hold, (c.held || pressed) && styles.holdDown]}>
                 <Ionicons name={c.held ? 'mic' : 'mic-outline'} size={HOLD / 3} color={c.held ? theme.colors.onAccent : theme.colors.accent} />
             </Pressable>
-            <Text style={styles.caption}>{c.held ? (c.listening ? 'Release to finish' : 'Getting ready…') : running ? status : 'Hold to talk'}</Text>
+            {/* Fixed height, so the spinner and the caption swap without moving the button. */}
+            <View style={styles.footer}>{c.starting ? <Busy label="Getting ready…" />
+                : <Text style={styles.caption}>{c.held ? 'Release to finish' : c.listening ? status : 'Hold to talk'}</Text>}</View>
             {/* The microphone stays open between presses; End closes it. A fixed-height row keeps the button still. */}
             <View style={styles.footer}>
                 {running && !c.held
@@ -95,11 +99,12 @@ export function SpeakerMode({ conversation: c, selfLanguage, otherLanguage, stat
                     : clear}
             </View>
         </View> : <>
-            {running && <StatusTicker text={status} style={styles.caption} />}
+            {c.listening && <StatusTicker text={status} style={styles.caption} />}
             {/* One row, as in Listen and Face to face: the main action, and Clear beside it once there is something to clear. */}
             <View style={styles.controls}>
-                <View style={styles.grow}>{running
-                    ? <Action secondary label="End conversation" icon="stop" onPress={() => void c.stop()} />
+                <View style={styles.grow}>{c.starting
+                    ? <Action disabled loading label="Getting ready…" onPress={() => undefined} />
+                    : running ? <Action secondary label="End conversation" icon="stop" onPress={() => void c.stop()} />
                     : <Action label="Start conversation" icon="mic-outline" onPress={() => void c.start()} />}</View>
                 {clear}
             </View>
@@ -116,7 +121,6 @@ const createStyles = (t: AppTheme) => StyleSheet.create({
     heading: { textAlign: 'center', fontSize: t.typography.sizes.small, color: t.colors.textSecondary, letterSpacing: t.typography.tracking.label },
     history: { flex: 1 },
     body: { flexGrow: 1, justifyContent: 'flex-end', gap: t.spacing.sm, paddingVertical: t.spacing.sm, paddingHorizontal: t.spacing.md },
-    empty: { textAlign: 'center', alignSelf: 'center', maxWidth: t.layout.emptyMax, fontSize: t.typography.sizes.body, color: t.colors.textSecondary, lineHeight: t.layout.lineHeight, paddingBottom: t.spacing.xl },
     // What the phone said: earlier lines plain and quiet, the newest in a soft accent card.
     card: { gap: t.spacing.xs, paddingVertical: t.spacing.sm, paddingHorizontal: t.spacing.md, borderRadius: t.borderRadius.lg },
     cardLatest: { backgroundColor: t.colors.accentSoft },
@@ -125,6 +129,7 @@ const createStyles = (t: AppTheme) => StyleSheet.create({
     saidLive: { color: t.colors.accent },
     spoken: { fontSize: t.typography.sizes.speech, letterSpacing: t.typography.tracking.lead, lineHeight: Math.round(t.typography.sizes.speech * 1.4), color: t.colors.textPrimary },
     spokenEarlier: { fontSize: t.typography.sizes.lead, lineHeight: Math.round(t.typography.sizes.lead * 1.4), color: t.colors.textSecondary },
+    pending: { fontSize: t.typography.sizes.body, lineHeight: t.layout.lineHeight, color: t.colors.textSecondary },
     spokenForming: { color: t.colors.accent, opacity: t.opacity.live },
     caption: { fontSize: t.typography.sizes.small, color: t.colors.textSecondary, textAlign: 'center' },
     controls: { flexDirection: 'row', alignItems: 'center', gap: t.spacing.sm },

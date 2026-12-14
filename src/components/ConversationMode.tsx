@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { NativeScrollEvent, StyleSheet, Text, View } from 'react-native';
+import { NativeScrollEvent, StyleSheet, View } from 'react-native';
 import { useAppTheme } from '../theme/ThemeContext';
 import { AppTheme } from '../theme/theme';
-import { Action, ErrorNote, IconButton } from './Controls';
+import { Action, Busy, EmptyState, ErrorNote, IconButton } from './Controls';
 import { useConversation } from '../hooks/useConversation';
 import { ListeningPulse } from './ListeningPulse';
 import { StatusTicker } from './StatusTicker';
@@ -54,18 +54,17 @@ export function ConversationMode(props: Props) {
     // Unmounting always ends the conversation, so the lock must not outlive it.
     useEffect(() => () => onActiveChange?.(false), [onActiveChange]);
 
-    if (!conversation.available) {
-        return <View style={[styles.section, styles.centered]}>
-            <Text accessibilityRole="header" style={styles.restingTitle}>Finish offline setup</Text>
-            <Text style={styles.restingBody}>Download the speech files once. After that, no internet is needed.</Text>
-            <Action label="Open offline setup" icon="arrow-forward" onPress={props.onSetup} />
-        </View>;
-    }
+    // Checked each time the screen opens; until the answer is back, say so rather than ask for a download.
+    if (conversation.available === null) return <View style={[styles.section, styles.centered]}><Busy label="Checking offline speech…" /></View>;
+    if (!conversation.available) return <View style={styles.section}>
+        <EmptyState icon="cloud-download-outline" title="Finish offline setup" body="Download the speech files once. After that, no internet is needed."
+            action={<Action label="Open offline setup" icon="arrow-forward" onPress={props.onSetup} />} />
+    </View>;
 
     // Face to face lays out its own controls on the line between the two halves.
     if (props.view === 'face') return <View style={styles.section}>
         <FaceToFace conversation={conversation} selfLanguage={props.selfLanguage} otherLanguage={props.otherLanguage}
-            speakerAllowed={props.speakerAllowed} status={statusLine(conversation)} onSetup={props.onSetup} />
+            speakerAllowed={props.speakerAllowed} onSetup={props.onSetup} />
     </View>;
 
     // Speaker has its own controls: hold to talk or open mic.
@@ -79,21 +78,22 @@ export function ConversationMode(props: Props) {
     const viewProps = { entries: conversation.entries, selfLanguage: props.selfLanguage, otherLanguage: props.otherLanguage, live: conversation.listening ? conversation.live : [] };
 
     return <View style={styles.section}>
-        {resting ? <View style={styles.centered}>
-            <Text style={styles.restingBody}>{restingText(active, props.selfLanguage, props.otherLanguage)}</Text>
-        </View> : <ListenView {...viewProps} />}
+        {resting ? <EmptyState icon="headset-outline" body={restingText(active, props.selfLanguage, props.otherLanguage)} />
+            : <ListenView {...viewProps} />}
 
         {!!conversation.error && <ErrorNote message={conversation.error} onDismiss={conversation.dismissError} action="Settings" onAction={props.onSetup} />}
 
-        {active && <View style={styles.status}>
-            {conversation.listening && <ListeningPulse />}
+        {conversation.listening && <View style={styles.status}>
+            <ListeningPulse />
             <StatusTicker text={statusLine(conversation)} style={styles.caption} />
         </View>}
 
         {/* One row, as in Face to face: the main action, and Clear beside it once there is something to clear. */}
         <View style={styles.controls}>
-            <View style={styles.grow}>{active
-                ? <Action secondary label="End conversation" icon="stop" onPress={() => void conversation.stop()} />
+            <View style={styles.grow}>{conversation.starting
+                // Opening the microphone and loading the recogniser takes a moment; the button says so.
+                ? <Action disabled loading label="Getting ready…" onPress={() => undefined} />
+                : active ? <Action secondary label="End conversation" icon="stop" onPress={() => void conversation.stop()} />
                 : <Action label="Start conversation" icon="mic-outline" onPress={() => void conversation.start()} />}</View>
             {!resting && !active && <IconButton label="Clear conversation" icon="trash-outline" onPress={conversation.clear} />}
         </View>
@@ -104,10 +104,9 @@ export function ConversationMode(props: Props) {
 export function TypeOnlyNotice({ notice, onType }: { notice: { title: string; body: string }; onType: () => void }) {
     const { theme } = useAppTheme();
     const styles = createStyles(theme);
-    return <View style={[styles.section, styles.centered]}>
-        <Text accessibilityRole="header" style={styles.restingTitle}>{notice.title}</Text>
-        <Text style={styles.restingBody}>{notice.body}</Text>
-        <Action label="Switch to Type" icon="keypad-outline" onPress={onType} />
+    return <View style={styles.section}>
+        <EmptyState icon="keypad-outline" title={notice.title} body={notice.body}
+            action={<Action label="Switch to Type" icon="keypad-outline" onPress={onType} />} />
     </View>;
 }
 
@@ -137,8 +136,6 @@ function statusLine(c: Conversation): string {
 const createStyles = (t: AppTheme) => StyleSheet.create({
     section: { flex: 1, gap: t.spacing.md, paddingBottom: t.spacing.sm },
     centered: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: t.spacing.md, paddingHorizontal: t.spacing.md },
-    restingTitle: { fontSize: t.typography.sizes.h1, letterSpacing: t.typography.tracking.display, color: t.colors.textPrimary, fontWeight: t.typography.weight.medium, textAlign: 'center' },
-    restingBody: { fontSize: t.typography.sizes.body, color: t.colors.textSecondary, lineHeight: t.layout.lineHeight, textAlign: 'center', maxWidth: t.layout.emptyMax },
     status: { minHeight: t.layout.touch, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: t.spacing.sm },
     controls: { flexDirection: 'row', alignItems: 'center', gap: t.spacing.sm },
     grow: { flex: 1 },

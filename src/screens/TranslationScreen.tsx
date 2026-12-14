@@ -5,12 +5,11 @@ import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
 import { useAppTheme } from '../theme/ThemeContext';
 import { useTranslation } from '../hooks/useTranslation';
-import { ErrorNote, IconButton } from '../components/Controls';
+import { Busy, ErrorNote, IconButton } from '../components/Controls';
 import { SettingsModal } from '../components/SettingsModal';
 import { ConversationMode, TypeOnlyNotice } from '../components/ConversationMode';
 import { Conversation } from '../components/Conversation';
 import { LanguagePicker } from '../components/LanguagePicker';
-import { ListeningPulse } from '../components/ListeningPulse';
 import { getLanguage, typeOnlyNotice } from '../config/languages';
 import { createStyles } from './translationStyles';
 import { PreferencesService } from '../services/preferencesService';
@@ -29,12 +28,8 @@ const MODES: { id: Mode; label: string; description: string; icon: IconName }[] 
     { id: 'type', label: 'Type', description: 'Type a message', icon: 'keypad-outline' },
 ];
 
-const STATUS: Record<string, string> = {
-    starting: 'Opening the microphone…',
-    listening: 'Listening',
-    translating: 'Translating…',
-    speaking: 'Reading the translation…',
-};
+/** A wait shorter than this is not worth a spinner. */
+const LOADING_DELAY_MS = 400;
 
 /** Mode switch, languages, then the chosen mode. Everything else lives in Settings. */
 export default function TranslationScreen() {
@@ -67,7 +62,15 @@ export default function TranslationScreen() {
     };
     const translation = useTranslation({ primaryLang: leftLang, secondaryLang: rightLang, autoSpeak, silenceWindowMs });
     // Every mode translates with the offline model, so load it now instead of making the first line wait for it.
-    useEffect(() => { void warmLlm(leftLang, rightLang); }, [leftLang, rightLang]);
+    // The load can take seconds, so it is shown; a quick one (already loaded, or no model for this pair) is not,
+    // because a spinner that flashes for a frame reads as a glitch.
+    const [loadingModel, setLoadingModel] = useState(false);
+    useEffect(() => {
+        let current = true;
+        const reveal = setTimeout(() => { if (current) setLoadingModel(true); }, LOADING_DELAY_MS);
+        void warmLlm(leftLang, rightLang).finally(() => { clearTimeout(reveal); if (current) setLoadingModel(false); });
+        return () => { current = false; clearTimeout(reveal); };
+    }, [leftLang, rightLang]);
     const left = getLanguage(leftLang)!;
     const right = getLanguage(rightLang)!;
     const canUse = translation.isReady && translation.isConfigured;
@@ -152,7 +155,10 @@ export default function TranslationScreen() {
         <KeyboardAvoidingView style={styles.shell} behavior="padding">
             {!immersive && <View style={styles.header}>{modes}</View>}
             <View style={styles.workspace}>
-                {!(mode === 'type' && keyboardOpen) && !immersive && <View style={styles.sidebar}>{languages}</View>}
+                {!(mode === 'type' && keyboardOpen) && !immersive && <View style={styles.sidebar}>
+                    {languages}
+                    {loadingModel && <Busy label="Loading the translator…" />}
+                </View>}
                 <View style={styles.main}>
                     {mode !== 'type' ? <View style={styles.conversation}>
                         {unspoken ? <TypeOnlyNotice notice={unspoken} onType={() => setMode('type')} />
@@ -160,14 +166,14 @@ export default function TranslationScreen() {
                                 onActiveChange={setConversationActive} onSetup={() => void openSettings()} />}
                     </View> : <>
                         <View style={styles.conversation}>
-                            <Conversation entries={translation.transcripts} currentText={translation.currentText} preview={translation.preview} busy={busy} configured={translation.isConfigured}
+                            <Conversation entries={translation.transcripts} currentText={translation.currentText} preview={translation.preview} busy={busy} configured={translation.isConfigured} checking={translation.checking}
                                 emptyText="Type in either language." onSetup={() => void openSettings()} onReplay={translation.replay} onRetry={translation.retry} />
                         </View>
                         {!!translation.error && <ErrorNote message={translation.error} onDismiss={translation.dismissError} />}
                         <View style={styles.controls}>
-                            {busy && <View style={styles.status} accessibilityLiveRegion="polite">
-                                {translation.status === 'listening' && <ListeningPulse />}
-                                <Text style={styles.caption}>{STATUS[translation.status]}</Text>
+                            {/* Type never opens the microphone; the only thing it does on its own is read a line aloud. */}
+                            {translation.status === 'speaking' && <View style={styles.status} accessibilityLiveRegion="polite">
+                                <Text style={styles.caption}>Reading the translation aloud</Text>
                             </View>}
                             {typing}
                         </View>

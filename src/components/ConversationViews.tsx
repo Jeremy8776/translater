@@ -32,7 +32,9 @@ function OneWay(props: Props & { heard: string; reader: string }) {
     return <ScrollView ref={list} style={styles.history} contentContainerStyle={styles.halfBody} onContentSizeChange={() => list.current?.scrollToEnd({ animated: true })}>
         {heard.map((entry, index) => <View key={entry.id} style={styles.line}>
             {/* The wearer's own line: kept small and readable, so a wrong voice match is seen, not lost. */}
-            <Text style={wearer(entry) ? styles.original : index === heard.length - 1 && !liveOriginal ? styles.latest : styles.earlier}>{entry.status === 'complete' ? entry.translated : '…'}</Text>
+            {entry.status === 'complete'
+                ? <Text style={wearer(entry) ? styles.original : index === heard.length - 1 && !liveOriginal ? styles.latest : styles.earlier}>{entry.translated}</Text>
+                : <Text style={styles.pending}>Translating…</Text>}
             <Text style={styles.original}>{wearer(entry) ? `Your voice, not played · ${entry.original}` : entry.original}</Text>
         </View>)}
         {!!liveOriginal && <View style={styles.line} accessibilityLiveRegion="polite">
@@ -56,6 +58,7 @@ const createStyles = (t: AppTheme) => {
         forming: { ...reading, color: t.colors.accent, opacity: t.opacity.live },
         // The words as spoken, in the speaker's language, beneath each translation.
         original: { fontSize: t.typography.sizes.small, color: t.colors.textSecondary, lineHeight: t.layout.lineHeight },
+        pending: { fontSize: t.typography.sizes.body, lineHeight: t.layout.lineHeight, color: t.colors.textSecondary },
         formingOriginal: { color: t.colors.accent, opacity: t.opacity.muted },
     });
 };

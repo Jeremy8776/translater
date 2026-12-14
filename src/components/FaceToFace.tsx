@@ -4,7 +4,6 @@ import { useAppTheme } from '../theme/ThemeContext';
 import { AppTheme } from '../theme/theme';
 import { Action, IconButton } from './Controls';
 import { ListeningPulse } from './ListeningPulse';
-import { StatusTicker } from './StatusTicker';
 import { FaceHalf } from './FaceHalf';
 import { useConversation } from '../hooks/useConversation';
 import { Side } from '../services/faceLayout';
@@ -16,8 +15,6 @@ interface Props {
     conversation: ReturnType<typeof useConversation>;
     selfLanguage: string; otherLanguage: string;
     speakerAllowed: boolean;
-    /** One line of status, worded by ConversationMode; shown only while the conversation starts. */
-    status: string;
     onSetup: () => void;
 }
 
@@ -65,9 +62,12 @@ export function FaceToFace(props: Props) {
                 <Text accessibilityRole="alert" numberOfLines={2} style={styles.error}>{conversation.error}</Text>
                 <Action compact secondary label="Settings" onPress={props.onSetup} />
                 <IconButton label="Dismiss error" icon="close" onPress={conversation.dismissError} />
+            </> : conversation.starting ? <>
+                {/* As in Listen and Speaker, the start button itself says the microphone is being opened. */}
+                <View style={styles.grow}><Action disabled loading label="Getting ready…" onPress={() => undefined} /></View>
             </> : active ? <>
-                {conversation.listening && <ListeningPulse />}
-                <View style={styles.grow}>{conversation.starting && <StatusTicker text={props.status} style={styles.caption} />}</View>
+                <ListeningPulse />
+                <View style={styles.grow} />
                 <Action compact secondary label="End" icon="stop" accessibilityLabel="End conversation" onPress={() => void conversation.stop()} />
             </> : <>
                 <View style={styles.grow}><Action label="Start conversation" icon="mic-outline" onPress={() => void conversation.start()} /></View>
@@ -83,6 +83,5 @@ const createStyles = (t: AppTheme) => StyleSheet.create({
     // The line between the halves: controls both people can reach, with no rules drawn.
     strip: { minHeight: t.layout.touch + t.spacing.md, flexDirection: 'row', alignItems: 'center', gap: t.spacing.sm, paddingHorizontal: t.spacing.md, paddingVertical: t.spacing.xs },
     grow: { flex: 1 },
-    caption: { fontSize: t.typography.sizes.small, color: t.colors.textSecondary },
     error: { flex: 1, fontSize: t.typography.sizes.small, color: t.colors.error, lineHeight: t.layout.lineHeight },
 });

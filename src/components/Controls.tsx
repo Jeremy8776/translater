@@ -55,6 +55,35 @@ export function ErrorNote({ message, onDismiss, action, onAction }: { message: s
 }
 
 /**
+ * Something is being prepared and the person should wait: a small spinner and what is happening, in words.
+ * One shape for every wait (checking, loading the translator, opening the microphone), so a pause never
+ * looks like a fault. Announced politely to screen readers.
+ */
+export function Busy({ label }: { label: string }) {
+    const { theme } = useAppTheme();
+    const styles = createStyles(theme);
+    return <View style={styles.busy} accessible accessibilityRole="progressbar" accessibilityLabel={label} accessibilityLiveRegion="polite">
+        <ActivityIndicator size="small" color={theme.colors.accent} />
+        <Text style={styles.busyText}>{label}</Text>
+    </View>;
+}
+
+/**
+ * What a screen shows before there is anything in it: an icon for what the mode does, an optional title,
+ * one sentence, and at most one action. Every mode and setup screen uses it, so they read as one app.
+ */
+export function EmptyState({ icon, title, body, action }: { icon?: Icon; title?: string; body: string; action?: React.ReactNode }) {
+    const { theme } = useAppTheme();
+    const styles = createStyles(theme);
+    return <View style={styles.empty}>
+        {!!icon && <View style={styles.emptyIcon}><Ionicons name={icon} size={theme.layout.icon * 1.5} color={theme.colors.accent} /></View>}
+        {!!title && <Text accessibilityRole="header" style={styles.emptyTitle}>{title}</Text>}
+        <Text style={styles.emptyBody}>{body}</Text>
+        {action}
+    </View>;
+}
+
+/**
  * Native Modal supplies focus isolation and Android back dismissal; content remains scrollable with the keyboard.
  * `page` fills the screen on the app background with no scrim, so the system bar areas keep the
  * same colour as every other screen. Without it the sheet floats over a dimmed screen.
@@ -113,6 +142,12 @@ const createStyles = (t: AppTheme) => StyleSheet.create({
     pressed: { opacity: t.opacity.pressed },
     error: { flexDirection: 'row', alignItems: 'center', gap: t.spacing.sm, borderWidth: t.layout.stroke, borderColor: t.colors.error, borderRadius: t.borderRadius.md, paddingLeft: t.spacing.md },
     errorText: { flex: 1, fontSize: t.typography.sizes.small, color: t.colors.error, lineHeight: t.layout.lineHeight, paddingVertical: t.spacing.sm },
+    busy: { minHeight: t.layout.touch, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: t.spacing.sm },
+    busyText: { fontSize: t.typography.sizes.small, color: t.colors.textSecondary },
+    empty: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: t.spacing.md, paddingHorizontal: t.spacing.lg },
+    emptyIcon: { width: t.layout.touch * 1.5, height: t.layout.touch * 1.5, borderRadius: t.borderRadius.round, backgroundColor: t.colors.accentSoft, alignItems: 'center', justifyContent: 'center' },
+    emptyTitle: { fontSize: t.typography.sizes.h2, letterSpacing: t.typography.tracking.title, color: t.colors.textPrimary, fontWeight: t.typography.weight.medium, textAlign: 'center' },
+    emptyBody: { fontSize: t.typography.sizes.body, color: t.colors.textSecondary, lineHeight: t.layout.lineHeight, textAlign: 'center', maxWidth: t.layout.emptyMax },
     iconButton: { minWidth: t.layout.touch, minHeight: t.layout.touch, alignItems: 'center', justifyContent: 'center', borderRadius: t.borderRadius.md },
     avoider: { flex: 1, backgroundColor: t.colors.overlay },
     pageAvoider: { backgroundColor: t.colors.background },

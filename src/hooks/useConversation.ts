@@ -62,7 +62,8 @@ export function useConversation(options: ConversationOptions) {
     /** True when the room is too quiet for recognition to work; see RoomLevel. */
     const [quiet, setQuiet] = useState(false);
     const roomLevel = useRef(new RoomLevel()).current;
-    const [available, setAvailable] = useState(false);
+    /** Whether offline speech is set up; null while the phone is still being checked, so no screen claims it is missing. */
+    const [available, setAvailable] = useState<boolean | null>(null);
     const [input, setInput] = useState<{ name: string; phoneMicrophone: boolean } | null>(null);
     /** Uncommitted recognition text; short phrases otherwise show nothing until the speaker pauses. */
     const [hearing, setHearing] = useState('');
@@ -296,7 +297,7 @@ export function useConversation(options: ConversationOptions) {
 
     useEffect(() => {
         mounted.current = true;
-        const check = () => void service.ready().then(ready => { if (mounted.current) setAvailable(ready); }).catch(() => undefined);
+        const check = () => void service.ready().then(ready => { if (mounted.current) setAvailable(ready); }).catch(() => { if (mounted.current) setAvailable(false); });
         check();
         const unsubscribe = RecognitionInstallService.onInstalled(check);
         const subscription = AppState.addEventListener('change', state => {

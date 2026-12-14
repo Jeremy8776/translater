@@ -4,10 +4,12 @@ import { TranscriptEntry } from '../hooks/useTranslation';
 import { PreviewLine } from '../services/typingPreview';
 import { useAppTheme } from '../theme/ThemeContext';
 import { AppTheme } from '../theme/theme';
-import { Action, IconButton } from './Controls';
+import { Action, Busy, EmptyState, IconButton } from './Controls';
 
 interface Props {
     entries: TranscriptEntry[]; currentText: string; busy: boolean; configured: boolean;
+    /** The packs are still being checked: show that, not a request to download them. */
+    checking: boolean;
     /** One line shown before anything is said or typed. */
     emptyText: string;
     /** The translation of the message still in the field. The field itself shows the original. */
@@ -27,10 +29,12 @@ export function Conversation(props: Props) {
     const atBottom = useRef(true);
     const count = useRef(props.entries.length);
 
-    if (!props.entries.length && !props.currentText && !props.preview) return <View style={styles.empty}>
-        <Text style={styles.emptyText}>{props.configured ? props.emptyText : 'Download a translation pack in Settings to translate.'}</Text>
-        {!props.configured && <Action label="Open settings" icon="settings-outline" onPress={props.onSetup} />}
-    </View>;
+    if (!props.entries.length && !props.currentText && !props.preview) {
+        if (props.checking) return <View style={styles.empty}><Busy label="Checking translation packs…" /></View>;
+        if (!props.configured) return <EmptyState icon="cloud-download-outline" title="Download a translation pack" body="Translation runs on this phone. Download a pack once in Settings."
+            action={<Action label="Open settings" icon="settings-outline" onPress={props.onSetup} />} />;
+        return <EmptyState icon="chatbubbles-outline" body={props.emptyText} />;
+    }
 
     return <FlatList ref={list} data={props.entries} keyExtractor={entry => entry.id} contentContainerStyle={styles.list} showsVerticalScrollIndicator={false}
         style={styles.container}
@@ -48,7 +52,7 @@ export function Conversation(props: Props) {
             <View style={styles.row}>
                 {item.status === 'complete'
                     ? <Text selectable style={styles.translated}>{item.translated}</Text>
-                    : <Text accessibilityLiveRegion="polite" style={styles.pending}>{item.status === 'failed' ? 'Not translated' : 'Translating'}</Text>}
+                    : <Text accessibilityLiveRegion="polite" style={styles.pending}>{item.status === 'failed' ? 'Not translated' : 'Translating…'}</Text>}
                 {item.status === 'complete' && <IconButton label={'Read translation: ' + item.translated} icon="volume-medium-outline" disabled={props.busy} onPress={() => props.onReplay(item)} />}
             </View>
             <Text selectable style={styles.original}>{item.original}</Text>
@@ -66,7 +70,6 @@ export function Conversation(props: Props) {
 const createStyles = (t: AppTheme) => StyleSheet.create({
     container: { flex: 1, minHeight: 0 },
     empty: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: t.spacing.md, paddingHorizontal: t.spacing.md },
-    emptyText: { fontSize: t.typography.sizes.body, color: t.colors.textSecondary, lineHeight: t.layout.lineHeight, textAlign: 'center', maxWidth: t.layout.emptyMax },
     list: { gap: t.spacing.xl, paddingVertical: t.spacing.lg },
     // No cards and no labels. A hairline marks your own lines and the translation carries the weight.
     entry: { gap: t.spacing.xs, paddingLeft: t.spacing.md, borderLeftWidth: t.layout.stroke * 2, borderLeftColor: t.colors.transparent },
