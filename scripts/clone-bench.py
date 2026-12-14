@@ -41,13 +41,17 @@ def pick(model: Path, stem: str) -> str:
     return found
 
 
-def build(engine: str, model: Path, vocoder: Path | None, threads: int) -> sherpa_onnx.OfflineTts:
+def build(engine: str, model: Path, vocoder: Path | None, threads: int, english: str = "") -> sherpa_onnx.OfflineTts:
     if engine == "zipvoice":
         if vocoder is None:
             raise SystemExit("ZipVoice needs --vocoder (vocos_24khz.onnx).")
+        # The model's own lexicon is Chinese only; English came from espeak-ng, which sherpa-onnx 2.x dropped.
+        # Without --lexicon an English clip's transcript reads as almost no sounds, and since ZipVoice sizes
+        # each line from the clip's seconds per sound, every line comes out 20 to 50 times too long.
+        lexicons = ",".join(item for item in (first(model, "lexicon.txt"), english) if item)
         config = sherpa_onnx.OfflineTtsModelConfig(zipvoice=sherpa_onnx.OfflineTtsZipvoiceModelConfig(
             tokens=str(model / "tokens.txt"), encoder=pick(model, "encoder"), decoder=pick(model, "decoder"),
-            vocoder=str(vocoder), data_dir=first(model, "espeak-ng-data"), lexicon=first(model, "lexicon.txt")),
+            vocoder=str(vocoder), data_dir=first(model, "espeak-ng-data"), lexicon=lexicons),
             num_threads=threads)
     else:
         config = sherpa_onnx.OfflineTtsModelConfig(pocket=sherpa_onnx.OfflineTtsPocketModelConfig(
@@ -88,6 +92,7 @@ def main() -> None:
     parser.add_argument("--threads", default="2,4")
     parser.add_argument("--languages", default="")
     parser.add_argument("--repeats", type=int, default=2)
+    parser.add_argument("--lexicon", type=Path, help="English lexicon for ZipVoice (Kokoro's lexicon-us-en.txt); needed for an English clip")
     parser.add_argument("--label", default="", help="Sample folder name; defaults to the clip's name")
     parser.add_argument("--out", type=Path, default=ROOT / ".local" / "tts-samples" / "cloning")
     args = parser.parse_args()
@@ -104,7 +109,8 @@ def main() -> None:
     for index, threads in enumerate(int(value) for value in args.threads.split(",")):
         before = process.memory_info().rss
         began = time.perf_counter()
-        tts = build(args.engine, args.model, args.vocoder, threads)
+        tts = build(args.engine, args.model, args.vocoder, threads,
+                    _bench.english_lexicon(args.model, args.lexicon, folder) if args.engine == "zipvoice" else "")
         loaded = time.perf_counter() - began
         if index == 0:
             print(f"  {tts.sample_rate} Hz, loaded in {loaded:.2f} s, "
