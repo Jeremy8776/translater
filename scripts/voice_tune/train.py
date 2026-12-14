@@ -1,6 +1,7 @@
 """Stage 2, step 4: fine-tune the shipped Matcha zh-en voice on the kept lines in Jeremy's voice.
 
-  .local/venv-gpu/Scripts/python scripts/voice_tune/train.py --steps 6000 --save-every 1000
+  .local/venv-gpu/Scripts/python scripts/voice_tune/train.py --steps 4000 --save-every 500 \
+      --kept kept-v2.jsonl --name v2
 
 Starts from pytorch_model_sherpa.bin, the checkpoint check_start.py proved identical to the phone's
 model-steps-3.onnx. Same loss as icefall's recipe (duration + prior + flow matching), same optimiser
@@ -28,13 +29,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import matcha_kit as kit  # noqa: E402
 
 WORK = kit.LOCAL / "voice-tune"
-EXP = WORK / "exp"
 SAMPLES = kit.LOCAL / "tts-samples" / "voice-tune"
 
 
-def features(rows: list[dict]) -> list[dict]:
-    """Mel for every kept clip, cached in features.pt (keyed by clip path) so restarts are quick."""
-    cache_path = WORK / "features.pt"
+def features(rows: list[dict], cache_path: Path) -> list[dict]:
+    """Mel for every kept clip, cached (keyed by clip path) so restarts are quick."""
     cache = torch.load(str(cache_path)) if cache_path.exists() else {}
     for row in rows:
         if row["wav"] not in cache:
@@ -108,12 +107,16 @@ def main() -> None:
     parser.add_argument("--max-frames", type=int, default=24000, help="Mel frames per batch (62.5 a second)")
     parser.add_argument("--lr", type=float, default=1e-4)
     parser.add_argument("--resume", action="store_true")
+    parser.add_argument("--kept", default="kept.jsonl", help="Kept lines inside .local/voice-tune")
+    parser.add_argument("--name", default="", help="Run name: checkpoints in exp-NAME, samples in NAME-step-N")
     args = parser.parse_args()
+    exp = WORK / (f"exp-{args.name}" if args.name else "exp")
+    prefix = f"{args.name}-" if args.name else ""
 
     device = "cuda"
     rng = random.Random(14122026)
-    rows = [json.loads(line) for line in (WORK / "kept.jsonl").read_text(encoding="utf-8").splitlines()]
-    items = features(rows)
+    rows = [json.loads(line) for line in (WORK / args.kept).read_text(encoding="utf-8").splitlines()]
+    items = features(rows, WORK / f"features{prefix and '-' + args.name}.pt")
     rng.shuffle(items)
     keep_back = min(60, len(items) // 20)
     held, train = items[:keep_back], items[keep_back:]
@@ -123,9 +126,9 @@ def main() -> None:
     hours = sum(r["mel"].shape[1] for r in train) * kit.HOP / kit.SAMPLE_RATE / 3600
     print(f"{len(train)} training lines ({hours:.2f} h), {len(held)} held out", flush=True)
 
-    EXP.mkdir(parents=True, exist_ok=True)
+    exp.mkdir(parents=True, exist_ok=True)
     start = 0
-    saved = sorted(EXP.glob("step-*.pt"))
+    saved = sorted(exp.glob("step-*.pt"))
     if args.resume and saved:
         model = kit.load_model(saved[-1], device)
         state = torch.load(str(saved[-1]), map_location="cpu", weights_only=False)
@@ -140,7 +143,7 @@ def main() -> None:
     vocoder = kit.Vocoder()
     if start == 0:
         print(f"step 0: held-out loss {held_out_loss(model, held, device):.4f}", flush=True)
-        render(model, tests, vocoder, SAMPLES / "step-00000", device)
+        render(model, tests, vocoder, SAMPLES / f"{prefix}step-00000", device)
 
     step, began = start, time.perf_counter()
     while step < args.steps:
@@ -157,10 +160,10 @@ def main() -> None:
                 print(f"step {step}  loss {loss.item():.3f}  {parts}  {(time.perf_counter() - began) / (step - start):.2f} s/step",
                       flush=True)
             if step % args.save_every == 0 or step == args.steps:
-                path = EXP / f"step-{step:05d}.pt"
+                path = exp / f"step-{step:05d}.pt"
                 torch.save({"model": model.state_dict(), "optimiser": optimiser.state_dict(), "step": step}, str(path))
                 print(f"step {step}: held-out loss {held_out_loss(model, held, device):.4f}, saved {path.name}", flush=True)
-                render(model, tests, vocoder, SAMPLES / f"step-{step:05d}", device)
+                render(model, tests, vocoder, SAMPLES / f"{prefix}step-{step:05d}", device)
             if step >= args.steps:
                 break
     print("done", flush=True)

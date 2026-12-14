@@ -1,6 +1,6 @@
 """Stage 2, step 3b: keep only generated lines that say what they should, at a sane pace.
 
-  .local/venv-tts/Scripts/python scripts/voice_tune/filter_audio.py
+  .local/venv-tts/Scripts/python scripts/voice_tune/filter_audio.py --audio audio24-v2 --kept kept-v2.jsonl
 
 Reads .local/voice-tune/text/tokens.jsonl (line order = audio file number) and audio24/*.wav. SenseVoice
 reads each clip back; the text and the reading are compared as toneless pinyin syllables, so a homophone
@@ -8,6 +8,7 @@ reads each clip back; the text and the reading are compared as toneless pinyin s
 most 10%, the pace is 2.5 to 8 syllables a second, and sherpa gave at least one token. Writes kept.jsonl
 with the text, the phone's token IDs and the clip path, plus a summary.
 """
+import argparse
 import json
 from pathlib import Path
 
@@ -36,13 +37,17 @@ def edit_distance(a: list[str], b: list[str]) -> int:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--audio", default="audio24", help="Clip folder inside .local/voice-tune")
+    parser.add_argument("--kept", default="kept.jsonl", help="Output file inside .local/voice-tune")
+    args = parser.parse_args()
     model = next(f for f in ASR.glob("*.onnx"))
     asr = sherpa_onnx.OfflineRecognizer.from_sense_voice(model=str(model), tokens=str(ASR / "tokens.txt"),
                                                          language="zh", use_itn=False, num_threads=8)
     rows = [json.loads(line) for line in (WORK / "text" / "tokens.jsonl").read_text(encoding="utf-8").splitlines()]
     kept, reasons, seconds = [], {"missing": 0, "no tokens": 0, "words": 0, "pace": 0}, 0.0
     for index, row in enumerate(rows):
-        path = WORK / "audio24" / f"{index:05d}.wav"
+        path = WORK / args.audio / f"{index:05d}.wav"
         if not path.exists():
             reasons["missing"] += 1
             continue
@@ -65,7 +70,7 @@ def main() -> None:
         seconds += len(audio) / rate
         kept.append({"index": index, "text": row["text"], "ids": row["ids"], "wav": str(path.relative_to(ROOT)),
                      "error": round(error, 3), "pace": round(pace, 2)})
-    with (WORK / "kept.jsonl").open("w", encoding="utf-8") as out:
+    with (WORK / args.kept).open("w", encoding="utf-8") as out:
         for row in kept:
             out.write(json.dumps(row, ensure_ascii=False) + "\n")
     paces = np.array([row["pace"] for row in kept])
