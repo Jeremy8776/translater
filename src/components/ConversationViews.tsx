@@ -72,22 +72,27 @@ export function ListenView(props: Props) {
     </ScrollView>;
 }
 
-const createStyles = (t: AppTheme) => StyleSheet.create({
-    split: { flex: 1, gap: t.spacing.sm },
-    half: { flex: 1, minHeight: 0, gap: t.spacing.sm },
-    history: { flex: 1 },
-    // Your own words as heard: small, along the edge nearest you, above a hairline from the conversation.
-    own: { fontSize: t.typography.sizes.small, color: t.colors.textSecondary, lineHeight: t.layout.lineHeight, paddingTop: t.spacing.sm, paddingHorizontal: t.spacing.xs, borderTopWidth: t.layout.stroke, borderColor: t.colors.border },
-    ownLive: { color: t.colors.accent },
-    flipped: { transform: [{ rotate: '180deg' }] },
-    halfBody: { gap: t.spacing.lg, paddingVertical: t.spacing.md, paddingHorizontal: t.spacing.xs },
-    divider: { height: t.layout.stroke, backgroundColor: t.colors.border },
-    line: { gap: t.spacing.xs },
-    latest: { fontSize: t.typography.sizes.speech, letterSpacing: t.typography.tracking.title, color: t.colors.textPrimary, lineHeight: t.spacing.xl + t.spacing.xs },
-    earlier: { fontSize: t.typography.sizes.speech, letterSpacing: t.typography.tracking.title, color: t.colors.textSecondary, lineHeight: t.spacing.xl + t.spacing.xs },
-    // Still being spoken: the accent colour marks it as live, and the trailing ellipsis as unfinished.
-    forming: { fontSize: t.typography.sizes.speech, letterSpacing: t.typography.tracking.title, color: t.colors.accent, lineHeight: t.spacing.xl + t.spacing.xs, opacity: 0.8 },
-    // The words as spoken, in the speaker's language, beneath each translation.
-    original: { fontSize: t.typography.sizes.small, color: t.colors.textSecondary, lineHeight: t.layout.lineHeight },
-    formingOriginal: { color: t.colors.accent, opacity: 0.6 },
-});
+const createStyles = (t: AppTheme) => {
+    // The translated line, read across a table. Title tracking and a 1.3 line height packed it into a dense
+    // block on the S24, so it gets lead tracking and a 1.4 line height to read as separate lines of speech.
+    const reading = { fontSize: t.typography.sizes.speech, letterSpacing: t.typography.tracking.lead, lineHeight: Math.round(t.typography.sizes.speech * 1.4) };
+    return StyleSheet.create({
+        split: { flex: 1, gap: t.spacing.md },
+        half: { flex: 1, minHeight: 0, gap: t.spacing.sm },
+        history: { flex: 1 },
+        // Your own words as heard: small, along the edge nearest you, above a hairline from the conversation.
+        own: { fontSize: t.typography.sizes.small, color: t.colors.textSecondary, lineHeight: t.layout.lineHeight, paddingTop: t.spacing.sm, paddingHorizontal: t.spacing.md, borderTopWidth: t.layout.stroke, borderColor: t.colors.border },
+        ownLive: { color: t.colors.accent },
+        flipped: { transform: [{ rotate: '180deg' }] },
+        halfBody: { gap: t.spacing.xl, paddingVertical: t.spacing.lg, paddingHorizontal: t.spacing.md },
+        divider: { height: t.layout.stroke, backgroundColor: t.colors.border },
+        line: { gap: t.spacing.sm },
+        latest: { ...reading, color: t.colors.textPrimary },
+        earlier: { ...reading, color: t.colors.textSecondary },
+        // Still being spoken: the accent colour marks it as live, and the trailing ellipsis as unfinished.
+        forming: { ...reading, color: t.colors.accent, opacity: 0.8 },
+        // The words as spoken, in the speaker's language, beneath each translation.
+        original: { fontSize: t.typography.sizes.small, color: t.colors.textSecondary, lineHeight: t.layout.lineHeight },
+        formingOriginal: { color: t.colors.accent, opacity: 0.6 },
+    });
+};
