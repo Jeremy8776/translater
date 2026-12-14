@@ -424,3 +424,55 @@ Recommendation: do not build it yet. Test Speaker mode at each pause first. If t
 what bothers Jeremy, the cheaper variant to measure next is committing at a comma or a short pause
 only, which needs no extra calls. Revisit agreement only if that is not enough, and only with a rule
 that holds back a verb until a time word has had a chance to arrive.
+
+## Speaker mode a phrase at a time, measured, 14 December 2026
+
+Jeremy wants Speaker mode to play "as I am speaking", with only a small delay. Question: what do
+phrase-sized translations give, against whole lines?
+
+First finding: the app already does this. With SenseVoice, `RollingRecognizer` re-decodes every 0.5 s
+and `RollingCommit` releases text at each comma and full stop. Speaker mode therefore already translates
+a phrase at a time, not a sentence at a time. The 180 recorded lines in the bench are those pieces, so
+only 43 of the 210 lines split any further.
+
+Method: `scripts/PhrasePrompts.java` cuts each line at its commas and sentence marks, joins a piece of
+three words or fewer ending in a comma to the next one (as the session does), and gives each phrase the
+app's prompt with the two phrases before it as context. `scripts/phrase-bench-desktop.py` translates
+them with the app's file, then models the timing on the phone. Whole lines are the baseline rows of the
+agreement run. Rows: `.local/bench/translator-device/2026-12-14-1322-en-speaker-phrases-desktop.tsv`.
+
+The timing is a model, with these figures:
+
+- Speech at 2.5 English words a second (assumed).
+- A phrase is ready 0.75 s after its comma (rolling decodes) and 0.4 s after the end of a line.
+- NPU time from the phone bench. 0.44 s to the first audio (a published figure, not measured on the S24).
+- Chinese audio takes 0.49 s plus 0.296 s a character. This was fitted to 76 Chinese playback marks in
+  the S24 recordings. It is about 3.4 characters a second.
+
+| | Phrases | Whole lines |
+| --- | --- | --- |
+| NPU time per line | 539 ms | 513 ms (1.05 times) |
+| Audio starts after the words end, median (90th) | 1.4 s (2.2 s) | 1.3 s (1.6 s) |
+| First audio, on the 43 lines that split | 1.9 s earlier, median (up to 4.5 s) | |
+| Lines with a clear new error | 2 of 210 | |
+
+All 43 changed lines were read. The two errors: one context leak ("Yeah, hi, it's not too bad
+actually," took on 好了，大家，趁不冷赶紧吃吧 from the line before; the session's `repeatsEarlier`
+check may catch it), and one tense ("I'm driving in the morning," as 早上我正在开车). Phrases also
+cut some lines into stiff pieces ("I think." as 我认为。 on its own, "tonight." as 今晚。) that are
+still correct.
+
+The real limit is the voice, not the translation. Jeremy's English becomes 1.53 Chinese characters a
+word, so at 2.5 words a second the phone must say about 3.8 characters a second. It says about 3.4, plus
+about 0.5 s for each utterance. Over 30 scripted lines spoken back to back, the model fell 13 s behind
+with whole lines and 30 s with phrases, because each phrase adds that fixed cost. The model leaves out
+the output queue, which joins waiting lines and speeds up to 1.5 times. So the real lag is smaller, but
+it still grows in a long monologue.
+
+Holding the phone near his mouth helps. His voice reaches the microphones far louder than the room, and
+the phone's own speaker is no nearer than before, so the echo is quieter compared with his voice. It
+does not solve the echo: the phone plays while he talks, and the microphones still hear it.
+
+Recommendation: keep phrase-at-a-time (it costs nothing extra and makes few errors). Do not add
+agreement. To keep up in real time, measure the voice next: a faster Chinese rate while he holds, and
+joining phrases while one is still playing.
