@@ -73,10 +73,16 @@ Two one-minute `family-casual` trials through the PC speakers, earbuds connected
     Settings step. It now deletes the old dump before each one, and notes the bottom action slot before
     starting (End conversation takes that slot). Verified with a face to face `listen-zh` trial: the
     recording closed on its own and the pull left nothing on the phone.
-  - The echo delay from channel 3 to the microphones is not settled. Cross-correlation over 2 s
-    stretches gave weak peaks (0.02 to 0.11), most often near 120 ms, but ranging from 5 to 420 ms.
-    The desktop conversation was playing at the same time. Step B (echo only, nobody speaking) is the
-    clean measurement.
+  - Settled 14/12/2026: **the echo reaches the microphones about 119 ms after channel 3 places it.**
+    A `-Reactive` face to face trial (`face-zh`) leaves stretches where only the phone speaks, since the
+    PC waits for each translation. In all eight such stretches GCC-PHAT (`scripts/echo-delay.py`) peaks
+    at 117.5 to 120.6 ms on both microphones. Plain correlation stays weak (0.05 to 0.26, sign varies),
+    which points to reverberation and Samsung's processing, not to a wrong delay. So the replay desk
+    work must shift channel 3 by about 119 ms. In the app, the reference reaches AEC3 with a 30 ms lead
+    (`ReferenceQueue.LEAD_NANOS`); whether AEC3's own delay estimator covers the rest is a question for
+    the desk work, and nothing changes in the app until then.
+  - Step B needs no build change: a `-Reactive` face to face trial gives echo-only stretches between
+    the PC's lines.
 
 ## The session
 
