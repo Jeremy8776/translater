@@ -35,6 +35,30 @@ Best take so far: `.local/voice-clips/jeremy-48k.wav` (the sentence below), `--e
 
 > I got back from the market about an hour ago, and honestly, the queue for fresh bread was so long I nearly gave up and went home.
 
+## Stage 1: larger generators on the RTX 3090, 14 December 2026
+
+Same cleaned clip (`jeremy-enhanced-48k.wav`), the three Chinese `LINES`. GPU engines run through
+`scripts/gpu-clone-bench.py`: CosyVoice in `.local/venv-gpu` (Python 3.12, torch 2.8 cu128), IndexTTS 2 in
+its own uv environment (`.local/gpu-code/index-tts/.venv`, Python 3.11), code cloned to `.local/gpu-code/`.
+Side-by-side page: `.local/tts-samples/cloning/compare-2026-12-14.html`. SenseVoice read every take back
+with the right words, apart from the name Daniel.
+
+| Generator | Size | Speed (wall time / speech) | Long line length |
+| --- | --- | --- | --- |
+| ZipVoice distill fp32, 8 / 16 / 32 steps (CPU, sherpa-onnx, 8 threads) | 492 MB | 2.5 to 3, 5 to 5.6, 8.6 to 20 | 2.5 to 2.8 s (copies his fast pace) |
+| CosyVoice 3 0.5B, with transcript or voice only (GPU fp32) | 4.2 GB | 0.56 to 0.72 | 4.1 to 4.3 s |
+| CosyVoice 2 0.5B, with transcript or voice only (GPU fp32) | 2.9 GB | 0.54 to 0.70 | 4.0 to 5.5 s |
+| IndexTTS 2 (GPU fp16) | 5.5 GB plus about 3 GB fetched on first run | 1.0 to 1.2 | 3.9 s |
+
+- The sherpa fp32 ZipVoice release (`sherpa-onnx-zipvoice-distill-zh-en-emilia.tar.bz2`, 635 MB) uses the
+  older file names (`text_encoder.onnx`, `fm_decoder.onnx`, `pinyin.raw`). It was rearranged into
+  `zipvoice-distill-fp32-zh-en-emilia` with the int8 model's `lexicon.txt`; the tokens are identical.
+- The GPU models speak at a normal Chinese pace from the same fast clip; ZipVoice keeps his 240 words a
+  minute.
+- At RTF 0.6, three hours of training audio takes about two hours of GPU time with CosyVoice.
+
+Jeremy's choice: pending.
+
 ## Next: make the voice on the PC, run it fast on the phone
 
 Live cloning on the phone cannot have both quality and speed. The plan instead:
