@@ -1,0 +1,170 @@
+"""Stage 2, step 4: fine-tune the shipped Matcha zh-en voice on the kept lines in Jeremy's voice.
+
+  .local/venv-gpu/Scripts/python scripts/voice_tune/train.py --steps 6000 --save-every 1000
+
+Starts from pytorch_model_sherpa.bin, the checkpoint check_start.py proved identical to the phone's
+model-steps-3.onnx. Same loss as icefall's recipe (duration + prior + flow matching), same optimiser
+(Adam, lr 1e-4), but token IDs come from sherpa itself (no blanks, as the phone feeds them) and mels are
+the vocoder's own features (matcha_kit.mel). The checkpoint's mel_mean and mel_std are kept, so the
+denormalisation baked into the exported model does not move.
+
+Every --save-every steps: a checkpoint in .local/voice-tune/exp, held-out loss, and the bench lines
+rendered through the phone's vocoder into .local/tts-samples/voice-tune/step-NNNNN, to choose by ear.
+Resumable with --resume (the newest checkpoint).
+"""
+import argparse
+import json
+import random
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+import soundfile as sf
+import torch
+import torchaudio
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import matcha_kit as kit  # noqa: E402
+
+WORK = kit.LOCAL / "voice-tune"
+EXP = WORK / "exp"
+SAMPLES = kit.LOCAL / "tts-samples" / "voice-tune"
+
+
+def features(rows: list[dict]) -> list[dict]:
+    """Mel for every kept clip, cached in features.pt (keyed by clip path) so restarts are quick."""
+    cache_path = WORK / "features.pt"
+    cache = torch.load(str(cache_path)) if cache_path.exists() else {}
+    for row in rows:
+        if row["wav"] not in cache:
+            audio, rate = sf.read(str(kit.ROOT / row["wav"]), dtype="float32", always_2d=True)
+            audio = torchaudio.functional.resample(torch.from_numpy(audio.mean(1)), rate, kit.SAMPLE_RATE)
+            cache[row["wav"]] = kit.mel(audio.numpy()).half()
+    torch.save(cache, str(cache_path))
+    return [dict(row, mel=cache[row["wav"]]) for row in rows]
+
+
+def batches(items: list[dict], max_frames: int, rng: random.Random):
+    """Length-sorted buckets of up to max_frames mel frames each, shuffled."""
+    order = sorted(items, key=lambda r: r["mel"].shape[1])
+    groups, current, frames = [], [], 0
+    for row in order:
+        length = row["mel"].shape[1]
+        if current and (len(current) + 1) * max(frames, length) > max_frames:
+            groups.append(current)
+            current, frames = [], 0
+        current.append(row)
+        frames = max(frames, length)
+    if current:
+        groups.append(current)
+    rng.shuffle(groups)
+    return groups
+
+
+def collate(group: list[dict], model, device: str) -> dict:
+    from model import fix_len_compatibility  # icefall's, on the path once the model is built
+
+    x_lengths = torch.tensor([len(r["ids"]) for r in group])
+    y_lengths = torch.tensor([r["mel"].shape[1] for r in group])
+    x = torch.zeros(len(group), int(x_lengths.max()), dtype=torch.long)
+    y = torch.zeros(len(group), kit.N_MELS, fix_len_compatibility(int(y_lengths.max())))
+    for i, r in enumerate(group):
+        x[i, : len(r["ids"])] = torch.tensor(r["ids"])
+        y[i, :, : r["mel"].shape[1]] = (r["mel"].float() - model.mel_mean.cpu()) / model.mel_std.cpu()
+    return {"x": x.to(device), "x_lengths": x_lengths.to(device), "y": y.to(device),
+            "y_lengths": y_lengths.to(device), "spks": None, "durations": None}
+
+
+@torch.no_grad()
+def held_out_loss(model, held: list[dict], device: str) -> float:
+    model.eval()
+    torch.manual_seed(0)
+    total, count = 0.0, 0
+    for group in batches(held, 6000, random.Random(0)):
+        losses = model.get_losses(collate(group, model, device))
+        total += sum(v.item() for v in losses.values()) * len(group)
+        count += len(group)
+    model.train()
+    return total / max(count, 1)
+
+
+@torch.no_grad()
+def render(model, tests: list[dict], vocoder, folder: Path, device: str) -> None:
+    model.eval()
+    folder.mkdir(parents=True, exist_ok=True)
+    torch.manual_seed(0)
+    for test in tests:
+        x = torch.tensor([test["ids"]], device=device)
+        out = model.synthesise(x, torch.tensor([x.shape[1]], device=device), n_timesteps=3, temperature=0.667)
+        sf.write(str(folder / f"{test['label']}.wav"), vocoder(out["mel"][0].cpu().numpy()), kit.SAMPLE_RATE)
+    model.train()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--steps", type=int, default=6000)
+    parser.add_argument("--save-every", type=int, default=1000)
+    parser.add_argument("--max-frames", type=int, default=24000, help="Mel frames per batch (62.5 a second)")
+    parser.add_argument("--lr", type=float, default=1e-4)
+    parser.add_argument("--resume", action="store_true")
+    args = parser.parse_args()
+
+    device = "cuda"
+    rng = random.Random(14122026)
+    rows = [json.loads(line) for line in (WORK / "kept.jsonl").read_text(encoding="utf-8").splitlines()]
+    items = features(rows)
+    rng.shuffle(items)
+    keep_back = min(60, len(items) // 20)
+    held, train = items[:keep_back], items[keep_back:]
+    if not train:
+        raise SystemExit("no training lines: run filter_audio.py first")
+    tests = [json.loads(line) for line in (WORK / "text" / "test-tokens.jsonl").read_text(encoding="utf-8").splitlines()]
+    hours = sum(r["mel"].shape[1] for r in train) * kit.HOP / kit.SAMPLE_RATE / 3600
+    print(f"{len(train)} training lines ({hours:.2f} h), {len(held)} held out", flush=True)
+
+    EXP.mkdir(parents=True, exist_ok=True)
+    start = 0
+    saved = sorted(EXP.glob("step-*.pt"))
+    if args.resume and saved:
+        model = kit.load_model(saved[-1], device)
+        state = torch.load(str(saved[-1]), map_location="cpu", weights_only=False)
+        start = state["step"]
+    else:
+        model = kit.load_model(kit.WEIGHTS / "pytorch_model_sherpa.bin", device)
+        state = None
+    model.train()
+    optimiser = torch.optim.Adam(model.parameters(), lr=args.lr, weight_decay=0.0)
+    if state and "optimiser" in state:
+        optimiser.load_state_dict(state["optimiser"])
+    vocoder = kit.Vocoder()
+    if start == 0:
+        print(f"step 0: held-out loss {held_out_loss(model, held, device):.4f}", flush=True)
+        render(model, tests, vocoder, SAMPLES / "step-00000", device)
+
+    step, began = start, time.perf_counter()
+    while step < args.steps:
+        for group in batches(train, args.max_frames, rng):
+            losses = model.get_losses(collate(group, model, device))
+            loss = sum(losses.values())
+            optimiser.zero_grad(set_to_none=True)
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 5.0)
+            optimiser.step()
+            step += 1
+            if step % 100 == 0:
+                parts = "  ".join(f"{k} {v.item():.3f}" for k, v in losses.items())
+                print(f"step {step}  loss {loss.item():.3f}  {parts}  {(time.perf_counter() - began) / (step - start):.2f} s/step",
+                      flush=True)
+            if step % args.save_every == 0 or step == args.steps:
+                path = EXP / f"step-{step:05d}.pt"
+                torch.save({"model": model.state_dict(), "optimiser": optimiser.state_dict(), "step": step}, str(path))
+                print(f"step {step}: held-out loss {held_out_loss(model, held, device):.4f}, saved {path.name}", flush=True)
+                render(model, tests, vocoder, SAMPLES / f"step-{step:05d}", device)
+            if step >= args.steps:
+                break
+    print("done", flush=True)
+
+
+if __name__ == "__main__":
+    main()
