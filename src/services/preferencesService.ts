@@ -10,6 +10,7 @@ const MICROPHONE_KEY = 'microphone_processing';
 const RECORD_KEY = 'record_sessions';
 const VOICES_KEY = 'chosen_voices';
 const CLOUD_VOICES_KEY = 'cloud_voices';
+const SPEAKER_INPUT_KEY = 'speaker_input';
 
 /**
  * Small, non-secret session preferences.
@@ -97,6 +98,19 @@ export class PreferencesService {
             if (voice) chosen[key] = speakerOf(voice); else delete chosen[key];
             await SecureStore.setItemAsync(VOICES_KEY, JSON.stringify(chosen));
         } catch { /* a failed save leaves the previous choice in place */ }
+    }
+
+    /** Speaker mode's microphone: 'hold' (hold to talk, the default) or 'open' (open mic). */
+    static async getSpeakerInput(): Promise<'hold' | 'open'> {
+        if (Platform.OS === 'web') return 'hold';
+        try { return (await SecureStore.getItemAsync(SPEAKER_INPUT_KEY)) === 'open' ? 'open' : 'hold'; }
+        catch { return 'hold'; }
+    }
+
+    static async setSpeakerInput(value: 'hold' | 'open'): Promise<void> {
+        if (Platform.OS === 'web') return;
+        try { await SecureStore.setItemAsync(SPEAKER_INPUT_KEY, value === 'open' ? 'open' : 'hold'); }
+        catch { /* A preference that fails to save must not interrupt the session. */ }
     }
 
     static async setRecordSessions(value: boolean): Promise<void> {

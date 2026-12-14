@@ -37,7 +37,10 @@ export interface ModePlan {
     speakerAlways: boolean;
 }
 
-export function modePlan(view: ConversationView, selfLanguage: string, otherLanguage: string): ModePlan {
+/** Speaker mode's microphone: hold to talk, or open mic (hands-free, the first language heard locks the direction). */
+export type SpeakerInput = 'hold' | 'open';
+
+export function modePlan(view: ConversationView, selfLanguage: string, otherLanguage: string, speakerInput: SpeakerInput = 'hold'): ModePlan {
     const codes = (languages: string[]) => languages.map(speechCode).filter(Boolean).join(',');
     if (view === 'listen') {
         // Headphones cannot mask the room for the microphone, so waiting for a gap would only delay the wearer.
@@ -45,9 +48,10 @@ export function modePlan(view: ConversationView, selfLanguage: string, otherLang
     }
     if (view === 'speaker') {
         // The point is to speak as the wearer talks, so phrases play as they are ready, without waiting for the
-        // room to go quiet. The wearer holds a button: each press may be in either language, the first phrase of
-        // the press fixes its direction, and the opposite language (the phone's own playback) is dropped.
-        return { direction: 'out', recogniser: '', expected: codes([selfLanguage, otherLanguage]), voices: [selfLanguage, otherLanguage], waitsForGap: false, holdToSpeak: true, speakerAlways: true };
+        // room to go quiet. Holding to talk, each press may be in either language and its first phrase fixes its
+        // direction; with an open mic, the first phrase fixes it for the conversation. Either way the opposite
+        // language (the phone's own playback) is dropped.
+        return { direction: 'out', recogniser: '', expected: codes([selfLanguage, otherLanguage]), voices: [selfLanguage, otherLanguage], waitsForGap: false, holdToSpeak: speakerInput === 'hold', speakerAlways: true };
     }
     return { direction: 'both', recogniser: '', expected: codes([selfLanguage, otherLanguage]), voices: [selfLanguage, otherLanguage], waitsForGap: true, holdToSpeak: false, speakerAlways: false };
 }

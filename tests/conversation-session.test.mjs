@@ -377,9 +377,9 @@ test('an endpoint always flushes, however short the utterance', async () => {
 
 test('following continues while the reader is at the newest phrase', () => {
     const { isFollowing } = sourceLoader({
-        react: { useRef: () => ({ current: null }) },
+        react: { useRef: () => ({ current: null }), useState: value => [value, () => undefined] },
         'react-native': { StyleSheet: { create: styles => styles } },
-        './Controls': {}, './ListeningPulse': {}, './FaceToFace': {}, './SpeakerView': {},
+        './Controls': {}, './ListeningPulse': {}, './FaceToFace': {}, './SpeakerView': {}, '../services/preferencesService': {},
         '../theme/ThemeContext': {}, '../theme/theme': {},
         '../hooks/useConversation': {}, '../services/languageDetection': {},
     })('src/components/ConversationMode.tsx');

@@ -8,54 +8,68 @@ import { StatusTicker } from './StatusTicker';
 import { useConversation } from '../hooks/useConversation';
 import { getLanguage } from '../config/languages';
 import { shownDirection } from '../services/speakerLock';
+import { SpeakerInput } from '../config/conversationModes';
 
 type Conversation = ReturnType<typeof useConversation>;
 
 interface Props {
     conversation: Conversation; selfLanguage: string; otherLanguage: string;
     status: string; onSetup: () => void;
+    input: SpeakerInput; onInput: (input: SpeakerInput) => void;
 }
 
 const name = (id: string) => getLanguage(id)?.name ?? id;
-/** The newest lines only: Speaker is a button, not a transcript to read back. */
+/** Holding to talk, the newest lines only: the button is the screen, not a transcript. */
 const SHOWN = 3;
+const INPUTS: { id: SpeakerInput; label: string; hint: string }[] = [
+    { id: 'hold', label: 'Hold to talk', hint: 'Hold the button while you speak' },
+    { id: 'open', label: 'Open mic', hint: 'Hands-free: the first language you speak is kept until you end' },
+];
 
 /**
- * Speaker: the phone talks for you, like a walkie-talkie. One large button: hold it and speak English or
- * Chinese, and each phrase is said aloud in the other language as soon as it is ready; let go to end the
- * sentence at once. Above it, the last few things the phone said. Listen, by contrast, is a hands-free
- * transcript with no button.
+ * Speaker: the phone talks for you. Two ways to use it, chosen at the top: hold to talk (a walkie-talkie
+ * button; each press may be in either language) or open mic (hands-free; the first language heard is kept
+ * until the conversation ends). Each phrase is said aloud in the other language as soon as it is ready.
+ * Above the controls, cards of what the phone said; Listen has neither the switch nor the cards.
  */
-export function SpeakerMode({ conversation: c, selfLanguage, otherLanguage, status, onSetup }: Props) {
+export function SpeakerMode({ conversation: c, selfLanguage, otherLanguage, status, onSetup, input, onInput }: Props) {
     const { theme } = useAppTheme();
     const styles = createStyles(theme);
     const list = useRef<ScrollView>(null);
+    const hold = input === 'hold';
+    const running = c.listening || c.starting;
     const said = c.entries.filter(entry => entry.status !== 'failed');
     const direction = shownDirection(said);
-    const lines = said.slice(-SHOWN);
-    // Captions in the opposite language are the phone hearing itself, and nothing counts while the button is up.
-    const live = c.held && c.listening ? c.live.filter(line => !direction || line.from === direction.from) : [];
+    const lines = hold ? said.slice(-SHOWN) : said;
+    // Captions in the opposite language are the phone hearing itself; holding to talk, nothing counts while up.
+    const live = c.listening && (!hold || c.held) ? c.live.filter(line => !direction || line.from === direction.from) : [];
     const speaking = live.map(line => line.text).filter(Boolean).join(' ');
     const forming = live.map(line => line.translated).filter(Boolean).join(' ');
-    const running = c.listening || c.starting;
-    const label = c.held ? (c.listening ? 'Release to finish' : 'Getting ready…') : 'Hold to speak';
+    const either = `${name(selfLanguage)} or ${name(otherLanguage)}`;
+    // Holding to talk, each press chooses again, so the last direction is only shown between presses.
+    const heading = direction && !(hold && c.held && !speaking) ? `${name(direction.from)} → ${name(direction.to)}` : either;
     return <View style={styles.root}>
-        <View style={styles.banner}>
-            <Ionicons name="megaphone-outline" size={theme.layout.icon} color={theme.colors.onAccent} />
-            <Text style={styles.bannerText}>{c.held && direction && !speaking
-                ? `Speak ${name(selfLanguage)} or ${name(otherLanguage)}`
-                : direction ? `${name(direction.from)} → ${name(direction.to)}` : `Speak ${name(selfLanguage)} or ${name(otherLanguage)}`}</Text>
+        <View style={styles.inputs} accessibilityRole="radiogroup">
+            {INPUTS.map(item => {
+                const chosen = item.id === input;
+                return <Pressable key={item.id} accessibilityRole="radio" accessibilityLabel={`${item.label}. ${item.hint}`}
+                    accessibilityState={{ checked: chosen, disabled: running }} disabled={running} onPress={() => onInput(item.id)}
+                    style={[styles.input, chosen && styles.inputChosen, running && !chosen && styles.inputDisabled]}>
+                    <Text style={[styles.inputText, chosen && styles.inputTextChosen]}>{item.label}</Text>
+                </Pressable>;
+            })}
         </View>
+        <Text style={styles.heading}>{heading}</Text>
+
         <ScrollView ref={list} style={styles.history} contentContainerStyle={styles.body} onContentSizeChange={() => list.current?.scrollToEnd({ animated: true })}>
-            {!lines.length && !speaking && <Text style={styles.empty}>Hold the button and speak. The phone says it aloud in the other language as you go.</Text>}
+            {!lines.length && !speaking && <Text style={styles.empty}>{hold
+                ? `Hold the button and speak ${either}. The phone says it aloud in the other language as you go.`
+                : `Start, then speak ${either}. The phone says it aloud in the other language as you go.`}</Text>}
             {lines.map((entry, index) => {
                 const latest = index === lines.length - 1 && !speaking;
                 return <View key={entry.id} style={[styles.card, latest && styles.cardLatest]}>
                     <Text style={styles.said}>{entry.original}</Text>
-                    <View style={styles.row}>
-                        <Ionicons name="volume-high" size={theme.layout.icon} color={latest ? theme.colors.accent : theme.colors.textSecondary} />
-                        <Text style={[styles.spoken, !latest && styles.spokenEarlier]}>{entry.status === 'complete' ? entry.translated : '…'}</Text>
-                    </View>
+                    <Text style={[styles.spoken, !latest && styles.spokenEarlier]}>{entry.status === 'complete' ? entry.translated : '…'}</Text>
                 </View>;
             })}
             {!!speaking && <View style={[styles.card, styles.cardForming]} accessibilityLiveRegion="polite">
@@ -69,49 +83,60 @@ export function SpeakerMode({ conversation: c, selfLanguage, otherLanguage, stat
             <IconButton label="Dismiss error" icon="close" onPress={c.dismissError} />
         </View>}
         {c.error && <Action secondary label="Open settings" onPress={onSetup} />}
-        {running && <StatusTicker text={status} style={styles.caption} />}
 
-        {/* Press and hold; a screen reader's activate toggles instead, since it cannot hold. */}
-        <View style={styles.holdArea}>
-            <Pressable accessibilityRole="button" accessibilityLabel={c.held ? 'Speaking. Activate to finish' : 'Hold to speak'}
+        {hold ? <View style={styles.holdArea}>
+            {/* Press and hold; a screen reader's activate toggles instead, since it cannot hold. */}
+            <Pressable accessibilityRole="button" accessibilityLabel={c.held ? 'Speaking. Activate to finish' : 'Hold to talk'}
                 accessibilityState={{ selected: c.held }} accessibilityActions={[{ name: 'activate' }]}
                 onAccessibilityAction={() => c.hold(!c.held)}
                 onPressIn={() => c.hold(true)} onPressOut={() => c.hold(false)}
                 style={({ pressed }) => [styles.hold, (c.held || pressed) && styles.holdDown]}>
-                <Ionicons name={c.held ? 'mic' : 'mic-outline'} size={44} color={c.held ? theme.colors.onAccent : theme.colors.accent} />
-                <Text style={[styles.holdText, c.held && styles.holdTextDown]}>{label}</Text>
+                <Ionicons name={c.held ? 'mic' : 'mic-outline'} size={40} color={c.held ? theme.colors.onAccent : theme.colors.accent} />
             </Pressable>
-        </View>
-        {running && !c.held && <Action secondary label="Close microphone" icon="stop" onPress={() => void c.stop()} />}
-        {!running && !!c.entries.length && <Action secondary label="Clear conversation" icon="trash-outline" onPress={c.clear} />}
+            <Text style={styles.caption}>{c.held ? (c.listening ? 'Release to finish' : 'Getting ready…') : running ? status : 'Hold to talk'}</Text>
+            {running && !c.held && <Pressable accessibilityRole="button" onPress={() => void c.stop()} hitSlop={12}>
+                <Text style={styles.link}>Turn microphone off</Text>
+            </Pressable>}
+        </View> : <>
+            {running && <StatusTicker text={status} style={styles.caption} />}
+            {running
+                ? <Action secondary label="End" icon="stop" onPress={() => void c.stop()} />
+                : <Action label="Start" icon="mic-outline" onPress={() => void c.start()} />}
+        </>}
+        {!running && !!c.entries.length && <Pressable accessibilityRole="button" onPress={c.clear} hitSlop={12}>
+            <Text style={styles.link}>Clear conversation</Text>
+        </Pressable>}
     </View>;
 }
 
-const HOLD = 168;
+const HOLD = 120;
 
 const createStyles = (t: AppTheme) => StyleSheet.create({
-    root: { flex: 1, gap: t.spacing.md, paddingBottom: t.spacing.sm },
-    banner: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: t.spacing.sm, alignSelf: 'center', backgroundColor: t.colors.accent, borderRadius: t.borderRadius.round, paddingVertical: t.spacing.sm, paddingHorizontal: t.spacing.lg },
-    bannerText: { fontSize: t.typography.sizes.body, fontWeight: t.typography.weight.medium, color: t.colors.onAccent, letterSpacing: t.typography.tracking.label },
+    root: { flex: 1, gap: t.spacing.sm, paddingBottom: t.spacing.sm },
+    inputs: { flexDirection: 'row', alignSelf: 'center', padding: t.spacing.xs, gap: t.spacing.xs, borderRadius: t.borderRadius.round, backgroundColor: t.colors.transparentBlack },
+    input: { minHeight: 40, justifyContent: 'center', paddingHorizontal: t.spacing.md, borderRadius: t.borderRadius.round },
+    inputChosen: { backgroundColor: t.colors.surface },
+    inputDisabled: { opacity: t.opacity.disabled },
+    inputText: { fontSize: t.typography.sizes.small, color: t.colors.textSecondary, fontWeight: t.typography.weight.medium },
+    inputTextChosen: { color: t.colors.accent },
+    heading: { textAlign: 'center', fontSize: t.typography.sizes.small, color: t.colors.textSecondary, letterSpacing: t.typography.tracking.label },
     history: { flex: 1 },
-    body: { flexGrow: 1, justifyContent: 'flex-end', gap: t.spacing.md, paddingVertical: t.spacing.sm, paddingHorizontal: t.spacing.md },
-    empty: { textAlign: 'center', fontSize: t.typography.sizes.body, color: t.colors.textSecondary, lineHeight: t.layout.lineHeight, paddingBottom: t.spacing.xl },
-    // Cards sit to the right, as messages you sent, which Listen's plain lines never do.
-    card: { alignSelf: 'flex-end', maxWidth: '94%', gap: t.spacing.sm, padding: t.spacing.md, borderRadius: t.borderRadius.lg, backgroundColor: t.colors.surface, borderWidth: t.layout.stroke, borderColor: t.colors.border },
-    cardLatest: { backgroundColor: t.colors.accentSoft, borderColor: t.colors.accent },
-    cardForming: { borderStyle: 'dashed', borderColor: t.colors.accent },
-    row: { flexDirection: 'row', alignItems: 'flex-start', gap: t.spacing.sm },
+    body: { flexGrow: 1, justifyContent: 'flex-end', gap: t.spacing.sm, paddingVertical: t.spacing.sm, paddingHorizontal: t.spacing.md },
+    empty: { textAlign: 'center', alignSelf: 'center', maxWidth: t.layout.emptyMax, fontSize: t.typography.sizes.body, color: t.colors.textSecondary, lineHeight: t.layout.lineHeight, paddingBottom: t.spacing.xl },
+    // What the phone said: earlier lines plain and quiet, the newest in a soft accent card.
+    card: { gap: t.spacing.xs, paddingVertical: t.spacing.sm, paddingHorizontal: t.spacing.md, borderRadius: t.borderRadius.lg },
+    cardLatest: { backgroundColor: t.colors.accentSoft },
+    cardForming: { borderWidth: t.layout.stroke, borderStyle: 'dashed', borderColor: t.colors.accent },
     said: { fontSize: t.typography.sizes.small, color: t.colors.textSecondary, lineHeight: t.layout.lineHeight },
     saidLive: { color: t.colors.accent },
-    spoken: { flexShrink: 1, fontSize: t.typography.sizes.speech, letterSpacing: t.typography.tracking.lead, lineHeight: Math.round(t.typography.sizes.speech * 1.4), color: t.colors.textPrimary },
-    spokenEarlier: { color: t.colors.textSecondary },
+    spoken: { fontSize: t.typography.sizes.speech, letterSpacing: t.typography.tracking.lead, lineHeight: Math.round(t.typography.sizes.speech * 1.4), color: t.colors.textPrimary },
+    spokenEarlier: { fontSize: t.typography.sizes.lead, lineHeight: Math.round(t.typography.sizes.lead * 1.4), color: t.colors.textSecondary },
     spokenForming: { color: t.colors.accent, opacity: 0.8 },
     caption: { fontSize: t.typography.sizes.small, color: t.colors.textSecondary, textAlign: 'center' },
+    link: { fontSize: t.typography.sizes.small, color: t.colors.accent, textAlign: 'center', paddingVertical: t.spacing.xs },
     error: { flexDirection: 'row', alignItems: 'center', gap: t.spacing.sm, borderWidth: t.layout.stroke, borderColor: t.colors.error, borderRadius: t.borderRadius.md, paddingLeft: t.spacing.md },
     errorText: { flex: 1, fontSize: t.typography.sizes.small, color: t.colors.error, lineHeight: t.layout.lineHeight },
-    holdArea: { alignItems: 'center', paddingVertical: t.spacing.sm },
-    hold: { width: HOLD, height: HOLD, borderRadius: HOLD / 2, alignItems: 'center', justifyContent: 'center', gap: t.spacing.xs, backgroundColor: t.colors.accentSoft, borderWidth: 2, borderColor: t.colors.accent },
+    holdArea: { alignItems: 'center', gap: t.spacing.sm, paddingTop: t.spacing.sm },
+    hold: { width: HOLD, height: HOLD, borderRadius: HOLD / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: t.colors.accentSoft, borderWidth: 2, borderColor: t.colors.accent },
     holdDown: { backgroundColor: t.colors.accent, transform: [{ scale: 1.06 }] },
-    holdText: { fontSize: t.typography.sizes.body, fontWeight: t.typography.weight.medium, color: t.colors.accent },
-    holdTextDown: { color: t.colors.onAccent },
 });

@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { NativeScrollEvent, StyleSheet, Text, View } from 'react-native';
 import { useAppTheme } from '../theme/ThemeContext';
 import { AppTheme } from '../theme/theme';
@@ -10,7 +10,8 @@ import { ListenView } from './ConversationViews';
 import { SpeakerMode } from './SpeakerView';
 import { FaceToFace } from './FaceToFace';
 import { getLanguage } from '../config/languages';
-import { ConversationView } from '../config/conversationModes';
+import { ConversationView, SpeakerInput } from '../config/conversationModes';
+import { PreferencesService } from '../services/preferencesService';
 
 export type { ConversationView };
 
@@ -42,7 +43,11 @@ export function isFollowing(event: NativeScrollEvent, tolerance: number): boolea
 export function ConversationMode(props: Props) {
     const { theme } = useAppTheme();
     const styles = createStyles(theme);
-    const conversation = useConversation({ selfLanguage: props.selfLanguage, otherLanguage: props.otherLanguage, speakerAllowed: props.speakerAllowed, view: props.view });
+    // Speaker's hold to talk or open mic, kept between visits; read by the conversation at each start.
+    const [speakerInput, setSpeakerInput] = useState<SpeakerInput>('hold');
+    useEffect(() => { void PreferencesService.getSpeakerInput().then(setSpeakerInput); }, []);
+    const chooseInput = (value: SpeakerInput) => { setSpeakerInput(value); void PreferencesService.setSpeakerInput(value); };
+    const conversation = useConversation({ selfLanguage: props.selfLanguage, otherLanguage: props.otherLanguage, speakerAllowed: props.speakerAllowed, view: props.view, speakerInput });
     const running = conversation.listening || conversation.starting;
     const { onActiveChange } = props;
     useEffect(() => { onActiveChange?.(running); }, [running, onActiveChange]);
@@ -63,10 +68,10 @@ export function ConversationMode(props: Props) {
             speakerAllowed={props.speakerAllowed} status={statusLine(conversation)} onSetup={props.onSetup} />
     </View>;
 
-    // Speaker is a hold-to-speak button with its own controls.
+    // Speaker has its own controls: hold to talk or open mic.
     if (props.view === 'speaker') return <View style={styles.section}>
         <SpeakerMode conversation={conversation} selfLanguage={props.selfLanguage} otherLanguage={props.otherLanguage}
-            status={statusLine(conversation)} onSetup={props.onSetup} />
+            status={statusLine(conversation)} onSetup={props.onSetup} input={speakerInput} onInput={chooseInput} />
     </View>;
 
     const active = conversation.listening || conversation.starting;

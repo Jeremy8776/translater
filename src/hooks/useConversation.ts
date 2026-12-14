@@ -18,7 +18,7 @@ import { DEFAULT_MICROPHONE_PROCESSING, MicrophoneProcessing } from '../config/m
 import { SpeechJob } from '../services/outputRouter';
 import { ScreenAwake } from '../services/screenAwake';
 import { languageCode } from '../config/languages';
-import { ConversationView, modePlan } from '../config/conversationModes';
+import { ConversationView, modePlan, SpeakerInput } from '../config/conversationModes';
 import { RoomLevel } from '../services/roomLevel';
 import { SpeakerVerifier } from '../services/speakerVerification';
 import { SpeakerProfileService } from '../services/speakerProfileService';
@@ -42,6 +42,8 @@ export interface ConversationOptions {
     speakerAllowed?: boolean;
     /** Listen, Face to face or Speaker; see modePlan. Read at start. */
     view: ConversationView;
+    /** Speaker mode only: hold to talk or open mic. Read at start. */
+    speakerInput?: SpeakerInput;
 }
 
 /** A transcript belongs to its mode and language pair; Speaker is kept apart from Face to face. */
@@ -135,7 +137,7 @@ export function useConversation(options: ConversationOptions) {
 
     const build = useCallback(async () => {
         const selected = { ...optionsRef.current };
-        const plan = modePlan(selected.view, selected.selfLanguage, selected.otherLanguage);
+        const plan = modePlan(selected.view, selected.selfLanguage, selected.otherLanguage, selected.speakerInput);
         const listen = selected.view === 'listen';
         const speakers = new SpeakerTracker();
         const engines = new EngineRegistry();

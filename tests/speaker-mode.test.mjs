@@ -107,6 +107,8 @@ test('each mode hears, translates and plays its own way', () => {
     // Speaker detects the language: the wearer may speak either, and its own playback comes back in the opposite one.
     assert.deepEqual(plain(modePlan('speaker', 'ENGLISH', 'CHINESE')),
         { direction: 'out', recogniser: '', expected: 'en,zh', voices: ['ENGLISH', 'CHINESE'], waitsForGap: false, holdToSpeak: true, speakerAlways: true });
+    assert.equal(modePlan('speaker', 'ENGLISH', 'CHINESE', 'open').holdToSpeak, false, 'open mic is hands-free');
+    assert.equal(modePlan('speaker', 'ENGLISH', 'CHINESE', 'hold').holdToSpeak, true);
 });
 
 test('holding to speak: only phrases spoken while the button is down are translated', async () => {
