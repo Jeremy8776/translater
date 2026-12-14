@@ -15,6 +15,11 @@ the NPU a call is about NPU_FIXED_MS plus NPU_TOKEN_MS per output token, whateve
 Speech time assumes SPEECH_CHARS_PER_S Chinese characters a second (shortcut: a typical conversational
 rate, not measured on the family recordings; replace with timestamps from a replay if this goes further).
 
+English to Chinese (--to-chinese): prompts from GrowingPrompts with FROM EN and TO ZH, which grow a word
+at a time. Agreement is then on Chinese characters, committed text is fed back without spaces, and
+speech time assumes SPEECH_WORDS_PER_S English words a second (shortcut: a typical conversational rate,
+not measured on the wearer's recordings).
+
 Usage (from the app folder, the venv with llama-cpp-python 0.3.35, PYTHONIOENCODING=utf-8):
   java -cp CLASSES com.translater.translate.GrowingPrompts LINES.txt .local/bench/translator-device/NAME.prompts.tsv STEP
   .local/venv-mt/Scripts/python.exe scripts/agreement-bench-desktop.py MODEL.gguf NAME
@@ -34,11 +39,21 @@ MAX_TOKENS = 256
 NPU_FIXED_MS = 94
 NPU_TOKEN_MS = 53.7
 SPEECH_CHARS_PER_S = 4.0
+SPEECH_WORDS_PER_S = 2.5
 TEMPLATE = "<｜hy_begin▁of▁sentence｜><｜hy_User｜>{prompt}<｜hy_Assistant｜>"
 
 
 def norm(word: str) -> str:
     return re.sub(r"[^\w']", "", word.lower())
+
+
+def units(text: str, chinese: bool) -> list[str]:
+    """The pieces agreement counts: words for English output, characters for Chinese."""
+    return [c for c in text if not c.isspace()] if chinese else text.split()
+
+
+def joined(pieces: list[str], chinese: bool) -> str:
+    return "".join(pieces) if chinese else " ".join(pieces)
 
 
 def agreed(a: list[str], b: list[str]) -> int:
@@ -49,7 +64,7 @@ def agreed(a: list[str], b: list[str]) -> int:
     return count
 
 
-def run(model: str, name: str) -> Path:
+def run(model: str, name: str, chinese: bool) -> Path:
     from llama_cpp import Llama
 
     llm = Llama(model_path=model, n_ctx=2048, n_threads=4, seed=1, verbose=False, last_n_tokens_size=64)
@@ -73,16 +88,16 @@ def run(model: str, name: str) -> Path:
         previous: list[str] | None = None
         for line, cut, length, prompt in prompts:
             final = cut == length
-            prefix = " ".join(committed)
-            text, prompt_tokens, produced, ms = call(prompt, prefix + " " if committed else "")
-            words = committed + text.split()
+            prefix = joined(committed, chinese)
+            text, prompt_tokens, produced, ms = call(prompt, prefix + ("" if chinese else " ") if committed else "")
+            words = committed + units(text, chinese)
             if not final and previous is not None:
                 keep = agreed(previous, words)
                 if keep > len(committed):
                     committed = words[:keep]
             previous = words
-            out.append(f"{line}\t{cut}\t{length}\tgrow\t{prompt_tokens}\t{produced}\t{ms:.0f}\t{' '.join(committed) if not final else ''}\t{' '.join(words)}")
-            print(f"{line}/{len(by_line)} {cut}/{length} {' '.join(words)}", flush=True)
+            out.append(f"{line}\t{cut}\t{length}\tgrow\t{prompt_tokens}\t{produced}\t{ms:.0f}\t{joined(committed, chinese) if not final else ''}\t{joined(words, chinese)}")
+            print(f"{line}/{len(by_line)} {cut}/{length} {joined(words, chinese)}", flush=True)
         text, prompt_tokens, produced, ms = call(prompts[-1][3], "")
         out.append(f"{number}\t{prompts[-1][2]}\t{prompts[-1][2]}\tbaseline\t{prompt_tokens}\t{produced}\t{ms:.0f}\t\t{text.strip()}")
     stamp = datetime.now().strftime("%Y-%m-%d-%H%M")
@@ -95,12 +110,13 @@ def npu_ms(output_tokens: int) -> float:
     return NPU_FIXED_MS + NPU_TOKEN_MS * output_tokens
 
 
-def summarise(path: Path) -> None:
+def summarise(path: Path, chinese: bool) -> None:
+    rate = SPEECH_WORDS_PER_S if chinese else SPEECH_CHARS_PER_S
     header, *body = path.read_text(encoding="utf-8").splitlines()
     names = header.split("\t")
     rows = [dict(zip(names, line.split("\t"))) for line in body if line]
     lines = sorted({row["line"] for row in rows}, key=int)
-    calls, grow_ms, base_ms, speech_s, early, total, same, similarity, first_at = [], 0.0, 0.0, 0.0, 0, 0, 0, [], []
+    calls, grow_ms, base_ms, speech_s, early, total, same, similarity, first_at, lead_s = [], 0.0, 0.0, 0.0, 0, 0, 0, [], [], []
     examples = []
     for number in lines:
         grow = [row for row in rows if row["line"] == number and row["kind"] == "grow"]
@@ -109,27 +125,33 @@ def summarise(path: Path) -> None:
         calls.append(len(grow))
         grow_ms += sum(npu_ms(int(row["output_tokens"])) for row in grow)
         base_ms += npu_ms(int(base["output_tokens"]))
-        speech_s += length / SPEECH_CHARS_PER_S
-        final = grow[-1]["translation"].split()
-        before = grow[-2]["committed"].split() if len(grow) > 1 else []
+        speech_s += length / rate
+        final = units(grow[-1]["translation"], chinese)
+        before = units(grow[-2]["committed"], chinese) if len(grow) > 1 else []
         early += len(before)
         total += len(final)
         first = next((int(row["cut"]) for row in grow[:-1] if row["committed"]), None)
         if first is not None:
             first_at.append(first / length)
-        ratio = difflib.SequenceMatcher(None, [norm(w) for w in final], [norm(w) for w in base["translation"].split()]).ratio()
+            # Speech time between the first committed text and the end of the line, before NPU time.
+            lead_s.append((length - first) / rate)
+        ratio = difflib.SequenceMatcher(None, [norm(w) for w in final], [norm(w) for w in units(base["translation"], chinese)]).ratio()
         similarity.append(ratio)
         same += ratio == 1.0
-        examples.append((ratio, number, " ".join(final), base["translation"]))
+        examples.append((ratio, number, joined(final, chinese), base["translation"]))
     print(f"{path.name}")
     print(f"lines {len(lines)}, calls per line mean {statistics.mean(calls):.1f} (max {max(calls)})")
     print(f"estimated NPU time per line: agreement {grow_ms / len(lines):.0f} ms, today {base_ms / len(lines):.0f} ms ({grow_ms / base_ms:.1f} times)")
-    print(f"estimated NPU busy share of speech time at {SPEECH_CHARS_PER_S:.0f} chars/s: agreement {grow_ms / 1000 / speech_s:.0%}, today {base_ms / 1000 / speech_s:.0%}")
-    print(f"final English words committed before the line ended: {early} of {total} ({early / total:.0%})")
+    print(f"estimated NPU busy share of speech time at {rate} {'words' if chinese else 'chars'}/s: agreement {grow_ms / 1000 / speech_s:.0%}, today {base_ms / 1000 / speech_s:.0%}")
+    print(f"final {'Chinese characters' if chinese else 'English words'} committed before the line ended: {early} of {total} ({early / total:.0%})")
+    if lead_s:
+        print(f"first committed text ahead of the line's end: median {statistics.median(lead_s):.1f} s of speech (before NPU time)")
     print(f"lines with an early word: {len(first_at)} of {len(lines)}; first word committed at median {statistics.median(first_at):.0%} of the line" if first_at else "no early words")
     print(f"final translation identical to today's: {same} of {len(lines)}; word similarity median {statistics.median(similarity):.2f}")
     print("least similar:")
-    for ratio, number, final, base in sorted(examples)[:12]:
+    for ratio, number, final, base in sorted(examples)[:12 if not chinese else 400]:
+        if ratio == 1.0:
+            break
         print(f"  {number}\t{ratio:.2f}\tagreement: {final}\n  \t\ttoday:     {base}")
 
 
@@ -138,8 +160,9 @@ def main() -> None:
     parser.add_argument("model")
     parser.add_argument("name")
     parser.add_argument("--rows")
+    parser.add_argument("--to-chinese", action="store_true")
     args = parser.parse_args()
-    summarise(Path(args.rows) if args.rows else run(args.model, args.name))
+    summarise(Path(args.rows) if args.rows else run(args.model, args.name, args.to_chinese), args.to_chinese)
 
 
 if __name__ == "__main__":

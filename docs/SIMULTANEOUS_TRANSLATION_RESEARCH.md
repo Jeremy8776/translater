@@ -373,3 +373,54 @@ Findings.
 Decision: do not build it. Smaller variants (a longer step, committing only at a pause or a comma)
 would cut the cost but not the cause of the errors. Of the borrowed ideas, the two left need audio
 recorded on the phone: the beam null toward the phone's speaker (several microphones), and personal VAD.
+
+## Agreement for English to Chinese (Speaker mode), measured, 14 December 2026
+
+Question: Speaker mode says the wearer's English aloud in Chinese. Would agreement on the output let it
+start before the wearer finishes a sentence? The 13 December run measured only Chinese to English.
+
+Method: the same script, `scripts/agreement-bench-desktop.py --to-chinese`, with the app's file on the
+desktop. Prompts come from `GrowingPrompts.java` with `EN ZH`, which grow a line one word at a time
+(about 0.4 s of speech). Agreement is on Chinese characters. Lines: 210, in
+`.local/bench/translator-device/en-speaker.lines.txt`. 30 are the scripted English checklist lines, and
+180 are English lines that the S24 recognised in recorded sessions, so many are garbled. Speech time
+assumes 2.5 English words a second. This rate was not measured. Rows:
+`.local/bench/translator-device/2026-12-14-1308-en-speaker-agreement-desktop.tsv`.
+
+| | Agreement | Today |
+| --- | --- | --- |
+| Calls per line | 7.0 (up to 18) | 1 |
+| Estimated NPU time per line | 1,808 ms | 513 ms |
+| NPU busy, share of speech time | 65% | 18% |
+| Chinese ready before the line ends | 56% of characters (199 of 210 lines) | 0% |
+| First text ready | at 36% of the line, median 1.6 s of speech before it ends | at the end |
+| Final text the same as today's | 54 of 210 | |
+| Lines with a clear new error | 30 of 210 (14%); 3 of the 30 scripted lines | |
+
+All 156 changed lines were read by hand. Most changes are rewordings or a different, acceptable word
+order. The clear new errors:
+
+- Wrong word order, 8 lines. English puts "tonight" or "today" last, Chinese before the verb, and the
+  verb was already committed: "我永远无法完成它们今晚", "有多少个你做了？", "我正在开车回明天早上".
+- Wrong tense, 5 lines. "I'm driving" was committed as 我正在开车 (driving now) before "in the
+  morning" arrived.
+- Wrong meaning, 13 lines. "Thank you for inviting us" became "谢谢。请允许我们参加。", "how many did she
+  make" became 到底有多少人呢 (how many people), "you're going to understand" became 你要去理解.
+- Earlier lines leaked into the answer, 4 lines: "我们永远也完成不了它们" added to an unrelated line.
+
+The checks were chosen from the agreement output, so they count only new errors.
+
+Findings.
+
+- Cost: 3.5 times today's NPU time. The NPU would be busy 65% of the time the wearer speaks, against
+  93% for Chinese to English, so a short burst is fine but a long monologue would queue.
+- Benefit: real. Half of the Chinese is ready before the wearer stops, and the first words come about
+  1.6 s early, before NPU time.
+- Quality: better than Chinese to English (one line in seven, not one in four), but the cause is the
+  same. The information that decides the Chinese verb and its position (a time word, "in the morning")
+  comes last in English. Spoken Chinese cannot be taken back.
+
+Recommendation: do not build it yet. Test Speaker mode at each pause first. If the wait at a pause is
+what bothers Jeremy, the cheaper variant to measure next is committing at a comma or a short pause
+only, which needs no extra calls. Revisit agreement only if that is not enough, and only with a rule
+that holds back a verb until a time word has had a chance to arrive.
