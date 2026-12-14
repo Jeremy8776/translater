@@ -4,7 +4,7 @@
       .local/candidate-models/tts/matcha-jeremy-zh/model-steps-3.onnx
 
 Same wrapper, inputs, opset and dummy length as icefall's baker_zh export_onnx.py, and the shipped file's
-metadata copied over (use_eos_bos, sample_rate 16000, pad_id 0), so sherpa-onnx treats it exactly like the
+metadata copied over (use_eos_bos, sample_rate 16000, or 24000 for a 100-band model, pad_id 0), so sherpa-onnx treats it exactly like the
 shipped voice. tokens.txt, lexicon.txt and the rule FSTs are copied beside it unchanged.
 """
 import shutil
@@ -16,6 +16,7 @@ import onnxruntime as ort
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import features24  # noqa: E402
 import matcha_kit as kit  # noqa: E402
 
 
@@ -42,6 +43,8 @@ def main() -> None:
     meta = ort.InferenceSession(str(kit.SHIPPED / "model-steps-3.onnx"), providers=["CPUExecutionProvider"]) \
         .get_modelmeta().custom_metadata_map
     meta = dict(meta, model_author="dengcunqin, fine-tuned to Jeremy's voice", voice="zh jeremy")
+    if model.n_feats == features24.N_MELS:  # 24 kHz mode: pairs with the 24 kHz Vocos (export_vocoder.py)
+        meta["sample_rate"] = features24.RATE
     graph = onnx.load(str(target))
     del graph.metadata_props[:]
     for key, value in meta.items():

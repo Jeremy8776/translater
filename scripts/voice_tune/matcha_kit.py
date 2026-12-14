@@ -72,9 +72,10 @@ def _import_icefall():
     return MatchaTTS
 
 
-def model_params(n_vocab: int = 2190) -> dict:
-    """icefall baker_zh train.py _get_model_params, which the shipped checkpoint loads into exactly."""
-    n_feats, dp, drop = 80, 256, 0.1
+def model_params(n_vocab: int = 2190, n_feats: int = 80) -> dict:
+    """icefall baker_zh train.py _get_model_params, which the shipped checkpoint loads into exactly.
+    n_feats 100 is the 24 kHz mode (features24.py)."""
+    dp, drop = 256, 0.1
     return dict(
         n_vocab=n_vocab, n_spks=1, spk_emb_dim=64, n_feats=n_feats, out_size=None, prior_loss=True,
         use_precomputed_durations=False, data_statistics={"mel_mean": 0.0, "mel_std": 1.0},
@@ -94,14 +95,21 @@ class AttrDict(dict):
     __setattr__ = dict.__setitem__
 
 
-def load_model(checkpoint: Path, device: str = "cuda"):
+def load_model(checkpoint: Path, device: str = "cuda", n_feats: int | None = None):
     """MatchaTTS with the given weights. Accepts the ModelScope file (keys prefixed 'model.') and our own
-    checkpoints ({'model': state_dict, ...})."""
+    checkpoints ({'model': state_dict, ...}). n_feats None keeps the checkpoint's width; 100 on an 80-band
+    checkpoint widens it for the 24 kHz vocoder (features24.widen_state)."""
     MatchaTTS = _import_icefall()
-    model = MatchaTTS(**model_params())
     state = torch.load(str(checkpoint), map_location="cpu", weights_only=False)
     state = state.get("model", state)
     state = {key.removeprefix("model."): value for key, value in state.items()}
+    width = state["encoder.proj_m.bias"].shape[0]
+    if n_feats is not None and n_feats != width:
+        import features24
+        if (width, n_feats) != (80, features24.N_MELS):
+            raise ValueError(f"cannot change n_feats {width} to {n_feats}")
+        state, width = features24.widen_state(state), n_feats
+    model = MatchaTTS(**model_params(n_feats=width))
     model.load_state_dict(state, strict=True)
     return model.to(device)
 
