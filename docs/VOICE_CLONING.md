@@ -97,3 +97,18 @@ fine-tune on a 4090 from the base `matcha_tts_zh_en`, so a voice swap by fine-tu
 Total: about 6 to 7 hours, mostly unattended GPU time in the background, spread over two sittings.
 Disk: about 4 GB (audio 0.9 GB, icefall and WSL packages 2 GB, checkpoints 1 GB). The phone gains 76 MB.
 The 13 GB of stage 1 models not chosen (IndexTTS 2, CosyVoice 3, ZipVoice fp32) can be deleted.
+
+## Stage 2 results, 14 December 2026
+
+Scripts in `scripts/voice_tune/` (header comments give the commands). Work files in `.local/voice-tune/`.
+
+- Step 1: `pytorch_model_sherpa.bin` reproduces the shipped `model-steps-3.onnx` (mel difference about 0.003);
+  `pytorch_model.bin` is an older voice. The vocoder needs Vocos-style mels (HTK scale, no band norm,
+  centred): round-trip mel error 0.12, against 3.45 for icefall's own features. Exporting the start
+  checkpoint with `export_onnx.py` reproduces the shipped file (difference 0.000002).
+- Steps 2 and 3: 4,000 Tatoeba lines, 3.51 h made by CosyVoice 2 in 2.06 h (RTF 0.59). SenseVoice kept
+  3,120 lines (2.80 h); 868 dropped for wrong sounds, 12 for pace.
+- Step 4: 6,000 steps in 18 minutes on the 3090 (0.17 s a step). Held-out loss: 4.82 at the start, 1.79 at
+  step 1,000, then 1.80 to 1.92. SenseVoice read the four bench lines with 0 to 1 syllable errors at
+  steps 2,000 and 3,000, and up to 4 at steps 4,000 to 6,000.
+- Listening page: `.local/tts-samples/voice-tune/compare-fine-tune-2026-12-14.html`. Jeremy's pick: pending.
