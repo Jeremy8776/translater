@@ -143,7 +143,7 @@ def main() -> None:
                     if not len(audio.samples):
                         print(f"  threads {threads} steps {steps}  {language} {label:5s}  no audio")
                         continue
-                    spent = statistics.median(warm)
+                    spent = statistics.median(warm) if warm else cold
                     seconds = len(audio.samples) / audio.sample_rate
                     print(f"  threads {threads} steps {steps}  {language} {label:5s}  {seconds:5.2f} s of speech in "
                           f"{spent:5.2f} s (first call {cold:5.2f} s)  RTF {spent / max(seconds, 1e-6):.3f}")
