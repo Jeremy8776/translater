@@ -57,10 +57,14 @@ Two one-minute `family-casual` trials through the PC speakers, earbuds connected
   microphones produce. Both channels are marked "processed", so Samsung applies some processing; the
   bench must check it is the same on both and does not change over time. Steps B to F use **Two video
   microphones**.
-- Channel 3 was silent because the translations went to the earbuds. That is correct, but the echo
-  steps need the earbuds disconnected so the phone speaker plays.
-- The trial script pulls the recording while the session is still running in the background, so the
-  WAV header says 0 frames and the events file is cut off. The audio itself is complete.
+- Channel 3 was silent because nothing played on the phone speaker: the earbuds took the first
+  trials, and Listen mode never uses the speaker. The echo steps need the earbuds disconnected and
+  **Face to face** or **Focus** mode with the speaker on.
+- The trial script pulled the recording while the session was still running in the background, so the
+  WAV header said 0 frames and the events file was cut off. Fixed: the script now taps End
+  conversation and waits for the recording to close, and `replay-recognition.py --pull` repairs the
+  sizes of an unfinished WAV and leaves it on the phone instead of deleting it. The repair is tested
+  on the cut-off file; the script change is not yet run on the phone.
 
 ## The session
 

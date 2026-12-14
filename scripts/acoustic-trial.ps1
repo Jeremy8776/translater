@@ -136,6 +136,17 @@ if ($Processing -eq 'Test recording') {
 Start-Sleep -Seconds 10
 $shot = ".local\screens\trial-$Conversation-$(Get-Date -Format HHmmss).png"
 adb shell screencap -p /sdcard/screen.png; adb pull /sdcard/screen.png $shot 2>&1 | Out-Null
+# End the conversation before leaving the app: Home alone keeps it listening in the background, and a
+# recording pulled while open has a 0-frame header and a cut-off events file. The app writes the
+# reference line just before it closes a recording, so that line marks the file as finished.
+$end = Elements | Where-Object { $_.Label -eq 'End conversation' -and $_.Y2 -gt $_.Y1 } | Select-Object -First 1
+if ($end) { Tap $end } else { 'End conversation not found; the recording may still be open when pulled' }
+$closed = $false
+for ($i = 0; $i -lt 20 -and -not $closed; $i++) {
+    Start-Sleep -Milliseconds 500
+    $closed = [bool](adb shell 'grep -l "late frames" $(ls -t /sdcard/Android/data/com.translater.app/files/recordings/*.events.tsv | head -1) 2>/dev/null')
+}
+if (-not $closed) { 'The recording did not close within 10 s' }
 adb shell input keyevent KEYCODE_HOME
 Start-Sleep -Seconds 2
 $playback = adb logcat -d -s ReactNativeJS:* | Select-String 'speech for' | ForEach-Object { $_.Line -replace '^.*\[timing\] ', '' }

@@ -35,6 +35,24 @@ RATE = 16000
 CHUNK = 1600  # 100 ms, the phone's read size
 
 
+def unfinished(wav: Path) -> bool:
+    """
+    The app writes the WAV sizes only when a recording closes, so a header still saying 0 bytes of
+    data means the session is running or the app was killed. Fix the local copy's sizes from the
+    file length so it can be replayed, and report it unfinished so the phone copy is kept.
+    """
+    with wav.open("r+b") as handle:
+        header = handle.read(44)
+        if len(header) < 44 or header[:4] != b"RIFF" or int.from_bytes(header[40:44], "little") != 0:
+            return False
+        length = wav.stat().st_size
+        block = int.from_bytes(header[32:34], "little") or 1
+        data = (length - 44) // block * block
+        handle.seek(4); handle.write((36 + data).to_bytes(4, "little"))
+        handle.seek(40); handle.write(data.to_bytes(4, "little"))
+    return True
+
+
 def pull() -> None:
     LOCAL_DIR.mkdir(parents=True, exist_ok=True)
     listing = subprocess.run(["adb", "shell", "ls", PHONE_DIR], capture_output=True, text=True)
@@ -43,8 +61,14 @@ def pull() -> None:
         copied = subprocess.run(["adb", "pull", f"{PHONE_DIR}/{name}", str(LOCAL_DIR / name)], capture_output=True, text=True)
         if copied.returncode != 0:
             sys.exit(f"Pull failed for {name}; nothing was deleted from the phone for it. {copied.stderr.strip()}")
-        subprocess.run(["adb", "shell", "rm", f"{PHONE_DIR}/{name}"], check=True)
-    print(f"{len(names)} files copied to {LOCAL_DIR} and removed from the phone.")
+    # A session still writing keeps both its files on the phone; deleting them would lose the rest of it.
+    open_sessions = {name[:-4] for name in names if name.endswith(".wav") and unfinished(LOCAL_DIR / name)}
+    for name in names:
+        if name.split(".")[0] not in open_sessions:
+            subprocess.run(["adb", "shell", "rm", f"{PHONE_DIR}/{name}"], check=True)
+    for session in sorted(open_sessions):
+        print(f"{session}: still recording or ended abnormally; copied with sizes repaired, left on the phone.")
+    print(f"{len(names)} files copied to {LOCAL_DIR}; {len(names) - 2 * len(open_sessions)} removed from the phone.")
 
 
 def push(path: Path) -> None:
