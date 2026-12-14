@@ -41,6 +41,19 @@ export interface Hold { from: number; to: number | null; }
 export const RELEASE_GRACE_MS = 2000;
 
 /**
+ * How close to letting go a piece must end to be the press's last. Letting go commits the open window, so its
+ * last clause ends where the window ended, at the release; a capture chunk and the hop to the native thread
+ * move that by tens of ms, never by half a second.
+ */
+export const RELEASE_END_SLACK_MS = 500;
+
+/** Whether a piece is the last of the latest press: the button is up and the piece's audio reaches the release. */
+export function endsPress(holds: Hold[], span: { from: number; to: number } | null): boolean {
+    const last = holds[holds.length - 1];
+    return !!last && last.to !== null && !!span && span.to >= last.to - RELEASE_END_SLACK_MS;
+}
+
+/**
  * Whether a phrase was spoken while the button was held. With the audio's span (the sentence model gives it),
  * any overlap with a hold counts, since the recogniser reaches back a little before the press. Without one,
  * the moment it arrived is used, with RELEASE_GRACE_MS for the decode after letting go.

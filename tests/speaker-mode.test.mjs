@@ -144,6 +144,126 @@ test('holding to speak: the final decode after letting go still counts, and each
     assert.deepEqual(h.requests.map(request => [request.from, request.to]), [['ENGLISH', 'CHINESE'], ['CHINESE', 'ENGLISH']]);
 });
 
+/** A Speaker mode session whose timers fire only when the test moves the clock. */
+function scheduled(extra) {
+    const timers = [];
+    const load = sourceLoader();
+    const { ConversationSession } = load('src/services/conversationSession.ts');
+    const { EngineRegistry } = load('src/services/translationEngine.ts');
+    const spoken = [], requests = [];
+    let clock = 1000;
+    const engines = new EngineRegistry();
+    engines.register({
+        id: 'fake', offline: true, isReady: () => true,
+        translate: async request => { requests.push(request.text); return { text: `[${request.to}] ${request.text}`, from: request.from, to: request.to, engine: 'fake' }; },
+    });
+    const session = new ConversationSession(
+        { selfLanguage: 'ENGLISH', otherLanguage: 'CHINESE', preferOffline: true, commit: { stabilityMs: 100, minUnits: 1 }, maxQueueDepth: 3, speakOnly: true, ...extra },
+        {
+            engines, speak: async job => { spoken.push(job.text); }, identify: () => null, now: () => clock,
+            schedule: (callback, ms) => { const timer = { at: clock + ms, callback, live: true }; timers.push(timer); return () => { timer.live = false; }; },
+        },
+        { onEntry: () => undefined, onError: () => undefined, onBacklog: () => undefined },
+    );
+    // A piece the recogniser released, heard over the last 0.8 s up to `to` (default: now).
+    const piece = async (text, to = clock) => {
+        session.observe({ text, isFinal: true, at: clock, spokenFrom: to - 800, spokenTo: to });
+        await settle();
+    };
+    const advance = async ms => {
+        clock += ms;
+        for (const timer of timers) if (timer.live && timer.at <= clock) { timer.live = false; timer.callback(); }
+        await settle();
+    };
+    return { session, spoken, requests, piece, advance, at: () => clock };
+}
+
+test('holding to speak: a long order cut into pieces is spoken once, whole, when the press ends', async () => {
+    const h = scheduled({ pushToTalk: true });
+    h.session.hold(true);
+    await h.advance(2000);
+    await h.piece('Can I get a large latte,');
+    await h.advance(2000);
+    await h.piece('two croissants,');
+    await h.advance(2000);
+    await h.piece('and a bottle of water.');
+    await h.advance(1500);
+    assert.deepEqual(h.spoken, [], 'nothing is said over the wearer while they still hold');
+    const releasedAt = h.at();
+    h.session.hold(false);
+    await h.advance(400);
+    // Letting go commits the window; its last clause ends at the release.
+    await h.piece('Do you have oat milk?', releasedAt);
+    assert.deepEqual(h.spoken, ['[CHINESE] Can I get a large latte, two croissants, and a bottle of water. Do you have oat milk?']);
+    await h.advance(5000);
+    assert.equal(h.spoken.length, 1, 'and only once');
+});
+
+test('holding to speak: a release whose decode never arrives still speaks the line after the grace', async () => {
+    const { RELEASE_GRACE_MS } = sourceLoader()('src/services/speakerLock.ts');
+    const h = scheduled({ pushToTalk: true });
+    h.session.hold(true);
+    await h.advance(1500);
+    await h.piece('Two coffees,');
+    await h.advance(1500);
+    await h.piece('one with sugar.');
+    h.session.hold(false);
+    await h.advance(RELEASE_GRACE_MS - 1);
+    assert.deepEqual(h.spoken, []);
+    await h.advance(1);
+    assert.deepEqual(h.spoken, ['[CHINESE] Two coffees, one with sugar.']);
+});
+
+test('holding to speak: a new press finishes the last line, and each press is its own line', async () => {
+    const h = scheduled({ pushToTalk: true });
+    h.session.hold(true);
+    await h.advance(1000);
+    await h.piece('Hello.');
+    h.session.hold(true);
+    await h.advance(1000);
+    const releasedAt = h.at();
+    h.session.hold(false);
+    await h.piece('Thank you.', releasedAt);
+    assert.deepEqual(h.spoken, ['[CHINESE] Hello.', '[CHINESE] Thank you.']);
+});
+
+test('a line that grew while it waited is translated as its latest version only', async () => {
+    const h = scheduled({ pushToTalk: true });
+    h.session.hold(true);
+    await h.advance(1000);
+    // Three pieces land before the translator gets to the first.
+    h.session.observe({ text: 'One latte,', isFinal: true, at: h.at(), spokenFrom: h.at() - 800, spokenTo: h.at() });
+    h.session.observe({ text: 'one tea,', isFinal: true, at: h.at(), spokenFrom: h.at() - 800, spokenTo: h.at() });
+    h.session.observe({ text: 'please.', isFinal: true, at: h.at(), spokenFrom: h.at() - 800, spokenTo: h.at() });
+    await settle();
+    // The first is already with the translator; the middle version is skipped, never translated.
+    assert.deepEqual(h.requests, ['One latte,', 'One latte, one tea, please.']);
+});
+
+test('open mic: pieces short of a sentence end wait for the rest, then the sentence is spoken whole', async () => {
+    const h = scheduled({ shortStitchMs: 1700 });
+    await h.piece('I would like the chicken curry,');
+    await h.advance(900);
+    await h.piece('a side of rice,');
+    assert.deepEqual(h.spoken, []);
+    await h.advance(900);
+    await h.piece('and some water please.');
+    assert.deepEqual(h.spoken, ['[CHINESE] I would like the chicken curry, a side of rice, and some water please.']);
+    // A piece left hanging is spoken once the pause outlasts the window.
+    await h.piece('And the bill');
+    await h.advance(1700);
+    assert.deepEqual(h.spoken.at(-1), '[CHINESE] And the bill');
+});
+
+test('endsPress: only a piece reaching the release of the latest press ends it', () => {
+    const { endsPress, RELEASE_END_SLACK_MS } = sourceLoader()('src/services/speakerLock.ts');
+    assert.equal(endsPress([{ from: 1000, to: null }], { from: 1500, to: 2000 }), false, 'still held');
+    assert.equal(endsPress([{ from: 1000, to: 3000 }], { from: 2500, to: 3000 }), true);
+    assert.equal(endsPress([{ from: 1000, to: 3000 }], { from: 2000, to: 3000 - RELEASE_END_SLACK_MS - 1 }), false, 'a clause from mid-press');
+    assert.equal(endsPress([{ from: 1000, to: 3000 }], null), false, 'no span, the grace timer decides');
+    assert.equal(endsPress([], { from: 0, to: 1 }), false);
+});
+
 test('spokenWhileHeld judges by the audio span when there is one, else by arrival with a grace after letting go', () => {
     const { spokenWhileHeld, RELEASE_GRACE_MS } = sourceLoader()('src/services/speakerLock.ts');
     const holds = [{ from: 1000, to: 3000 }];

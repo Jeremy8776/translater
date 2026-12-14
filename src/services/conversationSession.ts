@@ -7,7 +7,7 @@ import { TranslationQueue } from './translationQueue';
 import { cleanRecognized, joinSegments, segment } from './textSegments';
 import { repeatsEarlier } from './translationLeak';
 import { genderFromPitch, VoiceGender } from './voiceGender';
-import { Hold, lockRuns, spokenWhileHeld } from './speakerLock';
+import { endsPress, Hold, lockRuns, RELEASE_GRACE_MS, spokenWhileHeld } from './speakerLock';
 
 export interface ConversationEntry {
     id: string;
@@ -61,7 +61,8 @@ export interface SessionConfig {
      * Only a short piece (SHORT_PIECE_UNITS words or characters at most) waits this long for its continuation.
      * Clause commits at every comma split lines into separate entries and utterances on the S24 ("Okay," /
      * "everyone," / "let's eat before it gets cold.", "奶奶，"), while holding every piece with stitchMs made
-     * 30 of 31 turns slower. 0 keeps every piece separate.
+     * 30 of 31 turns slower. 0 keeps every piece separate. Speaking one way (speakOnly), every piece short of a
+     * sentence end waits, since only the wearer is talking; see waitsForMore.
      */
     shortStitchMs?: number;
 }
@@ -80,6 +81,11 @@ function speechUnits(text: string): number {
  */
 function continuesClause(text: string): boolean {
     return speechUnits(text) <= SHORT_PIECE_UNITS && /[,，、]\s*$/.test(text);
+}
+
+/** A piece that ends a sentence; anything else in Speaker mode is the wearer still going. */
+function endsSentence(text: string): boolean {
+    return /[。？！.?!]\s*$/.test(text);
 }
 
 /** Earlier lines given to translation; two fixed pronouns and tense on the family-zh bench. */
@@ -229,11 +235,15 @@ export class ConversationSession {
     hold(down: boolean): void {
         const now = this.deps.now();
         if (down) {
+            // A new press is a new line: whatever the last one said is finished.
+            this.closeOpen();
             this.holds = [...this.holds.slice(-7), { from: now, to: null }];
             this.speakingIn = null;
         } else {
             const last = this.holds[this.holds.length - 1];
             if (last && last.to === null) this.holds = [...this.holds.slice(0, -1), { from: last.from, to: now }];
+            // The press's last piece closes its line (see handleRun); this is for a release whose decode never comes.
+            if (this.open) this.armClose(RELEASE_GRACE_MS);
         }
     }
 
@@ -311,12 +321,23 @@ export class ConversationSession {
         const stitchMs = this.config.stitchMs ?? 0;
         const now = this.deps.now();
         const open = this.open;
+        // Holding to speak, one press is one line, however many pieces the recogniser cuts it into: it is
+        // translated as it grows and spoken once, when the press's last piece arrives. Speaking each piece as it
+        // came talked over the wearer mid-order and translated "two croissants," without the sentence around it.
+        const pressed = this.config.speakOnly === true && this.config.pushToTalk === true;
+        const lastOfPress = pressed && endsPress(this.holds, this.activeSpan);
+        const released = pressed && this.holds[this.holds.length - 1]?.to != null;
         if (open && open.entry.from === from && open.entry.to === to && now - open.at <= open.window) {
             // The same sentence continuing after a short pause: grow the entry instead of fragmenting it.
             const grown: ConversationEntry = { ...open.entry, original: joinSegments([...segment(open.entry.original), ...segment(text)]), status: 'pending' };
             this.submit(grown);
-            if (stitchMs > 0) { this.open = { entry: grown, at: now, window: stitchMs }; this.armClose(stitchMs); }
-            else if (continuesClause(grown.original)) {
+            if (pressed) {
+                this.open = { entry: grown, at: now, window: Infinity };
+                if (lastOfPress) this.closeOpen();
+                else if (released) this.armClose(RELEASE_GRACE_MS);
+            }
+            else if (stitchMs > 0) { this.open = { entry: grown, at: now, window: stitchMs }; this.armClose(stitchMs); }
+            else if (this.waitsForMore(grown.original)) {
                 // Still a short piece mid-sentence ("Okay," then "everyone,"): keep waiting for the rest.
                 this.open = { entry: grown, at: now, window: open.window };
                 this.armClose(open.window);
@@ -342,8 +363,22 @@ export class ConversationSession {
         }
         this.submit(entry);
         const shortStitchMs = this.config.shortStitchMs ?? 0;
-        if (stitchMs > 0) { this.open = { entry, at: now, window: stitchMs }; this.armClose(stitchMs); }
-        else if (shortStitchMs > 0 && continuesClause(text)) { this.open = { entry, at: now, window: shortStitchMs }; this.armClose(shortStitchMs); }
+        if (pressed) {
+            if (lastOfPress) return;
+            this.open = { entry, at: now, window: Infinity };
+            if (released) this.armClose(RELEASE_GRACE_MS);
+        }
+        else if (stitchMs > 0) { this.open = { entry, at: now, window: stitchMs }; this.armClose(stitchMs); }
+        else if (shortStitchMs > 0 && this.waitsForMore(text)) { this.open = { entry, at: now, window: shortStitchMs }; this.armClose(shortStitchMs); }
+    }
+
+    /**
+     * Whether a piece waits for its continuation. In a room, only a short piece ending in a comma (see
+     * continuesClause). Speaking one way every piece is the wearer's, so nobody else's turn is delayed by
+     * waiting: anything short of a sentence end waits, and a long order is spoken whole rather than per comma.
+     */
+    private waitsForMore(text: string): boolean {
+        return this.config.speakOnly ? !endsSentence(text) : continuesClause(text);
     }
 
     private submit(entry: ConversationEntry): void {
@@ -389,6 +424,8 @@ export class ConversationSession {
     }
 
     private async translate(entry: ConversationEntry): Promise<void> {
+        // A line that grew while it waited is translated once, as its latest version, not once per piece.
+        if (this.versions.get(entry.id) !== entry.original) return;
         try {
             const engine = this.deps.engines.select(this.config.preferOffline);
             const earlier = this.earlierEntries(entry);
