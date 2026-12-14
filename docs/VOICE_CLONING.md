@@ -111,4 +111,9 @@ Scripts in `scripts/voice_tune/` (header comments give the commands). Work files
 - Step 4: 6,000 steps in 18 minutes on the 3090 (0.17 s a step). Held-out loss: 4.82 at the start, 1.79 at
   step 1,000, then 1.80 to 1.92. SenseVoice read the four bench lines with 0 to 1 syllable errors at
   steps 2,000 and 3,000, and up to 4 at steps 4,000 to 6,000.
-- Listening page: `.local/tts-samples/voice-tune/compare-fine-tune-2026-12-14.html`. Jeremy's pick: pending.
+- Listening page: `.local/tts-samples/voice-tune/compare-fine-tune-2026-12-14.html`. Jeremy's pick: step 2,000. Its tones are a little off, so listeners take a moment to understand. The cause
+  is the training audio: CosyVoice continued his English clip and carried English intonation into Chinese.
+  The goal is his voice with correct tones. Tone test (`.local/tts-samples/voice-tune/tone-test-2026-12-14.html`):
+  B, his clip without the English words; D, a native speaker's line (CosyVoice's own `zero_shot_prompt.wav`)
+  converted to his voice with `inference_vc`, so the tones come from the native speaker. SenseVoice cannot
+  judge tones (it guesses from context), so the choice is by ear.
