@@ -75,6 +75,8 @@ export default function TranslationScreen() {
     // A running conversation locks mode and languages: switching would end it and discard its transcript.
     const [conversationActive, setConversationActive] = useState(false);
     const busy = translation.isBusy || conversationActive;
+    // A running Face to face conversation takes the whole screen: nothing else can be changed meanwhile, and both halves need the room.
+    const immersive = conversationActive && mode === 'face';
     const idleWithHistory = !busy && translation.transcripts.length > 0;
 
     /** Swapping languages swaps the sides; voices follow the language, chosen once in Settings. */
@@ -153,9 +155,9 @@ export default function TranslationScreen() {
         <StatusBar style={themeMode === 'dark' ? 'light' : 'dark'} />
         {/* Edge-to-edge Android no longer resizes the window for the keyboard, so padding is needed on both platforms. */}
         <KeyboardAvoidingView style={styles.shell} behavior="padding">
-            <View style={styles.header}>{modes}</View>
+            {!immersive && <View style={styles.header}>{modes}</View>}
             <View style={styles.workspace}>
-                {!(mode === 'type' && keyboardOpen) && <View style={styles.sidebar}>{languages}</View>}
+                {!(mode === 'type' && keyboardOpen) && !immersive && <View style={styles.sidebar}>{languages}</View>}
                 <View style={styles.main}>
                     {mode !== 'type' ? <View style={styles.conversation}>
                         {unspoken ? <TypeOnlyNotice notice={unspoken} onType={() => setMode('type')} />

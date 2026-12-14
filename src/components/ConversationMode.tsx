@@ -6,7 +6,8 @@ import { Action, IconButton } from './Controls';
 import { useConversation } from '../hooks/useConversation';
 import { ListeningPulse } from './ListeningPulse';
 import { StatusTicker } from './StatusTicker';
-import { ListenView, SplitView } from './ConversationViews';
+import { ListenView } from './ConversationViews';
+import { FaceToFace } from './FaceToFace';
 import { getLanguage } from '../config/languages';
 
 export type ConversationView = 'listen' | 'face';
@@ -54,6 +55,12 @@ export function ConversationMode(props: Props) {
         </View>;
     }
 
+    // Face to face lays out its own controls on the line between the two halves.
+    if (props.view === 'face') return <View style={styles.section}>
+        <FaceToFace conversation={conversation} selfLanguage={props.selfLanguage} otherLanguage={props.otherLanguage}
+            speakerAllowed={props.speakerAllowed} status={statusLine(conversation)} onSetup={props.onSetup} />
+    </View>;
+
     const active = conversation.listening || conversation.starting;
     const resting = !conversation.entries.length;
     const viewProps = { entries: conversation.entries, selfLanguage: props.selfLanguage, otherLanguage: props.otherLanguage, live: conversation.listening ? conversation.live : [] };
@@ -61,7 +68,7 @@ export function ConversationMode(props: Props) {
     return <View style={styles.section}>
         {resting ? <View style={styles.centered}>
             <Text style={styles.restingBody}>{restingText(props.view, active, props.selfLanguage, props.otherLanguage)}</Text>
-        </View> : props.view === 'listen' ? <ListenView {...viewProps} /> : <SplitView {...viewProps} />}
+        </View> : <ListenView {...viewProps} />}
 
         {!!conversation.error && <View style={styles.error}>
             <Text accessibilityRole="alert" style={styles.errorText}>{conversation.error}</Text>

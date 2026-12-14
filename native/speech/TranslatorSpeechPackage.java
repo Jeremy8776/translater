@@ -18,7 +18,8 @@ public final class TranslatorSpeechPackage implements ReactPackage {
             new com.translater.translation.MlKitTranslatorModule(context),
             new com.translater.translate.LlmTranslatorModule(context),
             new KeyboardLanguageModule(context),
-            new ScreenAwakeModule(context));
+            new ScreenAwakeModule(context),
+            new PostureModule(context));
     }
     @Override public List<ViewManager> createViewManagers(ReactApplicationContext context) {
         return Collections.emptyList();
