@@ -125,12 +125,13 @@ public final class SherpaRecognizerModule extends ReactContextBaseJavaModule imp
 
     /**
      * call uses the telephony path vendors process (multi-mic, level, noise, echo); speech is unprocessed.
-     * stereo and raw-stereo record two microphones for the replay bench; recognition still uses the first.
+     * stereo, raw-stereo and video-stereo record two channels for the replay bench; recognition still uses the first.
      */
     private static int audioSource(String processing) {
         if ("call".equals(processing)) return MediaRecorder.AudioSource.VOICE_COMMUNICATION;
         if ("standard".equals(processing) || "stereo".equals(processing)) return MediaRecorder.AudioSource.MIC;
         if ("raw-stereo".equals(processing)) return MediaRecorder.AudioSource.UNPROCESSED;
+        if ("video-stereo".equals(processing)) return MediaRecorder.AudioSource.CAMCORDER;
         return MediaRecorder.AudioSource.VOICE_RECOGNITION;
     }
 

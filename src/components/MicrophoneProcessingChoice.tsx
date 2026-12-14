@@ -12,6 +12,7 @@ const LABELS: Record<MicrophoneProcessing, { name: string; hint: string }> = {
     echo: { name: 'App + Android echo cancellation', hint: 'Both cancellers. On the S24 this muted people who talked while the phone spoke.' },
     standard: { name: 'Standard microphone', hint: 'Ordinary recording input.' },
     stereo: { name: 'Two microphones', hint: 'Standard input in stereo. Saved recordings keep both microphones for testing.' },
+    'video-stereo': { name: 'Two video microphones', hint: 'Video recording input in stereo. Saved recordings keep both channels.' },
     'raw-stereo': { name: 'Two raw microphones', hint: 'Unprocessed input in stereo, where the phone allows it. Saved recordings keep both.' },
     file: { name: 'Test recording', hint: 'Plays a pushed WAV into recognition instead of the microphone. Translations are not spoken.' },
 };

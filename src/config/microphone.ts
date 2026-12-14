@@ -14,15 +14,15 @@
  * alone, on speech input, 37%. The platform canceller varies the echo path the app's canceller must
  * learn, so speech is now the default.
  */
-export type MicrophoneProcessing = 'call' | 'speech' | 'echo' | 'standard' | 'stereo' | 'raw-stereo' | 'file';
+export type MicrophoneProcessing = 'call' | 'speech' | 'echo' | 'standard' | 'stereo' | 'raw-stereo' | 'video-stereo' | 'file';
 /**
  * echo is the unprocessed input with the platform AcousticEchoCanceler attached to the session, in
  * addition to the app's canceller.
  * file is a developer input: a WAV pushed to test-input/input.wav replaces the microphone and nothing is spoken aloud.
- * stereo (MIC) and raw-stereo (UNPROCESSED) capture two channels for the replay recording; recognition and
+ * stereo (MIC), raw-stereo (UNPROCESSED) and video-stereo (CAMCORDER) capture two channels for the replay recording; recognition and
  * echo cancelling use the first channel only, so they behave like standard and speech (docs/S24_RECORDING_PLAN.md).
  */
-export const MICROPHONE_PROCESSING: MicrophoneProcessing[] = ['speech', 'echo', 'standard', 'call', 'stereo', 'raw-stereo', 'file'];
+export const MICROPHONE_PROCESSING: MicrophoneProcessing[] = ['speech', 'echo', 'standard', 'call', 'stereo', 'raw-stereo', 'video-stereo', 'file'];
 export const DEFAULT_MICROPHONE_PROCESSING: MicrophoneProcessing = 'speech';
 
 export function isMicrophoneProcessing(value: unknown): value is MicrophoneProcessing {

@@ -47,10 +47,16 @@ Two one-minute `family-casual` trials through the PC speakers, earbuds connected
 | Two microphones (`MIC`) | 4 written | Correlation 0.995, 1 sample apart, levels within 0.5 dB below 4 kHz, 3.6 dB apart above | One (`builtin_mic_1`) |
 | Two raw microphones (`UNPROCESSED`) | 4 written | Bit-identical | One (`builtin_mic_1`) |
 
+| Two video microphones (`CAMCORDER`) | Correlation 0.58 overall, 0.91 at a 5-sample lag on the loudest speech; band correlation falls from 0.92 (100 to 500 Hz) to 0.09 (4 to 8 kHz); mic A 5.5 to 8 dB louder | Two: `builtin_mic_1` at the bottom (y 0.6 cm) and `builtin_mic_2` at the top (y 14.6 cm), both mapped "processed" |
+
 - The recorder works on the phone: 4 channels, mic B filled, the `microphones` line written.
-- Neither source gives two microphones. `UNPROCESSED` copies one microphone into both channels. `MIC`
-  differs only slightly, which looks like processing, not a second microphone. Still to try:
-  `CAMCORDER`, which Samsung uses for stereo video.
+- `MIC` and `UNPROCESSED` give one microphone. `UNPROCESSED` copies it into both channels. `MIC`
+  differs only slightly, which looks like processing, not a second microphone.
+- **`CAMCORDER` gives two real microphones**, about 14 cm apart, bottom and top. The 5-sample lag
+  (0.3 ms, about 11 cm of path) and the loss of correlation at high frequencies are what two spaced
+  microphones produce. Both channels are marked "processed", so Samsung applies some processing; the
+  bench must check it is the same on both and does not change over time. Steps B to F use **Two video
+  microphones**.
 - Channel 3 was silent because the translations went to the earbuds. That is correct, but the echo
   steps need the earbuds disconnected so the phone speaker plays.
 - The trial script pulls the recording while the session is still running in the background, so the
