@@ -178,25 +178,27 @@ function scheduled(extra) {
     return { session, spoken, requests, piece, advance, at: () => clock };
 }
 
-test('holding to speak: a long order cut into pieces is spoken once, whole, when the press ends', async () => {
+test('holding to speak: an order cut into pieces is spoken a sentence at a time, while still held', async () => {
     const h = scheduled({ pushToTalk: true });
     h.session.hold(true);
     await h.advance(2000);
     await h.piece('Can I get a large latte,');
     await h.advance(2000);
     await h.piece('two croissants,');
+    assert.deepEqual(h.spoken, [], 'a sentence still going is not said in pieces');
     await h.advance(2000);
     await h.piece('and a bottle of water.');
+    assert.deepEqual(h.spoken, ['[CHINESE] Can I get a large latte, two croissants, and a bottle of water.'], 'said as soon as the sentence ends');
     await h.advance(1500);
-    assert.deepEqual(h.spoken, [], 'nothing is said over the wearer while they still hold');
+    await h.piece('Do you have oat milk');
     const releasedAt = h.at();
     h.session.hold(false);
     await h.advance(400);
     // Letting go commits the window; its last clause ends at the release.
-    await h.piece('Do you have oat milk?', releasedAt);
-    assert.deepEqual(h.spoken, ['[CHINESE] Can I get a large latte, two croissants, and a bottle of water. Do you have oat milk?']);
+    await h.piece('with it?', releasedAt);
+    assert.deepEqual(h.spoken.at(-1), '[CHINESE] Do you have oat milk with it?');
     await h.advance(5000);
-    assert.equal(h.spoken.length, 1, 'and only once');
+    assert.equal(h.spoken.length, 2, 'each sentence once');
 });
 
 test('holding to speak: a release whose decode never arrives still speaks the line after the grace', async () => {
@@ -206,25 +208,25 @@ test('holding to speak: a release whose decode never arrives still speaks the li
     await h.advance(1500);
     await h.piece('Two coffees,');
     await h.advance(1500);
-    await h.piece('one with sugar.');
+    await h.piece('one with sugar');
     h.session.hold(false);
     await h.advance(RELEASE_GRACE_MS - 1);
     assert.deepEqual(h.spoken, []);
     await h.advance(1);
-    assert.deepEqual(h.spoken, ['[CHINESE] Two coffees, one with sugar.']);
+    assert.deepEqual(h.spoken, ['[CHINESE] Two coffees, one with sugar']);
 });
 
 test('holding to speak: a new press finishes the last line, and each press is its own line', async () => {
     const h = scheduled({ pushToTalk: true });
     h.session.hold(true);
     await h.advance(1000);
-    await h.piece('Hello.');
+    await h.piece('Hello');
     h.session.hold(true);
     await h.advance(1000);
     const releasedAt = h.at();
     h.session.hold(false);
     await h.piece('Thank you.', releasedAt);
-    assert.deepEqual(h.spoken, ['[CHINESE] Hello.', '[CHINESE] Thank you.']);
+    assert.deepEqual(h.spoken, ['[CHINESE] Hello', '[CHINESE] Thank you.']);
 });
 
 test('a line that grew while it waited is translated as its latest version only', async () => {
@@ -234,10 +236,10 @@ test('a line that grew while it waited is translated as its latest version only'
     // Three pieces land before the translator gets to the first.
     h.session.observe({ text: 'One latte,', isFinal: true, at: h.at(), spokenFrom: h.at() - 800, spokenTo: h.at() });
     h.session.observe({ text: 'one tea,', isFinal: true, at: h.at(), spokenFrom: h.at() - 800, spokenTo: h.at() });
-    h.session.observe({ text: 'please.', isFinal: true, at: h.at(), spokenFrom: h.at() - 800, spokenTo: h.at() });
+    h.session.observe({ text: 'please', isFinal: true, at: h.at(), spokenFrom: h.at() - 800, spokenTo: h.at() });
     await settle();
     // The first is already with the translator; the middle version is skipped, never translated.
-    assert.deepEqual(h.requests, ['One latte,', 'One latte, one tea, please.']);
+    assert.deepEqual(h.requests, ['One latte,', 'One latte, one tea, please']);
 });
 
 test('open mic: pieces short of a sentence end wait for the rest, then the sentence is spoken whole', async () => {

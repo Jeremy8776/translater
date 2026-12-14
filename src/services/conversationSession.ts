@@ -321,11 +321,11 @@ export class ConversationSession {
         const stitchMs = this.config.stitchMs ?? 0;
         const now = this.deps.now();
         const open = this.open;
-        // Holding to speak, one press is one line, however many pieces the recogniser cuts it into: it is
-        // translated as it grows and spoken once, when the press's last piece arrives. Speaking each piece as it
-        // came talked over the wearer mid-order and translated "two croissants," without the sentence around it.
+        // Holding to speak, pieces join until a sentence ends or the press does, and that sentence is spoken as
+        // soon as it is translated, even while the button is still down. Speaking every comma piece translated
+        // "two croissants," with nothing around it; waiting for the release made a long order slow to arrive.
         const pressed = this.config.speakOnly === true && this.config.pushToTalk === true;
-        const lastOfPress = pressed && endsPress(this.holds, this.activeSpan);
+        const closesLine = pressed && (endsPress(this.holds, this.activeSpan) || endsSentence(text));
         const released = pressed && this.holds[this.holds.length - 1]?.to != null;
         if (open && open.entry.from === from && open.entry.to === to && now - open.at <= open.window) {
             // The same sentence continuing after a short pause: grow the entry instead of fragmenting it.
@@ -333,7 +333,7 @@ export class ConversationSession {
             this.submit(grown);
             if (pressed) {
                 this.open = { entry: grown, at: now, window: Infinity };
-                if (lastOfPress) this.closeOpen();
+                if (closesLine) this.closeOpen();
                 else if (released) this.armClose(RELEASE_GRACE_MS);
             }
             else if (stitchMs > 0) { this.open = { entry: grown, at: now, window: stitchMs }; this.armClose(stitchMs); }
@@ -364,7 +364,7 @@ export class ConversationSession {
         this.submit(entry);
         const shortStitchMs = this.config.shortStitchMs ?? 0;
         if (pressed) {
-            if (lastOfPress) return;
+            if (closesLine) return;
             this.open = { entry, at: now, window: Infinity };
             if (released) this.armClose(RELEASE_GRACE_MS);
         }
