@@ -122,7 +122,6 @@ Scripts in `scripts/voice_tune/` (header comments give the commands). Work files
 
 - The F2 audio (CosyVoice 3 instruct2, standard Mandarin, relaxed, not cute) was made for all 4,000 lines. The filter kept 3,774 lines (2.97 h), against 3,120 for the first audio.
 - A second fine-tune on it ran 4,000 steps into `exp-v2`. Held-out loss was lowest at step 1,000 (1.84).
-- Jeremy and his partner compared both runs on `.local/tts-samples/voice-tune/tone-fix-2026-12-14.html` and picked **step 2,000 of the first run**.
-- Exported to `.local/candidate-models/tts/matcha-jeremy-zh/model-steps-3.onnx` (75.4 MB) with the shipped tokens, lexicon and rule FSTs. PC speed with the 16 kHz Vocos vocoder: RTF 0.021 to 0.025 at 2 threads, 0.016 to 0.020 at 4.
-- Open: the voice sounds like a room with echo. DPDFNet on the output did not remove it. `echo-check-2026-12-14.html` traces the voice from the recording to the phone to find where the room enters. Not yet answered.
-- Next: a row in `config/neural-voice.json`, which needs Jeremy's yes.
+- Not yet picked. On `.local/tts-samples/voice-tune/tone-fix-2026-12-14.html` Jeremy hears the room first in the step 2,000 row: Xiaolin (no training) sounds clean, every fine-tuned row sounds like an echoey room.
+- Step 2,000 was exported as a test of the export path to `.local/candidate-models/tts/matcha-jeremy-zh/model-steps-3.onnx` (75.4 MB) with the shipped tokens, lexicon and rule FSTs. PC speed with the 16 kHz Vocos vocoder: RTF 0.021 to 0.025 at 2 threads, 0.016 to 0.020 at 4.
+- Open: the room enters with the fine-tune, not with the vocoder (Xiaolin uses the same vocoder and sounds clean). DPDFNet on the output did not remove it. Next tests, one at a time: listen to the training audio (`echo-check` rows 3 to 6); render step 2,000 with more ODE steps (8, 16) to see if the blur is from 3 steps; a vocoder round trip of training-audio mels. Fix after the cause is confirmed, then pick, then a row in `config/neural-voice.json` (needs Jeremy's yes).
