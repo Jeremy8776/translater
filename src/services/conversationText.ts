@@ -20,20 +20,6 @@ export function formingOriginal(live: LiveLine[], readerLanguage: string): strin
 }
 
 /**
- * The reader's own words as the phone heard them, for the edge of the half that faces them: what they are
- * saying now while they speak, otherwise their last sentence. Lets a speaker check recognition without
- * reading the translation meant for the other person.
- */
-export function ownTranscript(entries: ConversationEntry[], live: LiveLine[], readerLanguage: string): { text: string; live: boolean } {
-    const speaking = live.filter(line => line.from === readerLanguage).map(line => line.text).filter(Boolean).join(' ');
-    if (speaking) return { text: speaking, live: true };
-    for (let index = entries.length - 1; index >= 0; index--) {
-        if (entries[index].from === readerLanguage) return { text: entries[index].original, live: false };
-    }
-    return { text: '', live: false };
-}
-
-/**
  * The other person's words still being spoken, translated for this reader, with a trailing ellipsis so it
  * reads as unfinished; "…" alone until the live translation arrives, and nothing while the reader speaks.
  */

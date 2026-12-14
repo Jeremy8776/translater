@@ -2,21 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { sourceLoader } from './load-source.mjs';
 
-const { textIn, forming, formingOriginal, ownTranscript } = sourceLoader()('src/services/conversationText.ts');
-
-test('each reader\'s own words, as heard, face them: live while speaking, then their last sentence', () => {
-    const entries = [entry('ENGLISH', 'CHINESE', 'Just tea, please.', '请给我茶。'), entry('CHINESE', 'ENGLISH', '你们明天几点走？', 'When do you leave?')];
-    const live = [{ text: 'We are leaving after', translated: '', from: 'ENGLISH', to: 'CHINESE' }];
-    const speaking = ownTranscript(entries, live, 'ENGLISH');
-    assert.equal(speaking.text, 'We are leaving after');
-    assert.equal(speaking.live, true);
-    const settled = ownTranscript(entries, [], 'ENGLISH');
-    assert.equal(settled.text, 'Just tea, please.');
-    assert.equal(settled.live, false);
-    // The other person's live words never appear in this reader's own transcript.
-    assert.equal(ownTranscript(entries, live, 'CHINESE').text, '你们明天几点走？');
-    assert.equal(ownTranscript([], [], 'CHINESE').text, '');
-});
+const { textIn, forming, formingOriginal } = sourceLoader()('src/services/conversationText.ts');
 
 const entry = (from, to, original, translated, status = 'complete') => ({ id: original, from, to, original, translated, status, isSelf: null, directedBy: 'language' });
 

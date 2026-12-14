@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { sourceLoader } from './load-source.mjs';
 
 const load = sourceLoader({ react: {}, 'react-native': {} });
-const { subtitle, speakingSide, readingSide, halfWeights } = load('src/services/faceLayout.ts');
+const { captionThread, captionOpacity, askable, speakingSide, THREAD_LINES } = load('src/services/faceLayout.ts');
 const { nextPosture, INITIAL_POSTURE, HOLD_MS } = load('src/services/posture.ts');
 const { facePhrase } = load('src/config/facePhrases.ts');
 
@@ -16,27 +16,47 @@ const said = [
     entry('CHINESE', 'ENGLISH', '吃了吗', 'Have you eaten?'),
 ];
 
-test('a subtitle shows the other person\'s latest line large and the one before it small', () => {
-    const line = subtitle(said, [], 'ENGLISH');
-    assert.equal(line.current, 'Have you eaten?');
-    assert.equal(line.previous, 'Hello');
-    assert.equal(line.live, false);
-    assert.equal(line.entry.original, '吃了吗');
-    // The reader's own words never become their subtitle.
-    assert.equal(subtitle(said, [], 'CHINESE').current, '你好呀');
-    assert.equal(subtitle([], [], 'ENGLISH').current, '');
+test('a thread shows both people in order: theirs translated, the reader\'s own as heard', () => {
+    const thread = captionThread(said, [], 'ENGLISH');
+    assert.equal(JSON.stringify(thread.map(line => line.text)), JSON.stringify(['Hello', 'Hi there', 'Have you eaten?']));
+    assert.equal(JSON.stringify(thread.map(line => line.mine)), JSON.stringify([false, true, false]));
+    assert.equal(thread[2].entry.original, '吃了吗');
+    assert.equal(thread[1].entry, null, 'your own line has nothing to replay');
+    // The far half reads the same conversation the other way round.
+    assert.equal(JSON.stringify(captionThread(said, [], 'CHINESE').map(line => line.text)), JSON.stringify(['你好', '你好呀', '吃了吗']));
+    assert.equal(captionThread([], [], 'ENGLISH').length, 0);
 });
 
-test('words still being spoken replace the subtitle, and the last line moves up', () => {
-    const line = subtitle(said, [liveLine('CHINESE', 'ENGLISH', '明天', 'Tomorrow')], 'ENGLISH');
-    assert.equal(line.current, 'Tomorrow …');
-    assert.equal(line.live, true);
-    assert.equal(line.previous, 'Have you eaten?');
-    assert.equal(line.entry, null);
-    // A finished sentence still translating shows as unfinished, not as the old line.
-    const pending = subtitle([...said, entry('CHINESE', 'ENGLISH', '走吧', '', 'pending')], [], 'ENGLISH');
-    assert.equal(pending.current, '…');
-    assert.equal(pending.previous, 'Have you eaten?');
+test('words still being spoken join the end of the thread, and failed lines drop out', () => {
+    const theirs = captionThread(said, [liveLine('CHINESE', 'ENGLISH', '明天', 'Tomorrow')], 'ENGLISH');
+    assert.equal(theirs.at(-1).text, 'Tomorrow …');
+    assert.equal(theirs.at(-1).live, true);
+    assert.equal(theirs.at(-1).mine, false);
+    const mine = captionThread(said, [liveLine('ENGLISH', 'CHINESE', 'Not yet')], 'ENGLISH');
+    assert.equal(mine.at(-1).text, 'Not yet');
+    assert.equal(mine.at(-1).mine, true);
+    // A finished sentence still translating holds its place as unfinished.
+    const pending = captionThread([...said, entry('CHINESE', 'ENGLISH', '走吧', '', 'pending')], [], 'ENGLISH');
+    assert.equal(pending.at(-1).text, '…');
+    assert.equal(pending.at(-1).live, true);
+    assert.equal(captionThread([...said, entry('ENGLISH', 'CHINESE', 'Hmm', '', 'failed')], [], 'ENGLISH').length, 3);
+});
+
+test('a thread keeps only its newest lines, and older ones fade', () => {
+    const many = Array.from({ length: THREAD_LINES + 3 }, (_, index) => entry('CHINESE', 'ENGLISH', `原${index}`, `Line ${index}`));
+    const thread = captionThread(many, [], 'ENGLISH');
+    assert.equal(thread.length, THREAD_LINES);
+    assert.equal(thread.at(-1).text, `Line ${THREAD_LINES + 2}`);
+    assert.equal(captionOpacity(0), 1);
+    assert.ok(captionOpacity(2) < captionOpacity(1));
+    assert.ok(captionOpacity(20) > 0, 'never fully gone while still in the thread');
+});
+
+test('a request is offered only right after the other person finishes a line', () => {
+    assert.equal(askable(captionThread(said, [], 'ENGLISH')).original, '吃了吗');
+    assert.equal(askable(captionThread(said, [], 'CHINESE')), null, 'the last line was the reader\'s own');
+    assert.equal(askable(captionThread(said, [liveLine('CHINESE', 'ENGLISH', '明天')], 'ENGLISH')), null);
+    assert.equal(askable([]), null);
 });
 
 test('the talker is found from the language of the live words', () => {
@@ -44,17 +64,6 @@ test('the talker is found from the language of the live words', () => {
     assert.equal(speakingSide([liveLine('ENGLISH', 'CHINESE', 'So')], 'ENGLISH', 'CHINESE'), 'self');
     assert.equal(speakingSide([liveLine('ENGLISH', 'CHINESE', '')], 'ENGLISH', 'CHINESE'), null);
     assert.equal(speakingSide([], 'ENGLISH', 'CHINESE'), null);
-});
-
-test('the half that grows is the listener\'s: of the talker now, else of the last line', () => {
-    assert.equal(readingSide(said, [], 'ENGLISH', 'CHINESE'), 'self');
-    assert.equal(readingSide(said, [liveLine('ENGLISH', 'CHINESE', 'Yes')], 'ENGLISH', 'CHINESE'), 'other');
-    // A failed line is skipped: nobody has anything new to read from it.
-    assert.equal(readingSide([...said, entry('ENGLISH', 'CHINESE', 'Hmm', '', 'failed')], [], 'ENGLISH', 'CHINESE'), 'self');
-    assert.equal(readingSide([], [], 'ENGLISH', 'CHINESE'), null);
-    assert.equal(halfWeights('self').self, 3);
-    assert.equal(halfWeights('other').other, 3);
-    assert.equal(halfWeights(null).self, halfWeights(null).other);
 });
 
 test('posture changes only past a threshold held long enough, so a nudge never flips the layout', () => {
