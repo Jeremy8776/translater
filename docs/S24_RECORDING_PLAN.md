@@ -38,6 +38,24 @@ Channels 0 and 1 kept their places, so the replay scripts read old and new files
   classes compile against `android.jar`. Not verified: the recognizer module in a full app build,
   and real stereo capture on the S24.
 
+### First device check, 14/12/2026
+
+Two one-minute `family-casual` trials through the PC speakers, earbuds connected:
+
+| Setting | Channels | Mic A against mic B | Active microphones reported |
+| --- | --- | --- | --- |
+| Two microphones (`MIC`) | 4 written | Correlation 0.995, 1 sample apart, levels within 0.5 dB below 4 kHz, 3.6 dB apart above | One (`builtin_mic_1`) |
+| Two raw microphones (`UNPROCESSED`) | 4 written | Bit-identical | One (`builtin_mic_1`) |
+
+- The recorder works on the phone: 4 channels, mic B filled, the `microphones` line written.
+- Neither source gives two microphones. `UNPROCESSED` copies one microphone into both channels. `MIC`
+  differs only slightly, which looks like processing, not a second microphone. Still to try:
+  `CAMCORDER`, which Samsung uses for stereo video.
+- Channel 3 was silent because the translations went to the earbuds. That is correct, but the echo
+  steps need the earbuds disconnected so the phone speaker plays.
+- The trial script pulls the recording while the session is still running in the background, so the
+  WAV header says 0 frames and the events file is cut off. The audio itself is complete.
+
 ## The session
 
 Quiet room, phone on the table, speaker volume as used in real conversation. Same position for every
