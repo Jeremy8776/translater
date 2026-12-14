@@ -33,3 +33,20 @@ export function shownDirection(entries: { from: string; to: string }[]): { from:
     const last = entries[entries.length - 1];
     return last ? { from: last.from, to: last.to } : null;
 }
+
+/** One press of Speaker mode's hold button, wall-clock ms; to is null while still held. */
+export interface Hold { from: number; to: number | null; }
+
+/** How long after letting go a phrase with no audio span is still the wearer's: the final decode lands then. */
+export const RELEASE_GRACE_MS = 2000;
+
+/**
+ * Whether a phrase was spoken while the button was held. With the audio's span (the sentence model gives it),
+ * any overlap with a hold counts, since the recogniser reaches back a little before the press. Without one,
+ * the moment it arrived is used, with RELEASE_GRACE_MS for the decode after letting go.
+ */
+export function spokenWhileHeld(holds: Hold[], span: { from: number; to: number } | null, now: number): boolean {
+    return holds.some(hold => span
+        ? span.to > hold.from && (hold.to === null || span.from < hold.to)
+        : now >= hold.from && (hold.to === null || now <= hold.to + RELEASE_GRACE_MS));
+}

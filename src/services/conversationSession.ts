@@ -7,7 +7,7 @@ import { TranslationQueue } from './translationQueue';
 import { cleanRecognized, joinSegments, segment } from './textSegments';
 import { repeatsEarlier } from './translationLeak';
 import { genderFromPitch, VoiceGender } from './voiceGender';
-import { lockRuns } from './speakerLock';
+import { Hold, lockRuns, spokenWhileHeld } from './speakerLock';
 
 export interface ConversationEntry {
     id: string;
@@ -52,6 +52,11 @@ export interface SessionConfig {
      * later in the opposite language is the phone's own playback or the other person, and is dropped.
      */
     speakOnly?: boolean;
+    /**
+     * With speakOnly: the wearer holds a button while speaking (see hold()). Only phrases spoken while held
+     * are translated, and each press locks the direction afresh, so the wearer may switch language per press.
+     */
+    pushToTalk?: boolean;
     /**
      * Only a short piece (SHORT_PIECE_UNITS words or characters at most) waits this long for its continuation.
      * Clause commits at every comma split lines into separate entries and utterances on the S24 ("Okay," /
@@ -144,6 +149,8 @@ export class ConversationSession {
     private activeSpan: { from: number; to: number } | null = null;
     /** Speaker mode: the wearer's language, fixed by the first sentence heard in either; see lockRuns. */
     private speakingIn: string | null = null;
+    /** Push to talk: the latest presses, newest last. */
+    private holds: Hold[] = [];
     /** The committing clause's voice gender, when its pitch could be judged. */
     private activeGender: VoiceGender | undefined;
 
@@ -218,6 +225,18 @@ export class ConversationSession {
         this.segmentEntries.delete(segmentId);
     }
 
+    /** Push to talk: the button went down or came up. Each press may be in either language. */
+    hold(down: boolean): void {
+        const now = this.deps.now();
+        if (down) {
+            this.holds = [...this.holds.slice(-7), { from: now, to: null }];
+            this.speakingIn = null;
+        } else {
+            const last = this.holds[this.holds.length - 1];
+            if (last && last.to === null) this.holds = [...this.holds.slice(0, -1), { from: last.from, to: now }];
+        }
+    }
+
     /** End the turn. Pending speech is dropped and no further work is accepted. */
     stop(): void {
         this.stopped = true;
@@ -255,6 +274,11 @@ export class ConversationSession {
         if (!heard || isNoisePhrase(heard)) return;
         if (this.config.listenOnly) { this.handleRun(id, heard); return; }
         let runs = splitByLanguage(heard, [this.config.selfLanguage, this.config.otherLanguage]);
+        if (this.config.speakOnly && this.config.pushToTalk && !spokenWhileHeld(this.holds, this.activeSpan, this.deps.now())) {
+            // Not the wearer's turn: the phone's own playback after letting go, or someone else.
+            this.deps.report?.('speaker mode dropped a phrase spoken while the button was up');
+            return;
+        }
         if (this.config.speakOnly) {
             const result = lockRuns(runs, this.speakingIn, [this.config.selfLanguage, this.config.otherLanguage],
                 texts => joinSegments(texts.flatMap(text => segment(text))));

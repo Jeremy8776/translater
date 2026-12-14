@@ -152,6 +152,13 @@ export class RecognitionService {
         try { return Boolean(await NativeModules.SherpaRecognizer.backgroundCapture()); } catch { return false; }
     }
 
+    /** Speaker mode's hold button was let go: end the sentence now, without waiting for a pause, and keep listening. */
+    async endUtterance(): Promise<void> {
+        const native = RecognitionService.available() ? NativeModules.SherpaRecognizer : null;
+        // An older build without the method still ends the sentence at the next pause.
+        if (typeof native?.endUtterance === 'function') await native.endUtterance();
+    }
+
     /** Cancel pending startup as well as active capture, removing observers before native stop. */
     async stop(): Promise<void> {
         this.generation++;

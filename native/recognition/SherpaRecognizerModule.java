@@ -152,6 +152,7 @@ public final class SherpaRecognizerModule extends ReactContextBaseJavaModule imp
         boolean resolved = false;
         try {
             if (token != generation) { promise.resolve(false); return; }
+            endRequested = false;
             long verifyStart = SystemClock.elapsedRealtime();
             // Hashing 198 MB belongs to the first start after an install, not to every start; see VerifiedStamp.
             boolean hashed = !RecognitionModel.verifiedBefore(context);
@@ -289,6 +290,7 @@ public final class SherpaRecognizerModule extends ReactContextBaseJavaModule imp
                     text = recognizer.getResult(stream).getText();
                     endpoint = recognizer.isEndpoint(stream);
                 }
+                if (sentences != null && endRequested) { endRequested = false; sentences.endUtterance(); }
                 if (sentences != null) { sentences.caption(text); sentences.accept(ungained, pcm, count); }
                 metrics.record(count, SystemClock.elapsedRealtimeNanos() - computeStart, !text.isEmpty());
                 // In hybrid mode the streaming model's endpoint text is not a final: SenseVoice supplies it.
@@ -443,6 +445,12 @@ public final class SherpaRecognizerModule extends ReactContextBaseJavaModule imp
         if (recorder != null) try { recorder.stop(); } catch (Exception ignored) { }
     }
     @ReactMethod public void stop(Promise promise) { stopCapture(); promise.resolve(null); }
+
+    /** Set from JavaScript, read on the capture thread, so the recogniser is only touched there. */
+    private volatile boolean endRequested;
+
+    /** Speaker mode's hold button was let go: end the sentence now and keep listening. */
+    @ReactMethod public void endUtterance(Promise promise) { endRequested = true; promise.resolve(null); }
 
     /** Whether the running capture survives the app leaving the foreground; JavaScript stops the session when not. */
     @ReactMethod public void backgroundCapture(Promise promise) { promise.resolve(ListeningService.active()); }

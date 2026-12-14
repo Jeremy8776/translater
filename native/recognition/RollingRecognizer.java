@@ -291,6 +291,8 @@ public final class RollingRecognizer {
         synchronized (this) { append(chunk); now = fed; }
         // A level gate beside Silero won on the desktop bench and lost on the phone; see docs/FLUID_INTERPRETATION.md.
         boolean detected = vad.isSpeechDetected();
+        if (!detected) waitForPause = false;
+        else if (waitForPause) detected = false;
         if (detected && speaking && now - utteranceStart >= maxWindow) {
             // Still talking: commit this window and open a fresh one without reporting a pause.
             schedule(true);
@@ -326,6 +328,19 @@ public final class RollingRecognizer {
             return chunk;
         }
     }
+
+    /**
+     * Speaker mode's hold button was let go: commit what was said now, without waiting for a pause. The
+     * microphone stays open. The same speech must not start a new utterance (its window would reach back
+     * ONSET_PAD and repeat the last words), so one starts only after detection has heard a pause.
+     */
+    public void endUtterance() {
+        waitForPause = true;
+        if (speaking) { speaking = false; schedule(true); RoomActivity.set(false); listener.onActivity(false); }
+    }
+
+    /** True after endUtterance until detection hears a pause. Touched only on the capture thread. */
+    private boolean waitForPause;
 
     /** End of capture: commit whatever is still being said. */
     public void flush() {

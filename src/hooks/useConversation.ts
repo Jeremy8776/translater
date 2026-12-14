@@ -94,6 +94,9 @@ export function useConversation(options: ConversationOptions) {
      * takes the session with it, which is a build without the native bridge, so say so on screen.
      */
     const [awake, setAwake] = useState(true);
+    /** Speaker mode: whether the hold button is down. */
+    const [held, setHeld] = useState(false);
+    const heldRef = useRef(false);
     /** Writes the transcript to the phone, so it outlives Stop, a mode switch and the app being killed. */
     const keeper = useRef<TranscriptKeeper | null>(null);
     if (!keeper.current) keeper.current = new TranscriptKeeper(transcriptFiles(), { report: timingLog });
@@ -173,9 +176,11 @@ export function useConversation(options: ConversationOptions) {
                 stitchMs: 0,
                 // A short piece ending in a comma ("Okay,", "妈，") waits to join what follows instead of being its own
                 // translation. Its continuation arrived 0.5 to 1.6 s later on the S24; 0.8 s missed most of them.
-                shortStitchMs: 1700,
+                // Holding to speak, letting go is the end of the sentence, so nothing waits to be joined.
+                shortStitchMs: plan.holdToSpeak ? 0 : 1700,
                 listenOnly: plan.direction === 'in',
                 speakOnly: plan.direction === 'out',
+                pushToTalk: plan.holdToSpeak,
             },
             { engines, speak, identify, track: embedding => speakers.identify(embedding), now: () => Date.now(), report: timingLog },
             {
@@ -208,6 +213,8 @@ export function useConversation(options: ConversationOptions) {
             },
         );
         sessionRef.current = session;
+        // Pressed while the microphone was still opening: the press counts from now.
+        if (heldRef.current) session.hold(true);
         return session;
     }, [speak, timings, service, recordedEntries, settledTranslations]);
     const buildRef = useRef(build);
@@ -307,6 +314,16 @@ export function useConversation(options: ConversationOptions) {
     return {
         entries, listening, starting, error, backlog, available, input, hearing, live, recording, quiet, awake,
         start: () => { setError(''); return capture.start(); },
+        held,
+        /** Speaker mode's button. The first press opens the microphone; letting go ends the sentence at once. */
+        hold: (down: boolean) => {
+            if (heldRef.current === down) return;
+            heldRef.current = down;
+            setHeld(down);
+            sessionRef.current?.hold(down);
+            if (down && !capture.active) { setError(''); void capture.start(); }
+            if (!down) void service.endUtterance();
+        },
         stop: () => { void transcript.flush(); return capture.stop(); },
         clear: () => { setEntries([]); void transcript.clear(); }, dismissError: () => setError(''),
     };

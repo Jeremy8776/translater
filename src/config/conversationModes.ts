@@ -6,10 +6,10 @@ import { speechCode } from './languages';
  *
  * - Listen: the other person, into the wearer's headphones. Never the phone speaker.
  * - Face to face: both ways, the phone between two people.
- * - Speaker: the opposite of Listen. The wearer's own speech, aloud through the phone speaker in the other
+ * - Speaker: the opposite of Listen. The wearer holds a button and speaks; the phone says it aloud in the other
  *   language of the pair. Speaking while the wearer still talks makes the phone hear its own voice (on
- *   14/12/2026 the S24 re-translated its echo: 44 translations for 14 lines), so the first language heard
- *   fixes the direction and the opposite language is dropped.
+ *   14/12/2026 the S24 re-translated its echo: 44 translations for 14 lines), so only speech while the button
+ *   is held counts, and within a press the first language heard fixes the direction.
  */
 export type ConversationView = 'listen' | 'face' | 'speaker';
 
@@ -28,6 +28,11 @@ export interface ModePlan {
     voices: string[];
     /** Whether audio waits for a gap in the room before it plays. */
     waitsForGap: boolean;
+    /**
+     * Speaker mode: the wearer holds a button while speaking. While held the microphone is theirs, so either
+     * language is accepted; letting go ends the sentence without waiting for a pause.
+     */
+    holdToSpeak: boolean;
     /** Whether the phone speaker is always allowed, whatever the Face to face switch says. */
     speakerAlways: boolean;
 }
@@ -36,13 +41,13 @@ export function modePlan(view: ConversationView, selfLanguage: string, otherLang
     const codes = (languages: string[]) => languages.map(speechCode).filter(Boolean).join(',');
     if (view === 'listen') {
         // Headphones cannot mask the room for the microphone, so waiting for a gap would only delay the wearer.
-        return { direction: 'in', recogniser: speechCode(otherLanguage), expected: codes([otherLanguage]), voices: [selfLanguage], waitsForGap: false, speakerAlways: false };
+        return { direction: 'in', recogniser: speechCode(otherLanguage), expected: codes([otherLanguage]), voices: [selfLanguage], waitsForGap: false, holdToSpeak: false, speakerAlways: false };
     }
     if (view === 'speaker') {
-        // The point is to speak as the wearer talks, so lines play at each pause without waiting for the room
-        // to go quiet; the wearer is usually the one still talking. The wearer may speak either language: the
-        // first sentence fixes the direction and the session drops the opposite language (see lockRuns).
-        return { direction: 'out', recogniser: '', expected: codes([selfLanguage, otherLanguage]), voices: [selfLanguage, otherLanguage], waitsForGap: false, speakerAlways: true };
+        // The point is to speak as the wearer talks, so phrases play as they are ready, without waiting for the
+        // room to go quiet. The wearer holds a button: each press may be in either language, the first phrase of
+        // the press fixes its direction, and the opposite language (the phone's own playback) is dropped.
+        return { direction: 'out', recogniser: '', expected: codes([selfLanguage, otherLanguage]), voices: [selfLanguage, otherLanguage], waitsForGap: false, holdToSpeak: true, speakerAlways: true };
     }
-    return { direction: 'both', recogniser: '', expected: codes([selfLanguage, otherLanguage]), voices: [selfLanguage, otherLanguage], waitsForGap: true, speakerAlways: false };
+    return { direction: 'both', recogniser: '', expected: codes([selfLanguage, otherLanguage]), voices: [selfLanguage, otherLanguage], waitsForGap: true, holdToSpeak: false, speakerAlways: false };
 }

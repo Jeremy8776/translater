@@ -11,7 +11,7 @@ import { sourceLoader } from './load-source.mjs';
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 const settle = async () => { for (let index = 0; index < 6; index++) await tick(); };
 
-function harness(identify = () => null) {
+function harness(identify = () => null, extra = {}) {
     const load = sourceLoader();
     const { ConversationSession } = load('src/services/conversationSession.ts');
     const { EngineRegistry } = load('src/services/translationEngine.ts');
@@ -23,7 +23,7 @@ function harness(identify = () => null) {
         translate: async request => { requests.push(request); return { text: `[${request.to}] ${request.text}`, from: request.from, to: request.to, engine: 'fake' }; },
     });
     const session = new ConversationSession(
-        { selfLanguage: 'ENGLISH', otherLanguage: 'CHINESE', preferOffline: true, commit: { stabilityMs: 100, minUnits: 1 }, maxQueueDepth: 3, speakOnly: true },
+        { selfLanguage: 'ENGLISH', otherLanguage: 'CHINESE', preferOffline: true, commit: { stabilityMs: 100, minUnits: 1 }, maxQueueDepth: 3, speakOnly: true, ...extra },
         { engines, speak: async job => { spoken.push(job); }, identify, now: () => clock, report: message => reports.push(message) },
         { onEntry: entry => entries.push({ ...entry }), onError: () => undefined, onBacklog: () => undefined },
     );
@@ -33,7 +33,10 @@ function harness(identify = () => null) {
         session.observe({ text, isFinal: true, at: clock, spokenFrom: clock - 900, spokenTo: clock }, [1, 0, 0]);
         await settle();
     };
-    return { session, spoken, entries, requests, reports, sentence };
+    // Push to talk: press, say a phrase heard over the last 0.9 s, then let go.
+    const press = () => { clock += 100; session.hold(true); };
+    const release = () => { clock += 100; session.hold(false); };
+    return { session, spoken, entries, requests, reports, sentence, press, release, at: () => clock };
 }
 
 test('speaker mode translates the wearer\'s language into the other one and plays it on the phone speaker', async () => {
@@ -98,10 +101,54 @@ test('each mode hears, translates and plays its own way', () => {
     const { modePlan } = sourceLoader()('src/config/conversationModes.ts');
     const plain = value => JSON.parse(JSON.stringify(value));
     assert.deepEqual(plain(modePlan('listen', 'ENGLISH', 'CHINESE')),
-        { direction: 'in', recogniser: 'zh', expected: 'zh', voices: ['ENGLISH'], waitsForGap: false, speakerAlways: false });
+        { direction: 'in', recogniser: 'zh', expected: 'zh', voices: ['ENGLISH'], waitsForGap: false, holdToSpeak: false, speakerAlways: false });
     assert.deepEqual(plain(modePlan('face', 'ENGLISH', 'CHINESE')),
-        { direction: 'both', recogniser: '', expected: 'en,zh', voices: ['ENGLISH', 'CHINESE'], waitsForGap: true, speakerAlways: false });
+        { direction: 'both', recogniser: '', expected: 'en,zh', voices: ['ENGLISH', 'CHINESE'], waitsForGap: true, holdToSpeak: false, speakerAlways: false });
     // Speaker detects the language: the wearer may speak either, and its own playback comes back in the opposite one.
     assert.deepEqual(plain(modePlan('speaker', 'ENGLISH', 'CHINESE')),
-        { direction: 'out', recogniser: '', expected: 'en,zh', voices: ['ENGLISH', 'CHINESE'], waitsForGap: false, speakerAlways: true });
+        { direction: 'out', recogniser: '', expected: 'en,zh', voices: ['ENGLISH', 'CHINESE'], waitsForGap: false, holdToSpeak: true, speakerAlways: true });
+});
+
+test('holding to speak: only phrases spoken while the button is down are translated', async () => {
+    const h = harness(() => null, { pushToTalk: true });
+    await h.sentence('Is anyone there?');
+    assert.equal(h.requests.length, 0, 'nothing before the first press');
+    h.press();
+    // The sentence model reports the audio's span; it began just after the press.
+    h.session.observe({ text: 'Where is the station?', isFinal: true, at: h.at() + 1000, spokenFrom: h.at() + 50, spokenTo: h.at() + 900 });
+    await settle();
+    h.release();
+    assert.deepEqual(h.requests.map(request => request.text), ['Where is the station?']);
+    await h.sentence('火车站在哪里');
+    assert.equal(h.requests.length, 1, 'the phone\'s own playback after letting go is dropped');
+    assert.ok(h.reports.includes('speaker mode dropped a phrase spoken while the button was up'));
+});
+
+test('holding to speak: the final decode after letting go still counts, and each press may switch language', async () => {
+    const h = harness(() => null, { pushToTalk: true });
+    h.press();
+    const from = h.at();
+    h.release();
+    // Letting go ends the sentence; its decode lands after the release but its audio was heard while held.
+    h.session.observe({ text: 'Two coffees, please.', isFinal: true, at: h.at() + 300, spokenFrom: from + 10, spokenTo: h.at() - 10 });
+    await settle();
+    h.press();
+    h.session.observe({ text: '谢谢你', isFinal: true, at: h.at() + 900, spokenFrom: h.at() + 20, spokenTo: h.at() + 800 });
+    await settle();
+    // Echo of the press's own playback, in the opposite language, while still held.
+    h.session.observe({ text: 'Thank you', isFinal: true, at: h.at() + 2000, spokenFrom: h.at() + 1200, spokenTo: h.at() + 1900 });
+    await settle();
+    h.release();
+    assert.deepEqual(h.requests.map(request => [request.from, request.to]), [['ENGLISH', 'CHINESE'], ['CHINESE', 'ENGLISH']]);
+});
+
+test('spokenWhileHeld judges by the audio span when there is one, else by arrival with a grace after letting go', () => {
+    const { spokenWhileHeld, RELEASE_GRACE_MS } = sourceLoader()('src/services/speakerLock.ts');
+    const holds = [{ from: 1000, to: 3000 }];
+    assert.equal(spokenWhileHeld(holds, { from: 800, to: 1200 }, 5000), true, 'speech reaching back before the press');
+    assert.equal(spokenWhileHeld(holds, { from: 3100, to: 3600 }, 3700), false, 'after letting go');
+    assert.equal(spokenWhileHeld(holds, null, 3000 + RELEASE_GRACE_MS), true);
+    assert.equal(spokenWhileHeld(holds, null, 3001 + RELEASE_GRACE_MS), false);
+    assert.equal(spokenWhileHeld([{ from: 1000, to: null }], { from: 9000, to: 9500 }, 9600), true, 'still held');
+    assert.equal(spokenWhileHeld([], null, 1000), false);
 });
