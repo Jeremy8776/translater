@@ -62,9 +62,21 @@ def build(engine: str, model: Path, vocoder: Path | None, threads: int, english:
     return sherpa_onnx.OfflineTts(sherpa_onnx.OfflineTtsConfig(model=config, max_num_sentences=1))
 
 
-def reference(path: Path) -> tuple[np.ndarray, int]:
+def enhanced(samples: np.ndarray, rate: int, model: Path) -> tuple[np.ndarray, int]:
+    """The clip through DPDFNet first. The clone copies the room as well as the voice, so a phone clip's echo
+    comes out in every line; the 48 kHz model keeps the top of the voice that GTCRN (16 kHz) would cut.
+    Preferred by ear on 14 December 2026 over the raw clip, at 8 steps."""
+    config = sherpa_onnx.OfflineSpeechDenoiserConfig(model=sherpa_onnx.OfflineSpeechDenoiserModelConfig(
+        dpdfnet=sherpa_onnx.OfflineSpeechDenoiserDpdfNetModelConfig(model=str(model)), num_threads=4))
+    result = sherpa_onnx.OfflineSpeechDenoiser(config)(samples, rate)
+    return np.array(result.samples, dtype=np.float32), result.sample_rate
+
+
+def reference(path: Path, enhancer: Path | None = None) -> tuple[np.ndarray, int]:
     samples, rate = sf.read(str(path), dtype="float32", always_2d=True)
     samples = samples.mean(axis=1)
+    if enhancer is not None:
+        samples, rate = enhanced(samples, rate, enhancer)
     seconds = len(samples) / rate
     if not 3 <= seconds <= 20:
         print(f"  warning: the reference is {seconds:.1f} s; 6 to 10 s works best")
@@ -94,6 +106,7 @@ def main() -> None:
     parser.add_argument("--repeats", type=int, default=2)
     parser.add_argument("--lexicon", type=Path, help="English lexicon for ZipVoice (Kokoro's lexicon-us-en.txt); needed for an English clip")
     parser.add_argument("--guidance", type=float, default=1.0, help="ZipVoice classifier-free guidance scale")
+    parser.add_argument("--enhance", type=Path, help="DPDFNet model (dpdfnet2_48khz_hr.onnx) to clean the clip first; give it the 48 kHz original")
     parser.add_argument("--label", default="", help="Sample folder name; defaults to the clip's name")
     parser.add_argument("--out", type=Path, default=ROOT / ".local" / "tts-samples" / "cloning")
     args = parser.parse_args()
@@ -102,7 +115,7 @@ def main() -> None:
         raise SystemExit("ZipVoice needs --reference-text: the exact words in the clip.")
     languages = (args.languages or ("zh,en" if args.engine == "zipvoice" else "en")).split(",")
     steps_list = [int(value) for value in args.steps.split(",")] if args.engine == "zipvoice" else [1]
-    clip, rate = reference(args.reference)
+    clip, rate = reference(args.reference, args.enhance)
     folder = args.out / f"{args.engine}-{args.label or args.reference.stem}"
     folder.mkdir(parents=True, exist_ok=True)
     process = psutil.Process()
