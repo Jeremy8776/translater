@@ -26,14 +26,32 @@ export function Action({ label, onPress, icon, secondary, disabled, loading, com
     </Pressable>;
 }
 
-/** Every icon-only action exposes a meaningful screen-reader name. */
-export function IconButton({ label, onPress, icon, disabled }: { label: string; onPress: () => void; icon: Icon; disabled?: boolean }) {
+/**
+ * Every icon-only action exposes a meaningful screen-reader name. Given `checked`, it is an on/off switch
+ * instead, drawn in the accent colour while on.
+ */
+export function IconButton({ label, onPress, icon, disabled, checked }: { label: string; onPress: () => void; icon: Icon; disabled?: boolean; checked?: boolean }) {
     const { theme } = useAppTheme();
     const styles = createStyles(theme);
-    return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: Boolean(disabled) }}
+    const toggle = checked !== undefined;
+    return <Pressable accessibilityRole={toggle ? 'switch' : 'button'} accessibilityLabel={label} accessibilityState={toggle ? { disabled: Boolean(disabled), checked } : { disabled: Boolean(disabled) }}
         disabled={disabled} onPress={onPress} style={({ pressed }) => [styles.iconButton, disabled && styles.disabled, pressed && styles.pressed]}>
-        <Ionicons name={icon} size={theme.layout.icon} color={theme.colors.textSecondary} />
+        <Ionicons name={icon} size={theme.layout.icon} color={checked ? theme.colors.accent : theme.colors.textSecondary} />
     </Pressable>;
+}
+
+/**
+ * A problem the person can act on: the message, an optional way to fix it, and dismiss. One shape for every
+ * screen, so an error never pushes a full-width button into the controls below it.
+ */
+export function ErrorNote({ message, onDismiss, action, onAction }: { message: string; onDismiss: () => void; action?: string; onAction?: () => void }) {
+    const { theme } = useAppTheme();
+    const styles = createStyles(theme);
+    return <View style={styles.error}>
+        <Text accessibilityRole="alert" style={styles.errorText}>{message}</Text>
+        {!!action && !!onAction && <Action compact secondary label={action} onPress={onAction} />}
+        <IconButton label="Dismiss error" icon="close" onPress={onDismiss} />
+    </View>;
 }
 
 /**
@@ -93,6 +111,8 @@ const createStyles = (t: AppTheme) => StyleSheet.create({
     secondaryText: { color: t.colors.textPrimary },
     disabled: { opacity: t.opacity.disabled },
     pressed: { opacity: t.opacity.pressed },
+    error: { flexDirection: 'row', alignItems: 'center', gap: t.spacing.sm, borderWidth: t.layout.stroke, borderColor: t.colors.error, borderRadius: t.borderRadius.md, paddingLeft: t.spacing.md },
+    errorText: { flex: 1, fontSize: t.typography.sizes.small, color: t.colors.error, lineHeight: t.layout.lineHeight, paddingVertical: t.spacing.sm },
     iconButton: { minWidth: t.layout.touch, minHeight: t.layout.touch, alignItems: 'center', justifyContent: 'center', borderRadius: t.borderRadius.md },
     avoider: { flex: 1, backgroundColor: t.colors.overlay },
     pageAvoider: { backgroundColor: t.colors.background },

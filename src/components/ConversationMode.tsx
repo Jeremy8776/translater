@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { NativeScrollEvent, StyleSheet, Text, View } from 'react-native';
 import { useAppTheme } from '../theme/ThemeContext';
 import { AppTheme } from '../theme/theme';
-import { Action, IconButton } from './Controls';
+import { Action, ErrorNote, IconButton } from './Controls';
 import { useConversation } from '../hooks/useConversation';
 import { ListeningPulse } from './ListeningPulse';
 import { StatusTicker } from './StatusTicker';
@@ -80,24 +80,23 @@ export function ConversationMode(props: Props) {
 
     return <View style={styles.section}>
         {resting ? <View style={styles.centered}>
-            <Text style={styles.restingBody}>{restingText(props.view, active, props.selfLanguage, props.otherLanguage)}</Text>
+            <Text style={styles.restingBody}>{restingText(active, props.selfLanguage, props.otherLanguage)}</Text>
         </View> : <ListenView {...viewProps} />}
 
-        {!!conversation.error && <View style={styles.error}>
-            <Text accessibilityRole="alert" style={styles.errorText}>{conversation.error}</Text>
-            <IconButton label="Dismiss error" icon="close" onPress={conversation.dismissError} />
-        </View>}
+        {!!conversation.error && <ErrorNote message={conversation.error} onDismiss={conversation.dismissError} action="Settings" onAction={props.onSetup} />}
 
         {active && <View style={styles.status}>
             {conversation.listening && <ListeningPulse />}
             <StatusTicker text={statusLine(conversation)} style={styles.caption} />
         </View>}
 
-        {conversation.error && <Action secondary label="Open settings" onPress={props.onSetup} />}
-        {active
-            ? <Action secondary label="End conversation" icon="stop" onPress={() => void conversation.stop()} />
-            : <Action label="Start conversation" icon="mic-outline" onPress={() => void conversation.start()} />}
-        {!resting && !active && <Action secondary label="Clear conversation" icon="trash-outline" onPress={conversation.clear} />}
+        {/* One row, as in Face to face: the main action, and Clear beside it once there is something to clear. */}
+        <View style={styles.controls}>
+            <View style={styles.grow}>{active
+                ? <Action secondary label="End conversation" icon="stop" onPress={() => void conversation.stop()} />
+                : <Action label="Start conversation" icon="mic-outline" onPress={() => void conversation.start()} />}</View>
+            {!resting && !active && <IconButton label="Clear conversation" icon="trash-outline" onPress={conversation.clear} />}
+        </View>
     </View>;
 }
 
@@ -112,13 +111,11 @@ export function TypeOnlyNotice({ notice, onType }: { notice: { title: string; bo
     </View>;
 }
 
-function restingText(view: ConversationView, active: boolean, self: string, other: string): string {
-    if (view === 'listen') {
-        const from = getLanguage(other)?.name ?? other;
-        const to = getLanguage(self)?.name ?? self;
-        return active ? `Listening for ${from}.` : `Put your headphones in. ${from} around you becomes ${to} in your ears.`;
-    }
-    return active ? 'Speak naturally. Nobody takes a turn.' : 'Place the phone between you.';
+/** Listen's resting line. Speaker and Face to face word their own. */
+function restingText(active: boolean, self: string, other: string): string {
+    const from = getLanguage(other)?.name ?? other;
+    const to = getLanguage(self)?.name ?? self;
+    return active ? `Listening for ${from}.` : `Put your headphones in. ${from} around you becomes ${to} in your ears.`;
 }
 
 type Conversation = ReturnType<typeof useConversation>;
@@ -143,8 +140,7 @@ const createStyles = (t: AppTheme) => StyleSheet.create({
     restingTitle: { fontSize: t.typography.sizes.h1, letterSpacing: t.typography.tracking.display, color: t.colors.textPrimary, fontWeight: t.typography.weight.medium, textAlign: 'center' },
     restingBody: { fontSize: t.typography.sizes.body, color: t.colors.textSecondary, lineHeight: t.layout.lineHeight, textAlign: 'center', maxWidth: t.layout.emptyMax },
     status: { minHeight: t.layout.touch, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: t.spacing.sm },
+    controls: { flexDirection: 'row', alignItems: 'center', gap: t.spacing.sm },
     grow: { flex: 1 },
     caption: { fontSize: t.typography.sizes.small, color: t.colors.textSecondary },
-    error: { flexDirection: 'row', alignItems: 'center', gap: t.spacing.sm, borderWidth: t.layout.stroke, borderColor: t.colors.error, borderRadius: t.borderRadius.md, paddingLeft: t.spacing.md },
-    errorText: { flex: 1, fontSize: t.typography.sizes.small, color: t.colors.error, lineHeight: t.layout.lineHeight },
 });

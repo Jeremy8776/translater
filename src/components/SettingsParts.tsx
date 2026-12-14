@@ -68,18 +68,18 @@ export function Ready({ label = 'On this phone' }: { label?: string }) {
     </View>;
 }
 
-interface ChipsProps<T> { label: string; options: { value: T; label: string }[]; value: T; onChange: (value: T) => void; }
+interface ChipsProps<T> { label: string; options: { value: T; label: string; hint?: string }[]; value: T; onChange: (value: T) => void; disabled?: boolean; }
 
 /** A few fixed choices shown together, so none is hidden behind repeated taps. */
-export function Chips<T extends string | number>({ label, options, value, onChange }: ChipsProps<T>) {
+export function Chips<T extends string | number>({ label, options, value, onChange, disabled }: ChipsProps<T>) {
     const { theme } = useAppTheme();
     const styles = createStyles(theme);
     return <View accessibilityRole="radiogroup" accessibilityLabel={label} style={styles.chips}>
         {options.map(option => {
             const chosen = option.value === value;
-            return <Pressable key={String(option.value)} accessibilityRole="radio" accessibilityLabel={option.label}
-                accessibilityState={{ selected: chosen }} onPress={() => onChange(option.value)}
-                style={({ pressed }) => [styles.chip, chosen && styles.chipChosen, pressed && styles.pressed]}>
+            return <Pressable key={String(option.value)} accessibilityRole="radio" accessibilityLabel={option.label} accessibilityHint={option.hint}
+                accessibilityState={{ checked: chosen, disabled: Boolean(disabled) }} disabled={disabled} onPress={() => onChange(option.value)}
+                style={({ pressed }) => [styles.chip, chosen && styles.chipChosen, disabled && !chosen && styles.disabled, pressed && styles.pressed]}>
                 <Text style={[styles.chipText, chosen && styles.chipTextChosen]}>{option.label}</Text>
             </Pressable>;
         })}
@@ -117,5 +117,6 @@ const createStyles = (t: AppTheme) => StyleSheet.create({
     chipChosen: { backgroundColor: t.colors.accentSoft, borderColor: t.colors.accent },
     chipText: { fontSize: t.typography.sizes.small, color: t.colors.textPrimary },
     chipTextChosen: { color: t.colors.accent, fontWeight: t.typography.weight.medium },
+    disabled: { opacity: t.opacity.disabled },
     pressed: { opacity: t.opacity.pressed },
 });

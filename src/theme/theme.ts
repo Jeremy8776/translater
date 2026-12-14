@@ -103,7 +103,8 @@ export const THEME = (mode: ThemeMode = 'dark') => ({
         round: 100,
     },
     layout: { contentMax: 1040, sheetMax: 560, wideBreakpoint: 800, touch: 48, icon: 22, stroke: 1, lineHeight: 24, emptyMax: 420, conversationMax: 380 },
-    opacity: { disabled: 0.45, pressed: 0.75, muted: 0.6 },
+    // `live` marks words still being spoken, in the accent colour.
+    opacity: { disabled: 0.45, pressed: 0.75, muted: 0.6, live: 0.8 },
     shadows: {
         none: 'none',
         subtile: mode === 'light'

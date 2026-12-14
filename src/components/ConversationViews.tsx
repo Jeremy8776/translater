@@ -53,9 +53,9 @@ const createStyles = (t: AppTheme) => {
         latest: { ...reading, color: t.colors.textPrimary },
         earlier: { ...reading, color: t.colors.textSecondary },
         // Still being spoken: the accent colour marks it as live, and the trailing ellipsis as unfinished.
-        forming: { ...reading, color: t.colors.accent, opacity: 0.8 },
+        forming: { ...reading, color: t.colors.accent, opacity: t.opacity.live },
         // The words as spoken, in the speaker's language, beneath each translation.
         original: { fontSize: t.typography.sizes.small, color: t.colors.textSecondary, lineHeight: t.layout.lineHeight },
-        formingOriginal: { color: t.colors.accent, opacity: 0.6 },
+        formingOriginal: { color: t.colors.accent, opacity: t.opacity.muted },
     });
 };

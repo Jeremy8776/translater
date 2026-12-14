@@ -5,7 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
 import { useAppTheme } from '../theme/ThemeContext';
 import { useTranslation } from '../hooks/useTranslation';
-import { IconButton } from '../components/Controls';
+import { ErrorNote, IconButton } from '../components/Controls';
 import { SettingsModal } from '../components/SettingsModal';
 import { ConversationMode, TypeOnlyNotice } from '../components/ConversationMode';
 import { Conversation } from '../components/Conversation';
@@ -102,25 +102,19 @@ export default function TranslationScreen() {
     const modes = <View style={styles.modes} accessibilityRole="tablist">
         {MODES.map(item => {
             const active = item.id === mode;
-            return <Pressable key={item.id} accessibilityRole="tab" accessibilityLabel={item.description}
+            return <Pressable key={item.id} accessibilityRole="tab" accessibilityLabel={item.label} accessibilityHint={item.description}
                 accessibilityState={{ selected: active, disabled: busy }} disabled={busy} onPress={() => setMode(item.id)}
                 style={({ pressed }) => [styles.mode, active && styles.modeActive, active && styles.modeWide, pressed && styles.pressed, busy && !active && styles.disabled]}>
-                <Ionicons name={item.icon} size={18} color={active ? theme.colors.accent : theme.colors.textSecondary} />
+                <Ionicons name={item.icon} size={theme.layout.icon} color={active ? theme.colors.accent : theme.colors.textSecondary} />
                 {/* Only the chosen mode is named, so four modes and two controls fit one pill on a phone. */}
                 {active && <Text numberOfLines={1} style={[styles.modeText, styles.modeTextActive]}>{item.label}</Text>}
             </Pressable>;
         })}
         {/* Read at each utterance, so it can be switched mid-conversation. */}
         {/* Listen never uses the phone speaker and Speaker always does, so the switch only appears in Face to face. */}
-        {mode === 'face' && <Pressable accessibilityRole="switch" accessibilityLabel="Play translations through the phone speaker"
-            accessibilityState={{ checked: speakerOn }} onPress={() => setSpeakerOn(value => !value)}
-            style={({ pressed }) => [styles.settings, pressed && styles.pressed]}>
-            <Ionicons name={speakerOn ? 'volume-high-outline' : 'volume-mute-outline'} size={20} color={speakerOn ? theme.colors.accent : theme.colors.textSecondary} />
-        </Pressable>}
-        <Pressable accessibilityRole="button" accessibilityLabel="Open settings" onPress={() => void openSettings()}
-            style={({ pressed }) => [styles.settings, pressed && styles.pressed]}>
-            <Ionicons name="settings-outline" size={20} color={theme.colors.textSecondary} />
-        </Pressable>
+        {mode === 'face' && <IconButton label="Play translations through the phone speaker" checked={speakerOn}
+            icon={speakerOn ? 'volume-high-outline' : 'volume-mute-outline'} onPress={() => setSpeakerOn(value => !value)} />}
+        <IconButton label="Open settings" icon="settings-outline" onPress={() => void openSettings()} />
     </View>;
 
     const languages = <View style={styles.languagePair}>
@@ -169,7 +163,7 @@ export default function TranslationScreen() {
                             <Conversation entries={translation.transcripts} currentText={translation.currentText} preview={translation.preview} busy={busy} configured={translation.isConfigured}
                                 emptyText="Type in either language." onSetup={() => void openSettings()} onReplay={translation.replay} onRetry={translation.retry} />
                         </View>
-                        {!!translation.error && <View style={styles.error}><Text accessibilityRole="alert" style={styles.errorText}>{translation.error}</Text><IconButton label="Dismiss error" icon="close" onPress={translation.dismissError} /></View>}
+                        {!!translation.error && <ErrorNote message={translation.error} onDismiss={translation.dismissError} />}
                         <View style={styles.controls}>
                             {busy && <View style={styles.status} accessibilityLiveRegion="polite">
                                 {translation.status === 'listening' && <ListeningPulse />}

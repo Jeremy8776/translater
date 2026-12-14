@@ -129,7 +129,7 @@ function Row({ name, detail, chosen, playing, onSelect, onPreview }: RowProps) {
     const { theme } = useAppTheme();
     const styles = createStyles(theme);
     return <View style={styles.row}>
-        <Pressable accessibilityRole="radio" accessibilityState={{ selected: chosen }} style={styles.choice} onPress={onSelect}>
+        <Pressable accessibilityRole="radio" accessibilityState={{ checked: chosen }} style={styles.choice} onPress={onSelect}>
             <Ionicons name={chosen ? 'radio-button-on' : 'radio-button-off'} size={18}
                 color={chosen ? theme.colors.accent : theme.colors.textSecondary} />
             <View style={styles.labels}>
