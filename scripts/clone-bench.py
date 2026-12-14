@@ -41,7 +41,7 @@ def pick(model: Path, stem: str) -> str:
     return found
 
 
-def build(engine: str, model: Path, vocoder: Path | None, threads: int, english: str = "") -> sherpa_onnx.OfflineTts:
+def build(engine: str, model: Path, vocoder: Path | None, threads: int, english: str = "", guidance: float = 1.0) -> sherpa_onnx.OfflineTts:
     if engine == "zipvoice":
         if vocoder is None:
             raise SystemExit("ZipVoice needs --vocoder (vocos_24khz.onnx).")
@@ -51,7 +51,7 @@ def build(engine: str, model: Path, vocoder: Path | None, threads: int, english:
         lexicons = ",".join(item for item in (first(model, "lexicon.txt"), english) if item)
         config = sherpa_onnx.OfflineTtsModelConfig(zipvoice=sherpa_onnx.OfflineTtsZipvoiceModelConfig(
             tokens=str(model / "tokens.txt"), encoder=pick(model, "encoder"), decoder=pick(model, "decoder"),
-            vocoder=str(vocoder), data_dir=first(model, "espeak-ng-data"), lexicon=lexicons),
+            vocoder=str(vocoder), data_dir=first(model, "espeak-ng-data"), lexicon=lexicons, guidance_scale=guidance),
             num_threads=threads)
     else:
         config = sherpa_onnx.OfflineTtsModelConfig(pocket=sherpa_onnx.OfflineTtsPocketModelConfig(
@@ -93,6 +93,7 @@ def main() -> None:
     parser.add_argument("--languages", default="")
     parser.add_argument("--repeats", type=int, default=2)
     parser.add_argument("--lexicon", type=Path, help="English lexicon for ZipVoice (Kokoro's lexicon-us-en.txt); needed for an English clip")
+    parser.add_argument("--guidance", type=float, default=1.0, help="ZipVoice classifier-free guidance scale")
     parser.add_argument("--label", default="", help="Sample folder name; defaults to the clip's name")
     parser.add_argument("--out", type=Path, default=ROOT / ".local" / "tts-samples" / "cloning")
     args = parser.parse_args()
@@ -110,7 +111,7 @@ def main() -> None:
         before = process.memory_info().rss
         began = time.perf_counter()
         tts = build(args.engine, args.model, args.vocoder, threads,
-                    _bench.english_lexicon(args.model, args.lexicon, folder) if args.engine == "zipvoice" else "")
+                    _bench.english_lexicon(args.model, args.lexicon, folder) if args.engine == "zipvoice" else "", args.guidance)
         loaded = time.perf_counter() - began
         if index == 0:
             print(f"  {tts.sample_rate} Hz, loaded in {loaded:.2f} s, "
