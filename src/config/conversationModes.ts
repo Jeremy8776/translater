@@ -7,8 +7,9 @@ import { speechCode } from './languages';
  * - Listen: the other person, into the wearer's headphones. Never the phone speaker.
  * - Face to face: both ways, the phone between two people.
  * - Speaker: the opposite of Listen. The wearer's own speech, aloud through the phone speaker in the other
- *   language. Speaking while the wearer still talks makes the phone hear its own voice (on 14/12/2026 the S24
- *   re-translated its echo: 44 translations for 14 lines), so only the wearer's language is translated.
+ *   language of the pair. Speaking while the wearer still talks makes the phone hear its own voice (on
+ *   14/12/2026 the S24 re-translated its echo: 44 translations for 14 lines), so the first language heard
+ *   fixes the direction and the opposite language is dropped.
  */
 export type ConversationView = 'listen' | 'face' | 'speaker';
 
@@ -17,9 +18,8 @@ export interface ModePlan {
     direction: 'in' | 'out' | 'both';
     /**
      * A recogniser language to hear one language only, or '' to detect the language of each sentence.
-     * Speaker mode detects rather than fixing English: fixed to English, the phone's own Chinese playback would
-     * come back as English-looking text that cannot be told from the wearer. Detected, it comes back as Chinese,
-     * which the session drops.
+     * Speaker mode detects rather than fixing one language: it hears the wearer in either, and the phone's own
+     * playback comes back in the opposite language, which the session drops.
      */
     recogniser: string;
     /** Recogniser codes the native side always keeps, such as "en,zh". */
@@ -40,9 +40,9 @@ export function modePlan(view: ConversationView, selfLanguage: string, otherLang
     }
     if (view === 'speaker') {
         // The point is to speak as the wearer talks, so lines play at each pause without waiting for the room
-        // to go quiet; the wearer is usually the one still talking. Their own words are kept by language, not by
-        // a gap. Only their language is expected; Chinese is still kept natively and then dropped by the session.
-        return { direction: 'out', recogniser: '', expected: codes([selfLanguage]), voices: [otherLanguage], waitsForGap: false, speakerAlways: true };
+        // to go quiet; the wearer is usually the one still talking. The wearer may speak either language: the
+        // first sentence fixes the direction and the session drops the opposite language (see lockRuns).
+        return { direction: 'out', recogniser: '', expected: codes([selfLanguage, otherLanguage]), voices: [selfLanguage, otherLanguage], waitsForGap: false, speakerAlways: true };
     }
     return { direction: 'both', recogniser: '', expected: codes([selfLanguage, otherLanguage]), voices: [selfLanguage, otherLanguage], waitsForGap: true, speakerAlways: false };
 }

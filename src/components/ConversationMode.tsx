@@ -6,7 +6,8 @@ import { Action, IconButton } from './Controls';
 import { useConversation } from '../hooks/useConversation';
 import { ListeningPulse } from './ListeningPulse';
 import { StatusTicker } from './StatusTicker';
-import { ListenView, SpeakerView } from './ConversationViews';
+import { ListenView } from './ConversationViews';
+import { SpeakerView } from './SpeakerView';
 import { FaceToFace } from './FaceToFace';
 import { getLanguage } from '../config/languages';
 import { ConversationView } from '../config/conversationModes';
@@ -67,9 +68,11 @@ export function ConversationMode(props: Props) {
     const viewProps = { entries: conversation.entries, selfLanguage: props.selfLanguage, otherLanguage: props.otherLanguage, live: conversation.listening ? conversation.live : [] };
 
     return <View style={styles.section}>
-        {resting ? <View style={styles.centered}>
-            <Text style={styles.restingBody}>{restingText(props.view, active, props.selfLanguage, props.otherLanguage)}</Text>
-        </View> : props.view === 'speaker' ? <SpeakerView {...viewProps} /> : <ListenView {...viewProps} />}
+        {/* Speaker keeps its banner even when empty, so it never looks like Listen's resting screen. */}
+        {props.view === 'speaker' ? <SpeakerView {...viewProps} empty={restingText(props.view, active, props.selfLanguage, props.otherLanguage)} />
+            : resting ? <View style={styles.centered}>
+                <Text style={styles.restingBody}>{restingText(props.view, active, props.selfLanguage, props.otherLanguage)}</Text>
+            </View> : <ListenView {...viewProps} />}
 
         {!!conversation.error && <View style={styles.error}>
             <Text accessibilityRole="alert" style={styles.errorText}>{conversation.error}</Text>
@@ -84,6 +87,7 @@ export function ConversationMode(props: Props) {
         {conversation.error && <Action secondary label="Open settings" onPress={props.onSetup} />}
         {active
             ? <Action secondary label="End conversation" icon="stop" onPress={() => void conversation.stop()} />
+            : props.view === 'speaker' ? <Action label="Start speaking" icon="megaphone-outline" onPress={() => void conversation.start()} />
             : <Action label="Start conversation" icon="mic-outline" onPress={() => void conversation.start()} />}
         {!resting && !active && <Action secondary label="Clear conversation" icon="trash-outline" onPress={conversation.clear} />}
     </View>;
@@ -107,9 +111,10 @@ function restingText(view: ConversationView, active: boolean, self: string, othe
         return active ? `Listening for ${from}.` : `Put your headphones in. ${from} around you becomes ${to} in your ears.`;
     }
     if (view === 'speaker') {
-        const from = getLanguage(self)?.name ?? self;
-        const to = getLanguage(other)?.name ?? other;
-        return active ? `Speak ${from}. The phone says it in ${to}.` : `Hold the phone towards them. Your ${from} is spoken aloud in ${to}.`;
+        const one = getLanguage(self)?.name ?? self;
+        const two = getLanguage(other)?.name ?? other;
+        return active ? `Speak ${one} or ${two}. Your first sentence sets the direction until you end.`
+            : `Hold the phone towards them. What you say in ${one} or ${two} is spoken aloud in the other.`;
     }
     return active ? 'Speak naturally. Nobody takes a turn.' : 'Place the phone between you.';
 }

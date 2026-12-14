@@ -20,14 +20,6 @@ export function ListenView(props: Props) {
     return <OneWay {...props} heard={props.otherLanguage} reader={props.selfLanguage} />;
 }
 
-/**
- * Speaker: the opposite of Listen. Your words, translated large so the other person can also read what the
- * phone says, with your words as heard beneath so you can check recognition.
- */
-export function SpeakerView(props: Props) {
-    return <OneWay {...props} heard={props.selfLanguage} reader={props.otherLanguage} />;
-}
-
 /** One way: lines heard in one language, shown translated for a reader of the other. */
 function OneWay(props: Props & { heard: string; reader: string }) {
     const { theme } = useAppTheme();

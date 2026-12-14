@@ -4,7 +4,8 @@ import { sourceLoader } from './load-source.mjs';
 
 /**
  * Speaker mode: the wearer's own speech, translated into the other language and played through the phone
- * speaker. The phone hears its own playback, so anything recognised in the other language must be dropped.
+ * speaker. The first language heard fixes the direction; the phone hears its own playback, so anything later
+ * in the opposite language must be dropped.
  */
 
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -45,21 +46,45 @@ test('speaker mode translates the wearer\'s language into the other one and play
     assert.equal(h.entries.at(-1).isSelf, true);
 });
 
-test('speaker mode drops the other language: the phone\'s own playback is never translated back', async () => {
+test('after English locks the direction, Chinese is the phone\'s own playback and is never translated back', async () => {
+    const h = harness();
+    await h.sentence('Where is the train station?');
+    await h.sentence('火车站在哪里');
+    assert.equal(h.requests.length, 1, 'nothing in Chinese reaches the translator');
+    assert.equal(h.spoken.length, 1);
+    assert.equal(h.entries.filter(entry => entry.from === 'CHINESE').length, 0, 'and nothing is shown');
+    assert.deepEqual(h.reports, ['speaker mode locked to ENGLISH', 'speaker mode dropped 1 of 1 runs'], 'counted, never quoted');
+});
+
+test('speaking Chinese first locks Chinese to English, and English is dropped from then on', async () => {
     const h = harness();
     await h.sentence('火车站在哪里');
-    assert.equal(h.requests.length, 0, 'nothing in Chinese reaches the translator');
-    assert.equal(h.spoken.length, 0);
-    assert.equal(h.entries.length, 0, 'and nothing is shown');
-    assert.deepEqual(h.reports, ['speaker mode dropped 1 of 1 runs in the other language'], 'counted, never quoted');
+    await h.sentence('Where is the train station?');
+    await h.sentence('我要买票');
+    assert.deepEqual(h.requests.map(request => [request.from, request.to, request.text]),
+        [['CHINESE', 'ENGLISH', '火车站在哪里'], ['CHINESE', 'ENGLISH', '我要买票']]);
+    assert.ok(h.spoken.every(job => job.destination === 'speaker' && job.language === 'ENGLISH'));
 });
 
 test('speaker mode keeps only the wearer\'s words from a phrase that also caught the playback', async () => {
     const h = harness();
+    await h.sentence('Hello there, good evening.');
     await h.sentence('火车站在哪里 I need to buy a ticket');
-    assert.equal(h.requests.length, 1);
-    assert.equal(h.requests[0].text, 'I need to buy a ticket');
-    assert.equal(h.requests[0].to, 'CHINESE');
+    assert.equal(h.requests.length, 2);
+    assert.equal(h.requests[1].text, 'I need to buy a ticket');
+    assert.equal(h.requests[1].to, 'CHINESE');
+});
+
+test('lockRuns waits for a run in either language, and shownDirection follows the newest line', () => {
+    const { lockRuns, shownDirection } = sourceLoader()('src/services/speakerLock.ts');
+    const pair = ['ENGLISH', 'CHINESE'];
+    const join = texts => texts.join(' ');
+    assert.deepEqual(JSON.parse(JSON.stringify(lockRuns([{ text: '123', language: null }], null, pair, join))), { locked: null, text: '', dropped: 1 });
+    assert.equal(lockRuns([{ text: '你好', language: 'CHINESE' }, { text: 'hello there', language: 'ENGLISH' }], null, pair, join).locked, 'CHINESE');
+    const after = lockRuns([{ text: '123', language: null }, { text: '你好', language: 'CHINESE' }], 'ENGLISH', pair, join);
+    assert.deepEqual([after.text, after.dropped], ['123', 1], 'a run in neither language stays with the wearer once locked');
+    assert.equal(shownDirection([]), null);
+    assert.deepEqual(JSON.parse(JSON.stringify(shownDirection([{ from: 'CHINESE', to: 'ENGLISH' }]))), { from: 'CHINESE', to: 'ENGLISH' });
 });
 
 test('speaker mode plays every kept line, even when a voice match says it is someone else', async () => {
@@ -76,7 +101,7 @@ test('each mode hears, translates and plays its own way', () => {
         { direction: 'in', recogniser: 'zh', expected: 'zh', voices: ['ENGLISH'], waitsForGap: false, speakerAlways: false });
     assert.deepEqual(plain(modePlan('face', 'ENGLISH', 'CHINESE')),
         { direction: 'both', recogniser: '', expected: 'en,zh', voices: ['ENGLISH', 'CHINESE'], waitsForGap: true, speakerAlways: false });
-    // Speaker detects the language rather than fixing English, so its own Chinese playback comes back as Chinese.
+    // Speaker detects the language: the wearer may speak either, and its own playback comes back in the opposite one.
     assert.deepEqual(plain(modePlan('speaker', 'ENGLISH', 'CHINESE')),
-        { direction: 'out', recogniser: '', expected: 'en', voices: ['CHINESE'], waitsForGap: false, speakerAlways: true });
+        { direction: 'out', recogniser: '', expected: 'en,zh', voices: ['ENGLISH', 'CHINESE'], waitsForGap: false, speakerAlways: true });
 });

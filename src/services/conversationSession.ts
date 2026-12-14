@@ -7,6 +7,7 @@ import { TranslationQueue } from './translationQueue';
 import { cleanRecognized, joinSegments, segment } from './textSegments';
 import { repeatsEarlier } from './translationLeak';
 import { genderFromPitch, VoiceGender } from './voiceGender';
+import { lockRuns } from './speakerLock';
 
 export interface ConversationEntry {
     id: string;
@@ -46,9 +47,9 @@ export interface SessionConfig {
      */
     listenOnly?: boolean;
     /**
-     * One-way speaking, the opposite of listenOnly: only the wearer's language is translated, into the other
-     * language, for the phone speaker. A run recognised in the other language is the phone's own playback or
-     * the other person, and is dropped rather than translated back.
+     * One-way speaking, the opposite of listenOnly: the wearer's speech, translated for the phone speaker.
+     * The first sentence in either language fixes the direction for the conversation (see lockRuns); anything
+     * later in the opposite language is the phone's own playback or the other person, and is dropped.
      */
     speakOnly?: boolean;
     /**
@@ -141,6 +142,8 @@ export class ConversationSession {
     private activeSegmentId: number | null = null;
     /** When the committing sentence's audio was heard (wall clock), when the recogniser reports it. */
     private activeSpan: { from: number; to: number } | null = null;
+    /** Speaker mode: the wearer's language, fixed by the first sentence heard in either; see lockRuns. */
+    private speakingIn: string | null = null;
     /** The committing clause's voice gender, when its pitch could be judged. */
     private activeGender: VoiceGender | undefined;
 
@@ -253,12 +256,15 @@ export class ConversationSession {
         if (this.config.listenOnly) { this.handleRun(id, heard); return; }
         let runs = splitByLanguage(heard, [this.config.selfLanguage, this.config.otherLanguage]);
         if (this.config.speakOnly) {
-            const kept = runs.filter(run => run.language !== this.config.otherLanguage);
+            const result = lockRuns(runs, this.speakingIn, [this.config.selfLanguage, this.config.otherLanguage],
+                texts => joinSegments(texts.flatMap(text => segment(text))));
+            if (result.locked && !this.speakingIn) this.deps.report?.(`speaker mode locked to ${result.locked}`);
+            this.speakingIn = result.locked;
             // A count, never text: how often the phone heard its own voice or the other person.
-            if (kept.length < runs.length) this.deps.report?.(`speaker mode dropped ${runs.length - kept.length} of ${runs.length} runs in the other language`);
-            if (!kept.length) return;
-            // Once the other language is cut out, what is left is one line of the wearer's.
-            runs = [{ text: joinSegments(kept.flatMap(run => segment(run.text))), language: this.config.selfLanguage }];
+            if (result.dropped) this.deps.report?.(`speaker mode dropped ${result.dropped} of ${runs.length} runs`);
+            if (!result.text) return;
+            // Once the opposite language is cut out, what is left is one line of the wearer's.
+            runs = [{ text: result.text, language: result.locked }];
         }
         // A single-language phrase keeps its id; runs of a mixed phrase get stable suffixes.
         runs.forEach((run, index) => this.handleRun(runs.length === 1 ? id : `${id}-${index}`, run.text));
@@ -350,7 +356,10 @@ export class ConversationSession {
     /** Language first, speaker as the fallback. Routing still follows the speaker. */
     private direction(text: string, isSelf: boolean | null) {
         if (this.config.listenOnly) return { from: this.config.otherLanguage, to: this.config.selfLanguage, directedBy: 'language' as const };
-        if (this.config.speakOnly) return { from: this.config.selfLanguage, to: this.config.otherLanguage, directedBy: 'language' as const };
+        if (this.config.speakOnly) {
+            const from = this.speakingIn ?? this.config.selfLanguage;
+            return { from, to: from === this.config.selfLanguage ? this.config.otherLanguage : this.config.selfLanguage, directedBy: 'language' as const };
+        }
         const resolved = resolveDirection(text, this.config.selfLanguage, this.config.otherLanguage, isSelf);
         return { from: resolved.from, to: resolved.to, directedBy: resolved.source };
     }
