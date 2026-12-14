@@ -30,6 +30,8 @@ $audio = Join-Path $root ".local\test-conversations\$Conversation-24k.wav"
 if (-not (Test-Path $audio)) { throw "Generate $Conversation first with scripts/make-test-conversation.py" }
 
 function Elements {
+    # A failed dump leaves the previous file in place, which once made the script read a stale screen.
+    adb shell rm -f /sdcard/ui.xml
     adb shell uiautomator dump /sdcard/ui.xml 2>&1 | Out-Null
     $xml = (adb shell cat /sdcard/ui.xml) -join ''
     [regex]::Matches($xml, '(?:text|content-desc)="([^"]+)"[^>]*?checkable="(\w+)" checked="(\w+)"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"') | ForEach-Object {
@@ -106,6 +108,11 @@ if ($Mode -eq 'face') {
 }
 $start = Elements | Where-Object { $_.Label -eq 'Start conversation' -and $_.Y2 -gt $_.Y1 } | Select-Object -First 1
 if (-not $start) { throw 'Start conversation not found' }
+# uiautomator cannot dump at all while a conversation runs: the breathing listening dot is an endless
+# animation, so the screen never reaches the idle state a dump waits for. End conversation takes the
+# bottom action slot (Clear conversation's when that is shown, else Start's), so note it now.
+$endSlot = Elements | Where-Object { $_.Label -in 'Start conversation', 'Clear conversation' -and $_.Y2 -gt $_.Y1 } | Sort-Object Y2 | Select-Object -Last 1
+if (-not $endSlot) { throw 'Could not note where End conversation will appear' }
 adb logcat -c
 Tap $start
 $ready = $null
@@ -147,19 +154,13 @@ adb shell screencap -p /sdcard/screen.png; adb pull /sdcard/screen.png $shot 2>&
 # End the conversation before leaving the app: Home alone keeps it listening in the background, and a
 # recording pulled while open has a 0-frame header and a cut-off events file. The app writes the
 # reference line just before it closes a recording, so that line marks the file as finished.
-# uiautomator can fail to dump while captions are still changing, so look a few times.
-$end = $null
-for ($i = 0; $i -lt 6 -and -not $end; $i++) {
-    $end = Elements | Where-Object { $_.Label -eq 'End conversation' -and $_.Y2 -gt $_.Y1 } | Select-Object -First 1
-    if (-not $end) { Start-Sleep -Seconds 1 }
-}
-if ($end) { Tap $end } else { 'End conversation not found; the recording may still be open when pulled' }
+Tap $endSlot
 $closed = $false
 for ($i = 0; $i -lt 20 -and -not $closed; $i++) {
     Start-Sleep -Milliseconds 500
     $closed = [bool](adb shell 'grep -l "late frames" $(ls -t /sdcard/Android/data/com.translater.app/files/recordings/*.events.tsv | head -1) 2>/dev/null')
 }
-if (-not $closed) { 'The recording did not close within 10 s' }
+if (-not $closed) { 'The recording did not close within 10 s of tapping End conversation' }
 adb shell input keyevent KEYCODE_HOME
 Start-Sleep -Seconds 2
 $playback = adb logcat -d -s ReactNativeJS:* | Select-String 'speech for' | ForEach-Object { $_.Line -replace '^.*\[timing\] ', '' }

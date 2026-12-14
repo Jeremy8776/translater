@@ -67,9 +67,12 @@ Two one-minute `family-casual` trials through the PC speakers, earbuds connected
 - Face to face trial (`acoustic-trial.ps1 -Mode face`), two video microphones: 24 translations on the
   phone speaker, and channel 3 held playback in 52 of 150 s. The pull repaired the header correctly.
   Two things are still open:
-  - The script did not find **End conversation** on screen, even with six tries, although the
-    screenshot shows it. The session ran on after the trial and the file stayed open. The repaired
-    copy is complete, so no audio is lost, but the cause is not known.
+  - Fixed 14/12/2026: the script did not find **End conversation**. While a conversation runs, the
+    breathing listening dot is an endless animation, so uiautomator never reaches its idle state and
+    every dump fails ("could not get idle state"). The script then read the stale dump left from the
+    Settings step. It now deletes the old dump before each one, and notes the bottom action slot before
+    starting (End conversation takes that slot). Verified with a face to face `listen-zh` trial: the
+    recording closed on its own and the pull left nothing on the phone.
   - The echo delay from channel 3 to the microphones is not settled. Cross-correlation over 2 s
     stretches gave weak peaks (0.02 to 0.11), most often near 120 ms, but ranging from 5 to 420 ms.
     The desktop conversation was playing at the same time. Step B (echo only, nobody speaking) is the
