@@ -3,8 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '../theme/ThemeContext';
 import { AppTheme } from '../theme/theme';
-import { Action, Busy, EmptyState, ErrorNote, IconButton } from './Controls';
-import { Chips } from './SettingsParts';
+import { Action, Busy, EmptyState, ErrorNote, IconButton, Segmented } from './Controls';
 import { StatusTicker } from './StatusTicker';
 import { useConversation } from '../hooks/useConversation';
 import { getLanguage } from '../config/languages';
@@ -31,7 +30,10 @@ const INPUTS: { id: SpeakerInput; label: string; hint: string }[] = [
  * Speaker: the phone talks for you. Two ways to use it, chosen at the top: hold to talk (a walkie-talkie
  * button; each press may be in either language) or open mic (hands-free; the first language heard is kept
  * until the conversation ends). Each phrase is said aloud in the other language as soon as it is ready.
- * Above the controls, cards of what the phone said; Listen has neither the switch nor the cards.
+ *
+ * Layout, top to bottom: the choice, what the phone said (newest nearest the thumb), then the controls.
+ * Holding to talk, the button sits centred with End or Clear beside it, never in a row of its own, so the
+ * bottom of the screen carries no empty space.
  */
 export function SpeakerMode({ conversation: c, selfLanguage, otherLanguage, status, onSetup, input, onInput }: Props) {
     const { theme } = useAppTheme();
@@ -48,21 +50,17 @@ export function SpeakerMode({ conversation: c, selfLanguage, otherLanguage, stat
     const forming = live.map(line => line.translated).filter(Boolean).join(' ');
     const either = `${name(selfLanguage)} or ${name(otherLanguage)}`;
     // Holding to talk, each press chooses again, so the last direction is only shown between presses.
-    // Before anything is said the empty line names both languages, so no heading repeats it.
     const heading = direction && !(hold && c.held && !speaking) ? `${name(direction.from)} → ${name(direction.to)}` : '';
-    const cleared = !running && !!c.entries.length;
-    const clear = cleared ? <IconButton label="Clear conversation" icon="trash-outline" onPress={c.clear} /> : null;
+    const clear = !running && c.entries.length > 0 ? <IconButton label="Clear conversation" icon="trash-outline" onPress={c.clear} /> : null;
+
     return <View style={styles.root}>
-        <View style={styles.inputs}>
-            <Chips label="How you speak" value={input} onChange={onInput} disabled={running}
-                options={INPUTS.map(item => ({ value: item.id, label: item.label, hint: item.hint }))} />
-        </View>
-        {!!heading && <Text style={styles.heading}>{heading}</Text>}
+        <Segmented label="How you speak" value={input} onChange={onInput} disabled={running}
+            options={INPUTS.map(item => ({ value: item.id, label: item.label, hint: item.hint }))} />
 
         <ScrollView ref={list} style={styles.history} contentContainerStyle={styles.body} onContentSizeChange={() => list.current?.scrollToEnd({ animated: true })}>
-            {!lines.length && !speaking && <EmptyState icon="megaphone-outline" body={hold
+            {!lines.length && !speaking ? <EmptyState body={hold
                 ? `Hold the button and speak ${either}. The phone says it aloud in the other language.`
-                : `Start, then speak ${either}. The phone says it aloud in the other language.`} />}
+                : `Start, then speak ${either}. The phone says it aloud in the other language.`} /> : !!heading && <Text style={styles.heading}>{heading}</Text>}
             {lines.map((entry, index) => {
                 const latest = index === lines.length - 1 && !speaking;
                 return <View key={entry.id} style={[styles.card, latest && styles.cardLatest]}>
@@ -72,32 +70,32 @@ export function SpeakerMode({ conversation: c, selfLanguage, otherLanguage, stat
                         : <Text style={styles.pending}>Translating…</Text>}
                 </View>;
             })}
-            {!!speaking && <View style={[styles.card, styles.cardForming]} accessibilityLiveRegion="polite">
-                <Text style={[styles.said, styles.saidLive]}>{speaking}</Text>
-                <Text style={[styles.spoken, styles.spokenForming]}>{forming ? `${forming} …` : '…'}</Text>
+            {!!speaking && <View style={styles.card} accessibilityLiveRegion="polite">
+                <Text style={[styles.said, styles.live]}>{speaking}</Text>
+                <Text style={[styles.spoken, styles.live]}>{forming ? `${forming} …` : '…'}</Text>
             </View>}
         </ScrollView>
 
         {!!c.error && <ErrorNote message={c.error} onDismiss={c.dismissError} action="Settings" onAction={onSetup} />}
 
         {hold ? <View style={styles.holdArea}>
-            {/* Press and hold; a screen reader's activate toggles instead, since it cannot hold. */}
-            <Pressable accessibilityRole="button" accessibilityLabel={c.held ? 'Speaking. Activate to finish' : 'Hold to talk'}
-                accessibilityState={{ selected: c.held }} accessibilityActions={[{ name: 'activate' }]}
-                onAccessibilityAction={() => c.hold(!c.held)}
-                onPressIn={() => c.hold(true)} onPressOut={() => c.hold(false)}
-                style={({ pressed }) => [styles.hold, (c.held || pressed) && styles.holdDown]}>
-                <Ionicons name={c.held ? 'mic' : 'mic-outline'} size={HOLD / 3} color={c.held ? theme.colors.onAccent : theme.colors.accent} />
-            </Pressable>
-            {/* Fixed height, so the spinner and the caption swap without moving the button. */}
-            <View style={styles.footer}>{c.starting ? <Busy label="Getting ready…" />
-                : <Text style={styles.caption}>{c.held ? 'Release to finish' : c.listening ? status : 'Hold to talk'}</Text>}</View>
-            {/* The microphone stays open between presses; End closes it. A fixed-height row keeps the button still. */}
-            <View style={styles.footer}>
-                {running && !c.held
-                    ? <Action compact secondary label="End" icon="stop" accessibilityLabel="End conversation" onPress={() => void c.stop()} />
-                    : clear}
+            <View style={styles.holdRow}>
+                <View style={styles.side} />
+                {/* Press and hold; a screen reader's activate toggles instead, since it cannot hold. */}
+                <Pressable accessibilityRole="button" accessibilityLabel={c.held ? 'Speaking. Activate to finish' : 'Hold to talk'}
+                    accessibilityState={{ selected: c.held }} accessibilityActions={[{ name: 'activate' }]}
+                    onAccessibilityAction={() => c.hold(!c.held)}
+                    onPressIn={() => c.hold(true)} onPressOut={() => c.hold(false)}
+                    style={({ pressed }) => [styles.hold, (c.held || pressed) && styles.holdDown]}>
+                    <Ionicons name={c.held ? 'mic' : 'mic-outline'} size={HOLD / 3} color={c.held ? theme.colors.onAccent : theme.colors.accent} />
+                </Pressable>
+                {/* The microphone stays open between presses; End closes it. */}
+                <View style={styles.side}>{running && !c.held
+                    ? <IconButton label="End conversation" icon="stop-circle-outline" onPress={() => void c.stop()} />
+                    : clear}</View>
             </View>
+            {c.starting ? <Busy label="Getting ready…" />
+                : <Text style={styles.caption}>{c.held ? 'Release to finish' : c.listening ? status : 'Hold to talk'}</Text>}
         </View> : <>
             {c.listening && <StatusTicker text={status} style={styles.caption} />}
             {/* One row, as in Listen and Face to face: the main action, and Clear beside it once there is something to clear. */}
@@ -112,30 +110,29 @@ export function SpeakerMode({ conversation: c, selfLanguage, otherLanguage, stat
     </View>;
 }
 
-const HOLD = 120;
+const HOLD = 104;
 
 const createStyles = (t: AppTheme) => StyleSheet.create({
-    root: { flex: 1, gap: t.spacing.sm, paddingBottom: t.spacing.sm },
-    // Centred: the chips size to their labels rather than stretching across the screen.
-    inputs: { alignItems: 'center' },
-    heading: { textAlign: 'center', fontSize: t.typography.sizes.small, color: t.colors.textSecondary, letterSpacing: t.typography.tracking.label },
+    root: { flex: 1, gap: t.spacing.md },
     history: { flex: 1 },
-    body: { flexGrow: 1, justifyContent: 'flex-end', gap: t.spacing.sm, paddingVertical: t.spacing.sm, paddingHorizontal: t.spacing.md },
+    body: { flexGrow: 1, justifyContent: 'flex-end', gap: t.spacing.sm },
+    heading: { fontSize: t.typography.sizes.caption, letterSpacing: t.typography.tracking.label, textTransform: 'uppercase', color: t.colors.textSecondary, paddingHorizontal: t.spacing.md },
     // What the phone said: earlier lines plain and quiet, the newest in a soft accent card.
-    card: { gap: t.spacing.xs, paddingVertical: t.spacing.sm, paddingHorizontal: t.spacing.md, borderRadius: t.borderRadius.lg },
+    card: { gap: t.spacing.xs, paddingVertical: t.spacing.sm, paddingHorizontal: t.spacing.md, borderRadius: t.borderRadius.md },
     cardLatest: { backgroundColor: t.colors.accentSoft },
-    cardForming: { borderWidth: t.layout.stroke, borderStyle: 'dashed', borderColor: t.colors.accent },
     said: { fontSize: t.typography.sizes.small, color: t.colors.textSecondary, lineHeight: t.layout.lineHeight },
-    saidLive: { color: t.colors.accent },
     spoken: { fontSize: t.typography.sizes.speech, letterSpacing: t.typography.tracking.lead, lineHeight: Math.round(t.typography.sizes.speech * 1.4), color: t.colors.textPrimary },
     spokenEarlier: { fontSize: t.typography.sizes.lead, lineHeight: Math.round(t.typography.sizes.lead * 1.4), color: t.colors.textSecondary },
     pending: { fontSize: t.typography.sizes.body, lineHeight: t.layout.lineHeight, color: t.colors.textSecondary },
-    spokenForming: { color: t.colors.accent, opacity: t.opacity.live },
-    caption: { fontSize: t.typography.sizes.small, color: t.colors.textSecondary, textAlign: 'center' },
+    // Still being spoken: the accent marks it live, and the trailing ellipsis unfinished.
+    live: { color: t.colors.accent, opacity: t.opacity.live },
+    caption: { fontSize: t.typography.sizes.small, color: t.colors.textSecondary, textAlign: 'center', lineHeight: t.layout.lineHeight },
     controls: { flexDirection: 'row', alignItems: 'center', gap: t.spacing.sm },
     grow: { flex: 1 },
-    footer: { minHeight: t.layout.touch, justifyContent: 'center' },
-    holdArea: { alignItems: 'center', gap: t.spacing.sm, paddingTop: t.spacing.sm },
+    holdArea: { alignItems: 'center', gap: t.spacing.sm },
+    holdRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: t.spacing.xl },
+    // Equal slots either side keep the button centred whether or not End or Clear is showing.
+    side: { width: t.layout.touch, alignItems: 'center' },
     hold: { width: HOLD, height: HOLD, borderRadius: HOLD / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: t.colors.accentSoft, borderWidth: t.layout.stroke * 2, borderColor: t.colors.accent },
     // Pressed in slightly, like a real button, rather than swelling.
     holdDown: { backgroundColor: t.colors.accent, transform: [{ scale: 0.97 }] },

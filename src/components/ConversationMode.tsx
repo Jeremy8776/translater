@@ -19,8 +19,8 @@ interface Props {
     selfLanguage: string; otherLanguage: string; onSetup: () => void;
     /** Listen translates them into your headphones; Speaker says your words aloud in their language; Face to face splits the screen. */
     view: ConversationView;
-    /** Whether translations may play through the phone speaker. */
-    speakerAllowed: boolean;
+    /** Whether translations may play through the phone speaker. Only Face to face offers the switch. */
+    speakerAllowed: boolean; onSpeakerAllowedChange: (value: boolean) => void;
     /**
      * Starting or listening. Switching mode unmounts this component, which ends the conversation and loses
      * its transcript; on the S24 a few taps on the mode switch mid-session did exactly that, so the screen
@@ -57,14 +57,14 @@ export function ConversationMode(props: Props) {
     // Checked each time the screen opens; until the answer is back, say so rather than ask for a download.
     if (conversation.available === null) return <View style={[styles.section, styles.centered]}><Busy label="Checking offline speech…" /></View>;
     if (!conversation.available) return <View style={styles.section}>
-        <EmptyState icon="cloud-download-outline" title="Finish offline setup" body="Download the speech files once. After that, no internet is needed."
+        <EmptyState title="Finish offline setup" body="Download the speech files once. After that, no internet is needed."
             action={<Action label="Open offline setup" icon="arrow-forward" onPress={props.onSetup} />} />
     </View>;
 
     // Face to face lays out its own controls on the line between the two halves.
     if (props.view === 'face') return <View style={styles.section}>
         <FaceToFace conversation={conversation} selfLanguage={props.selfLanguage} otherLanguage={props.otherLanguage}
-            speakerAllowed={props.speakerAllowed} onSetup={props.onSetup} />
+            speakerAllowed={props.speakerAllowed} onSpeakerAllowedChange={props.onSpeakerAllowedChange} onSetup={props.onSetup} />
     </View>;
 
     // Speaker has its own controls: hold to talk or open mic.
@@ -78,7 +78,7 @@ export function ConversationMode(props: Props) {
     const viewProps = { entries: conversation.entries, selfLanguage: props.selfLanguage, otherLanguage: props.otherLanguage, live: conversation.listening ? conversation.live : [] };
 
     return <View style={styles.section}>
-        {resting ? <EmptyState icon="headset-outline" body={restingText(active, props.selfLanguage, props.otherLanguage)} />
+        {resting ? <EmptyState body={restingText(active, props.selfLanguage, props.otherLanguage)} />
             : <ListenView {...viewProps} />}
 
         {!!conversation.error && <ErrorNote message={conversation.error} onDismiss={conversation.dismissError} action="Settings" onAction={props.onSetup} />}
@@ -105,7 +105,7 @@ export function TypeOnlyNotice({ notice, onType }: { notice: { title: string; bo
     const { theme } = useAppTheme();
     const styles = createStyles(theme);
     return <View style={styles.section}>
-        <EmptyState icon="keypad-outline" title={notice.title} body={notice.body}
+        <EmptyState title={notice.title} body={notice.body}
             action={<Action label="Switch to Type" icon="keypad-outline" onPress={onType} />} />
     </View>;
 }

@@ -1,7 +1,7 @@
 import React from 'react';
 import { useAppTheme } from '../theme/ThemeContext';
 import { Collapsible, Sheet } from './Controls';
-import { Chips, Section, SettingRow, SwitchRow } from './SettingsParts';
+import { Section, SwitchRow } from './SettingsParts';
 import { AudioProbe } from './AudioProbe';
 import { OfflineRecognition } from './OfflineRecognition';
 import { MicrophoneProcessingChoice } from './MicrophoneProcessingChoice';
@@ -16,30 +16,26 @@ interface Props {
     isVisible: boolean; onClose: () => void;
     leftLang: string; rightLang: string; autoSpeak: boolean; onAutoSpeakChange: (value: boolean) => void;
     onConfigurationChange: () => void;
-    silenceWindowMs: number; onSilenceWindowChange: (value: number) => void;
 }
-
-/** Offered pause lengths. A conversational pause is far longer than Android's default. */
-const SILENCE_CHOICES = [15000, 30000, 60000, 90000, 120000, 180000];
 
 /**
  * Settings, as labelled cards of rows (`SettingsParts.tsx`), in the order a new user needs them:
- * what to download, who speaks, their own voice, then the take turns options and appearance.
- * Diagnostics are collapsed at the end, and a collapsed group does not mount its tools.
- * Nothing mounts while the page is closed, so no check or download runs behind it.
+ * what is on the phone (downloads and voices installed), who speaks, Listen's own voice, Type, appearance.
+ * Each card is named for the mode it changes. Diagnostics are collapsed at the end, and a collapsed group
+ * does not mount its tools. Nothing mounts while the page is closed, so no check or download runs behind it.
  * It opens as a full-screen page on the app background, not a sheet over a dimmed screen.
  */
 export function SettingsModal(props: Props) {
     const { mode, setMode } = useAppTheme();
     return <Sheet page visible={props.isVisible} title="Settings" onClose={props.onClose}>
         {props.isVisible && <>
-            <Section title="Offline packs">
+            <Section title="On this phone">
                 <OfflineRecognition />
                 <OfflineTranslation leftLang={props.leftLang} rightLang={props.rightLang} />
+                <OfflineVoices leftLang={props.leftLang} rightLang={props.rightLang} />
             </Section>
 
             <Section title="Voices">
-                <OfflineVoices leftLang={props.leftLang} rightLang={props.rightLang} />
                 <VoiceSettings languages={[props.leftLang, props.rightLang]} />
             </Section>
 
@@ -47,12 +43,8 @@ export function SettingsModal(props: Props) {
                 <WearerVoice />
             </Section>
 
-            <Section title="Take turns">
+            <Section title="Type">
                 <SwitchRow title="Read translations aloud" value={props.autoSpeak} onChange={props.onAutoSpeakChange} />
-                <SettingRow title="Pause before a turn ends">
-                    <Chips label="Pause before a turn ends" value={props.silenceWindowMs} onChange={props.onSilenceWindowChange}
-                        options={SILENCE_CHOICES.map(value => ({ value, label: describePause(value) }))} />
-                </SettingRow>
                 <VoicePicker language={props.leftLang} settingKey="turns:self" title="Your voice" />
                 <VoicePicker language={props.rightLang} settingKey="turns:other" title="Their voice" />
             </Section>
@@ -70,11 +62,4 @@ export function SettingsModal(props: Props) {
             </Section>
         </>}
     </Sheet>;
-}
-
-/** A pause length short enough for a chip: "30 s", "1 min", "1.5 min". */
-function describePause(value: number): string {
-    if (value < 60000) return `${Math.round(value / 1000)} s`;
-    const minutes = value / 60000;
-    return `${Number.isInteger(minutes) ? minutes : minutes.toFixed(1)} min`;
 }

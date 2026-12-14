@@ -31,9 +31,9 @@ export function Conversation(props: Props) {
 
     if (!props.entries.length && !props.currentText && !props.preview) {
         if (props.checking) return <View style={styles.empty}><Busy label="Checking translation packs…" /></View>;
-        if (!props.configured) return <EmptyState icon="cloud-download-outline" title="Download a translation pack" body="Translation runs on this phone. Download a pack once in Settings."
+        if (!props.configured) return <EmptyState title="Download a translation pack" body="Translation runs on this phone. Download a pack once in Settings."
             action={<Action label="Open settings" icon="settings-outline" onPress={props.onSetup} />} />;
-        return <EmptyState icon="chatbubbles-outline" body={props.emptyText} />;
+        return <EmptyState body={props.emptyText} />;
     }
 
     return <FlatList ref={list} data={props.entries} keyExtractor={entry => entry.id} contentContainerStyle={styles.list} showsVerticalScrollIndicator={false}

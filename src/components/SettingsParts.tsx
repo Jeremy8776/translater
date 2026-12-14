@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { StyleSheet, Switch, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '../theme/ThemeContext';
 import { AppTheme } from '../theme/theme';
@@ -68,24 +68,6 @@ export function Ready({ label = 'On this phone' }: { label?: string }) {
     </View>;
 }
 
-interface ChipsProps<T> { label: string; options: { value: T; label: string; hint?: string }[]; value: T; onChange: (value: T) => void; disabled?: boolean; }
-
-/** A few fixed choices shown together, so none is hidden behind repeated taps. */
-export function Chips<T extends string | number>({ label, options, value, onChange, disabled }: ChipsProps<T>) {
-    const { theme } = useAppTheme();
-    const styles = createStyles(theme);
-    return <View accessibilityRole="radiogroup" accessibilityLabel={label} style={styles.chips}>
-        {options.map(option => {
-            const chosen = option.value === value;
-            return <Pressable key={String(option.value)} accessibilityRole="radio" accessibilityLabel={option.label} accessibilityHint={option.hint}
-                accessibilityState={{ checked: chosen, disabled: Boolean(disabled) }} disabled={disabled} onPress={() => onChange(option.value)}
-                style={({ pressed }) => [styles.chip, chosen && styles.chipChosen, disabled && !chosen && styles.disabled, pressed && styles.pressed]}>
-                <Text style={[styles.chipText, chosen && styles.chipTextChosen]}>{option.label}</Text>
-            </Pressable>;
-        })}
-    </View>;
-}
-
 /** Two or more compact actions under a row's text. */
 export function RowActions({ children }: { children: React.ReactNode }) {
     const { theme } = useAppTheme();
@@ -102,7 +84,8 @@ export function describeProgress(progress: { done: number; total: number } | nul
 const createStyles = (t: AppTheme) => StyleSheet.create({
     section: { gap: t.spacing.sm },
     label: { fontSize: t.typography.sizes.caption, letterSpacing: t.typography.tracking.label, textTransform: 'uppercase', color: t.colors.textSecondary, paddingHorizontal: t.spacing.xs },
-    card: { backgroundColor: t.colors.surface, borderRadius: t.borderRadius.md, borderWidth: t.layout.stroke, borderColor: t.colors.border, overflow: 'hidden' },
+    // No outline: the surface against the page background is the grouping, and hairlines separate the rows.
+    card: { backgroundColor: t.colors.surface, borderRadius: t.borderRadius.md, overflow: 'hidden' },
     rows: { marginTop: -t.layout.stroke },
     row: { borderTopWidth: t.layout.stroke, borderColor: t.colors.border, paddingHorizontal: t.spacing.md, paddingVertical: t.spacing.sm, gap: t.spacing.sm, minHeight: t.layout.touch + t.spacing.sm, justifyContent: 'center' },
     line: { flexDirection: 'row', alignItems: 'center', gap: t.spacing.md },
@@ -112,11 +95,4 @@ const createStyles = (t: AppTheme) => StyleSheet.create({
     error: { fontSize: t.typography.sizes.small, color: t.colors.error },
     ready: { minWidth: t.layout.touch, alignItems: 'center' },
     actions: { flexDirection: 'row', flexWrap: 'wrap', gap: t.spacing.sm, paddingBottom: t.spacing.xs },
-    chips: { flexDirection: 'row', flexWrap: 'wrap', gap: t.spacing.sm, paddingBottom: t.spacing.xs },
-    chip: { minHeight: t.layout.touch, minWidth: t.layout.touch, paddingHorizontal: t.spacing.md, borderRadius: t.borderRadius.round, borderWidth: t.layout.stroke, borderColor: t.colors.border, alignItems: 'center', justifyContent: 'center' },
-    chipChosen: { backgroundColor: t.colors.accentSoft, borderColor: t.colors.accent },
-    chipText: { fontSize: t.typography.sizes.small, color: t.colors.textPrimary },
-    chipTextChosen: { color: t.colors.accent, fontWeight: t.typography.weight.medium },
-    disabled: { opacity: t.opacity.disabled },
-    pressed: { opacity: t.opacity.pressed },
 });

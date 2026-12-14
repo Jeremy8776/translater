@@ -12,7 +12,6 @@ import { Conversation } from '../components/Conversation';
 import { LanguagePicker } from '../components/LanguagePicker';
 import { getLanguage, typeOnlyNotice } from '../config/languages';
 import { createStyles } from './translationStyles';
-import { PreferencesService } from '../services/preferencesService';
 import { DEFAULT_SILENCE_WINDOW_MS } from '../services/sttService';
 import { warmLlm } from '../services/engines/llmEngine';
 import { setKeyboardLanguage } from '../services/keyboardLanguage';
@@ -30,6 +29,8 @@ const MODES: { id: Mode; label: string; description: string; icon: IconName }[] 
 
 /** A wait shorter than this is not worth a spinner. */
 const LOADING_DELAY_MS = 400;
+/** Mode icons sit inside a pill segment, a step below the standalone icon size. */
+const MODE_ICON = 20;
 
 /** Mode switch, languages, then the chosen mode. Everything else lives in Settings. */
 export default function TranslationScreen() {
@@ -53,14 +54,8 @@ export default function TranslationScreen() {
         const hidden = Keyboard.addListener('keyboardDidHide', () => setKeyboardOpen(false));
         return () => { shown.remove(); hidden.remove(); };
     }, []);
-    const [silenceWindowMs, setSilenceWindowMs] = useState(DEFAULT_SILENCE_WINDOW_MS);
-    // Restore the saved pause length once; a failure here falls back to the default.
-    useEffect(() => { void PreferencesService.getSilenceWindowMs().then(setSilenceWindowMs); }, []);
-    const changeSilenceWindow = (value: number) => {
-        setSilenceWindowMs(value);
-        void PreferencesService.setSilenceWindowMs(value);
-    };
-    const translation = useTranslation({ primaryLang: leftLang, secondaryLang: rightLang, autoSpeak, silenceWindowMs });
+    // The pause length only applies to spoken turns, which no screen starts any more, so the default stands.
+    const translation = useTranslation({ primaryLang: leftLang, secondaryLang: rightLang, autoSpeak, silenceWindowMs: DEFAULT_SILENCE_WINDOW_MS });
     // Every mode translates with the offline model, so load it now instead of making the first line wait for it.
     // The load can take seconds, so it is shown; a quick one (already loaded, or no model for this pair) is not,
     // because a spinner that flashes for a frame reads as a glitch.
@@ -108,16 +103,12 @@ export default function TranslationScreen() {
             return <Pressable key={item.id} accessibilityRole="tab" accessibilityLabel={item.label} accessibilityHint={item.description}
                 accessibilityState={{ selected: active, disabled: busy }} disabled={busy} onPress={() => setMode(item.id)}
                 style={({ pressed }) => [styles.mode, active && styles.modeActive, active && styles.modeWide, pressed && styles.pressed, busy && !active && styles.disabled]}>
-                <Ionicons name={item.icon} size={theme.layout.icon} color={active ? theme.colors.accent : theme.colors.textSecondary} />
-                {/* Only the chosen mode is named, so four modes and two controls fit one pill on a phone. */}
-                {active && <Text numberOfLines={1} style={[styles.modeText, styles.modeTextActive]}>{item.label}</Text>}
+                {/* The chosen mode is named, the others are icons: on a 360 point phone the name and four icons do not
+                    all fit, and the name is what says where you are. */}
+                {active ? <Text numberOfLines={1} style={[styles.modeText, styles.modeTextActive]}>{item.label}</Text>
+                    : <Ionicons name={item.icon} size={MODE_ICON} color={theme.colors.textSecondary} />}
             </Pressable>;
         })}
-        {/* Read at each utterance, so it can be switched mid-conversation. */}
-        {/* Listen never uses the phone speaker and Speaker always does, so the switch only appears in Face to face. */}
-        {mode === 'face' && <IconButton label="Play translations through the phone speaker" checked={speakerOn}
-            icon={speakerOn ? 'volume-high-outline' : 'volume-mute-outline'} onPress={() => setSpeakerOn(value => !value)} />}
-        <IconButton label="Open settings" icon="settings-outline" onPress={() => void openSettings()} />
     </View>;
 
     const languages = <View style={styles.languagePair}>
@@ -153,7 +144,8 @@ export default function TranslationScreen() {
         <StatusBar style={themeMode === 'dark' ? 'light' : 'dark'} />
         {/* Edge-to-edge Android no longer resizes the window for the keyboard, so padding is needed on both platforms. */}
         <KeyboardAvoidingView style={styles.shell} behavior="padding">
-            {!immersive && <View style={styles.header}>{modes}</View>}
+            {/* Settings sits outside the pill, so the four modes keep the whole pill and the chosen name always fits. */}
+            {!immersive && <View style={styles.header}>{modes}<IconButton label="Open settings" icon="settings-outline" onPress={() => void openSettings()} /></View>}
             <View style={styles.workspace}>
                 {!(mode === 'type' && keyboardOpen) && !immersive && <View style={styles.sidebar}>
                     {languages}
@@ -162,7 +154,7 @@ export default function TranslationScreen() {
                 <View style={styles.main}>
                     {mode !== 'type' ? <View style={styles.conversation}>
                         {unspoken ? <TypeOnlyNotice notice={unspoken} onType={() => setMode('type')} />
-                            : <ConversationMode view={mode} speakerAllowed={speakerOn} selfLanguage={leftLang} otherLanguage={rightLang}
+                            : <ConversationMode view={mode} speakerAllowed={speakerOn} onSpeakerAllowedChange={setSpeakerOn} selfLanguage={leftLang} otherLanguage={rightLang}
                                 onActiveChange={setConversationActive} onSetup={() => void openSettings()} />}
                     </View> : <>
                         <View style={styles.conversation}>
@@ -185,7 +177,6 @@ export default function TranslationScreen() {
     <LanguagePicker side={picker} speech={mode !== 'type'} value={picker === 'you' ? leftLang : rightLang} onSelect={chooseLanguage} onClose={() => setPicker(null)} />
     <SettingsModal isVisible={settings} onClose={() => { translation.refreshConfiguration(); setSettings(false); }}
         leftLang={leftLang} rightLang={rightLang} autoSpeak={autoSpeak} onAutoSpeakChange={setAutoSpeak}
-        onConfigurationChange={translation.refreshConfiguration}
-        silenceWindowMs={silenceWindowMs} onSilenceWindowChange={changeSilenceWindow} />
+        onConfigurationChange={translation.refreshConfiguration} />
     </View>;
 }

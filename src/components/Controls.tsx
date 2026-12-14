@@ -69,17 +69,37 @@ export function Busy({ label }: { label: string }) {
 }
 
 /**
- * What a screen shows before there is anything in it: an icon for what the mode does, an optional title,
- * one sentence, and at most one action. Every mode and setup screen uses it, so they read as one app.
+ * What a screen shows before there is anything in it: an optional title, one sentence, and at most one
+ * action. No icon: the mode bar already says which mode this is. Every mode and setup screen uses it.
  */
-export function EmptyState({ icon, title, body, action }: { icon?: Icon; title?: string; body: string; action?: React.ReactNode }) {
+export function EmptyState({ title, body, action }: { title?: string; body: string; action?: React.ReactNode }) {
     const { theme } = useAppTheme();
     const styles = createStyles(theme);
     return <View style={styles.empty}>
-        {!!icon && <View style={styles.emptyIcon}><Ionicons name={icon} size={theme.layout.icon * 1.5} color={theme.colors.accent} /></View>}
         {!!title && <Text accessibilityRole="header" style={styles.emptyTitle}>{title}</Text>}
         <Text style={styles.emptyBody}>{body}</Text>
         {action}
+    </View>;
+}
+
+/**
+ * Two or three peer choices in one pill, the same shape as the mode bar: the chosen one filled. For a choice
+ * that changes how a screen works (Speaker's hold to talk or open mic), where chips would read as filters.
+ */
+export function Segmented<T extends string>({ label, options, value, onChange, disabled }: {
+    label: string; options: { value: T; label: string; hint?: string }[]; value: T; onChange: (value: T) => void; disabled?: boolean;
+}) {
+    const { theme } = useAppTheme();
+    const styles = createStyles(theme);
+    return <View accessibilityRole="radiogroup" accessibilityLabel={label} style={styles.segmented}>
+        {options.map(option => {
+            const chosen = option.value === value;
+            return <Pressable key={option.value} accessibilityRole="radio" accessibilityLabel={option.label} accessibilityHint={option.hint}
+                accessibilityState={{ checked: chosen, disabled: Boolean(disabled) }} disabled={disabled} onPress={() => onChange(option.value)}
+                style={({ pressed }) => [styles.segment, chosen && styles.segmentChosen, disabled && !chosen && styles.disabled, pressed && styles.pressed]}>
+                <Text numberOfLines={1} style={[styles.segmentText, chosen && styles.segmentTextChosen]}>{option.label}</Text>
+            </Pressable>;
+        })}
     </View>;
 }
 
@@ -142,10 +162,15 @@ const createStyles = (t: AppTheme) => StyleSheet.create({
     pressed: { opacity: t.opacity.pressed },
     error: { flexDirection: 'row', alignItems: 'center', gap: t.spacing.sm, borderWidth: t.layout.stroke, borderColor: t.colors.error, borderRadius: t.borderRadius.md, paddingLeft: t.spacing.md },
     errorText: { flex: 1, fontSize: t.typography.sizes.small, color: t.colors.error, lineHeight: t.layout.lineHeight, paddingVertical: t.spacing.sm },
-    busy: { minHeight: t.layout.touch, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: t.spacing.sm },
+    // Not a control, so it needs no touch height: it sits in a caption's line without pushing anything.
+    busy: { minHeight: t.layout.lineHeight, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: t.spacing.sm },
     busyText: { fontSize: t.typography.sizes.small, color: t.colors.textSecondary },
     empty: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: t.spacing.md, paddingHorizontal: t.spacing.lg },
-    emptyIcon: { width: t.layout.touch * 1.5, height: t.layout.touch * 1.5, borderRadius: t.borderRadius.round, backgroundColor: t.colors.accentSoft, alignItems: 'center', justifyContent: 'center' },
+    segmented: { flexDirection: 'row', padding: t.spacing.xs, gap: t.spacing.xs, borderRadius: t.borderRadius.round, backgroundColor: t.colors.surface },
+    segment: { flex: 1, minHeight: t.layout.touch, alignItems: 'center', justifyContent: 'center', paddingHorizontal: t.spacing.md, borderRadius: t.borderRadius.round },
+    segmentChosen: { backgroundColor: t.colors.accentSoft },
+    segmentText: { fontSize: t.typography.sizes.small, fontWeight: t.typography.weight.medium, color: t.colors.textSecondary },
+    segmentTextChosen: { color: t.colors.accent },
     emptyTitle: { fontSize: t.typography.sizes.h2, letterSpacing: t.typography.tracking.title, color: t.colors.textPrimary, fontWeight: t.typography.weight.medium, textAlign: 'center' },
     emptyBody: { fontSize: t.typography.sizes.body, color: t.colors.textSecondary, lineHeight: t.layout.lineHeight, textAlign: 'center', maxWidth: t.layout.emptyMax },
     iconButton: { minWidth: t.layout.touch, minHeight: t.layout.touch, alignItems: 'center', justifyContent: 'center', borderRadius: t.borderRadius.md },

@@ -8,9 +8,10 @@ export const createStyles = (t: AppTheme, wide: boolean) => StyleSheet.create({
     shell: { flex: 1, width: '100%', maxWidth: t.layout.contentMax, alignSelf: 'center', paddingHorizontal: wide ? t.spacing.xl : t.spacing.md },
     header: { flexDirection: 'row', alignItems: 'center', gap: t.spacing.sm, paddingTop: t.spacing.md, paddingBottom: t.spacing.sm },
     modes: { flex: 1, flexDirection: 'row', alignItems: 'center', padding: t.spacing.xs, gap: t.spacing.xs, borderRadius: t.borderRadius.round, backgroundColor: t.colors.surface },
-    mode: { flex: 1, minHeight: t.layout.touch, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: t.spacing.xs, borderRadius: t.borderRadius.round },
+    mode: { width: t.layout.touch, minHeight: t.layout.touch, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: t.spacing.xs, borderRadius: t.borderRadius.round },
     modeActive: { backgroundColor: t.colors.accentSoft },
-    modeWide: { flex: 2.6 },
+    // The chosen mode takes the rest of the pill for its name; the others keep a 48 point square.
+    modeWide: { flex: 1, width: undefined, paddingHorizontal: t.spacing.sm },
     modeText: { fontSize: t.typography.sizes.small, fontWeight: t.typography.weight.medium, color: t.colors.textSecondary },
     modeTextActive: { color: t.colors.accent },
     workspace: { flex: 1, flexDirection: wide ? 'row' : 'column', minHeight: 0, gap: wide ? t.spacing.xl : 0 },

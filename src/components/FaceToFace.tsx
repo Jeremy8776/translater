@@ -14,7 +14,7 @@ import { facePhrase, Request } from '../config/facePhrases';
 interface Props {
     conversation: ReturnType<typeof useConversation>;
     selfLanguage: string; otherLanguage: string;
-    speakerAllowed: boolean;
+    speakerAllowed: boolean; onSpeakerAllowedChange: (value: boolean) => void;
     onSetup: () => void;
 }
 
@@ -50,6 +50,11 @@ export function FaceToFace(props: Props) {
     };
     const requestFor = (side: Side) => request?.to === side ? facePhrase(request.id, side === 'self' ? selfLanguage : otherLanguage) : '';
 
+    // Read at each line, so it can be switched mid-conversation. It lives here because only Face to face has a choice:
+    // Listen never uses the phone speaker and Speaker always does.
+    const speakerSwitch = <IconButton label="Play translations through the phone speaker" checked={props.speakerAllowed}
+        icon={props.speakerAllowed ? 'volume-high-outline' : 'volume-mute-outline'} onPress={() => props.onSpeakerAllowedChange(!props.speakerAllowed)} />;
+
     const half = (side: Side) => <FaceHalf entries={conversation.entries} live={live} active={active} speakerAllowed={props.speakerAllowed}
         language={side === 'self' ? selfLanguage : otherLanguage} flipped={side === 'other'} tone={side === 'self' ? theme.colors.accent : theme.colors.counterpart}
         opening={side === 'other' ? facePhrase('intro', otherLanguage) : active ? 'Speak naturally. Nobody takes a turn.' : 'Place the phone between you.'}
@@ -68,10 +73,12 @@ export function FaceToFace(props: Props) {
             </> : active ? <>
                 <ListeningPulse />
                 <View style={styles.grow} />
+                {speakerSwitch}
                 <Action compact secondary label="End" icon="stop" accessibilityLabel="End conversation" onPress={() => void conversation.stop()} />
             </> : <>
                 <View style={styles.grow}><Action label="Start conversation" icon="mic-outline" onPress={() => void conversation.start()} /></View>
                 {conversation.entries.length > 0 && <IconButton label="Clear conversation" icon="trash-outline" onPress={conversation.clear} />}
+                {speakerSwitch}
             </>}
         </View>
         {half('self')}
