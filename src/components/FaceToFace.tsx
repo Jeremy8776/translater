@@ -28,7 +28,7 @@ const REQUEST_MS = 5000;
 /**
  * Face to face: the phone lies between two people. The far half is turned to the other person, the near
  * half faces you, and each reads like subtitles. The controls sit on the line between the halves, where
- * both can reach them, and that line leans towards whoever is talking. The half with the next sentence to
+ * both can reach them, and a chevron there points at whoever is talking. The half with the next sentence to
  * read grows. Lifting the phone shows only your half, upright; laying it down splits the screen again.
  */
 export function FaceToFace(props: Props) {
@@ -70,7 +70,7 @@ export function FaceToFace(props: Props) {
 
     return <View style={styles.root}>
         {flat && half('other')}
-        <View style={[styles.strip, speaking === 'other' && styles.towardsOther, speaking === 'self' && styles.towardsSelf]}>
+        <View style={styles.strip}>
             {conversation.error ? <>
                 <Text accessibilityRole="alert" numberOfLines={2} style={styles.error}>{conversation.error}</Text>
                 <Action compact secondary label="Settings" onPress={props.onSetup} />
@@ -91,11 +91,8 @@ export function FaceToFace(props: Props) {
 
 const createStyles = (t: AppTheme) => StyleSheet.create({
     root: { flex: 1 },
-    // The line between the halves: controls both people can reach, edged by hairlines that light on the talker's side.
-    strip: { minHeight: t.layout.touch + t.spacing.md, flexDirection: 'row', alignItems: 'center', gap: t.spacing.sm, paddingHorizontal: t.spacing.md, paddingVertical: t.spacing.xs,
-        borderTopWidth: 2, borderBottomWidth: 2, borderTopColor: t.colors.border, borderBottomColor: t.colors.border },
-    towardsOther: { borderTopColor: t.colors.counterpart },
-    towardsSelf: { borderBottomColor: t.colors.accent },
+    // The line between the halves: controls both people can reach, with no rules drawn. The chevron says who is talking.
+    strip: { minHeight: t.layout.touch + t.spacing.md, flexDirection: 'row', alignItems: 'center', gap: t.spacing.sm, paddingHorizontal: t.spacing.md, paddingVertical: t.spacing.xs },
     grow: { flex: 1 },
     caption: { fontSize: t.typography.sizes.small, color: t.colors.textSecondary },
     error: { flex: 1, fontSize: t.typography.sizes.small, color: t.colors.error, lineHeight: t.layout.lineHeight },

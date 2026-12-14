@@ -34,8 +34,8 @@ const DETAIL_MS = 6000;
 
 /**
  * One reader's half of Face to face, laid out from their edge: the sentence to read now, large and fitted
- * to the space, the one before it small above, then a strip along their edge with their own words as heard
- * and the two quick requests they can send. Tapping the sentence shows the words as spoken and plays it again.
+ * to the space, the one before it small above, then along their edge their own words as heard, with room
+ * for a few lines, and the two quick requests they can send. Tapping the sentence shows the words as spoken and plays it again.
  */
 export function FaceHalf(props: Props) {
     const { theme } = useAppTheme();
@@ -71,12 +71,12 @@ export function FaceHalf(props: Props) {
                 </>}
         </View>
         <View style={styles.edge}>
-            <Text numberOfLines={2} style={[styles.own, own.live && styles.ownLive]}>{own.text}</Text>
-            {props.active && REQUESTS.map(item => <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={facePhrase(item.label, props.language)}
+            {!!own.text && <Text numberOfLines={3} style={[styles.own, own.live && styles.ownLive]}>{own.text}</Text>}
+            {props.active && <View style={styles.chips}>{REQUESTS.map(item => <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={facePhrase(item.label, props.language)}
                 onPress={() => props.onRequest(item.id)} style={({ pressed }) => [styles.chip, pressed && styles.pressed]}>
                 <Ionicons name={item.icon} size={16} color={theme.colors.textSecondary} />
                 <Text numberOfLines={1} style={styles.chipText}>{facePhrase(item.label, props.language)}</Text>
-            </Pressable>)}
+            </Pressable>)}</View>}
         </View>
     </View>;
 }
@@ -96,9 +96,10 @@ const createStyles = (t: AppTheme) => {
         original: { fontSize: t.typography.sizes.body, lineHeight: t.layout.lineHeight, color: t.colors.textSecondary },
         request: { alignSelf: 'flex-start', backgroundColor: t.colors.counterpartSoft, borderRadius: t.borderRadius.md, paddingHorizontal: t.spacing.md, paddingVertical: t.spacing.sm },
         requestText: { fontSize: t.typography.sizes.h2, lineHeight: Math.round(t.typography.sizes.h2 * 1.35), color: t.colors.counterpart, fontWeight: t.typography.weight.medium },
-        // Along the reader's edge: their own words as heard, then the two requests they can send.
-        edge: { minHeight: t.layout.touch, flexDirection: 'row', alignItems: 'center', gap: t.spacing.sm, borderTopWidth: t.layout.stroke, borderColor: t.colors.border, paddingVertical: t.spacing.xs },
-        own: { flex: 1, fontSize: t.typography.sizes.small, lineHeight: t.typography.sizes.small + t.spacing.sm, color: t.colors.textSecondary },
+        // Along the reader's edge: their own words as heard on a full-width row, then the two requests they can send.
+        edge: { gap: t.spacing.sm, paddingTop: t.spacing.sm, paddingBottom: t.spacing.sm },
+        own: { fontSize: t.typography.sizes.body, lineHeight: t.layout.lineHeight, color: t.colors.textSecondary },
+        chips: { flexDirection: 'row', justifyContent: 'flex-end', gap: t.spacing.sm },
         ownLive: { color: t.colors.accent },
         chip: { minHeight: t.layout.touch, flexDirection: 'row', alignItems: 'center', gap: t.spacing.xs, paddingHorizontal: t.spacing.md, borderRadius: t.borderRadius.round, borderWidth: t.layout.stroke, borderColor: t.colors.border },
         chipText: { fontSize: t.typography.sizes.small, color: t.colors.textPrimary },
