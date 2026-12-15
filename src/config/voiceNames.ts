@@ -61,6 +61,8 @@ const MEASURED: Record<string, { name: string; gender: 'female' | 'male'; hz: nu
     'en-neural-lena': { name: 'Lena', gender: 'female', hz: 235 },
     'zh-neural-xiaolin': { name: '晓琳', gender: 'female', hz: 262 },
     'zh-neural-chaowen': { name: '超文', gender: 'male', hz: 175 },
+    // Jeremy's own voice (docs/VOICE_CLONING.md), measured from desktop renders of the exported model.
+    'zh-neural-jeremy': { name: 'Jeremy', gender: 'male', hz: 120 },
 };
 
 /**

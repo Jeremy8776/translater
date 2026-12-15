@@ -35,6 +35,10 @@ import org.json.JSONObject;
  * Models load on first use and stay loaded: the bilingual Matcha model and its vocoder take about 150 MB,
  * the Piper voice about 90 MB (docs/FLUID_INTERPRETATION.md, 8 December 2026). One worker thread does all
  * loading and synthesis, so models are never shared between threads and the main thread never waits.
+ *
+ * A file marked "local" in the manifest (Jeremy's own voice, 15/12/2026: about 130 MB more once loaded) is
+ * never downloaded and has no public address. It is copied over USB into the external voice-models folder,
+ * and its voice is offered only once its files are there at their pinned sizes.
  */
 final class NeuralVoices {
     interface Done { void result(boolean spoken); }
@@ -57,23 +61,19 @@ final class NeuralVoices {
     }
 
     /**
-     * Where the pack is, or null until every file is present at its pinned size. App storage first; the app's
-     * external files folder is also accepted so a build can be provisioned over USB. Hashes were checked on install.
+     * Where the pack is, or null until every downloaded file is present at its pinned size. App storage first;
+     * the app's external files folder is also accepted so a build can be provisioned over USB. Hashes were
+     * checked on install. Files marked "local" are not part of this check: see located().
      */
     private File root() {
         try {
-            JSONObject pack = manifest();
-            File external = context.getExternalFilesDir("voice-models");
-            File[] roots = { new File(context.getFilesDir(), "voice-models/" + pack.getString("id")),
-                external == null ? null : new File(external, pack.getString("id")) };
-            JSONArray files = pack.getJSONArray("files");
-            for (File root : roots) {
+            JSONArray files = manifest().getJSONArray("files");
+            for (File root : roots()) {
                 if (root == null) continue;
                 boolean complete = true;
                 for (int index = 0; index < files.length() && complete; index++) {
                     JSONObject entry = files.getJSONObject(index);
-                    File file = new File(root, entry.getString("name"));
-                    complete = file.isFile() && file.length() == entry.getLong("bytes");
+                    complete = entry.optBoolean("local", false) || present(new File(root, entry.getString("name")), entry);
                 }
                 if (complete) return root;
             }
@@ -81,15 +81,52 @@ final class NeuralVoices {
         return null;
     }
 
+    private File[] roots() throws Exception {
+        String id = manifest().getString("id");
+        File external = context.getExternalFilesDir("voice-models");
+        return new File[] { new File(context.getFilesDir(), "voice-models/" + id), external == null ? null : new File(external, id) };
+    }
+
+    private static boolean present(File file, JSONObject entry) throws Exception {
+        return file.isFile() && file.length() == entry.getLong("bytes");
+    }
+
+    /**
+     * A pack file's path: in the pack folder, or for a "local" file (a voice made from one person's
+     * recordings, never downloaded) in whichever folder holds it at its pinned size, usually the external
+     * one it was copied to over USB. Null when it is not there; a local file is checked by size only.
+     */
+    private String located(File root, String name) throws Exception {
+        JSONArray files = manifest().getJSONArray("files");
+        for (int index = 0; index < files.length(); index++) {
+            JSONObject entry = files.getJSONObject(index);
+            if (!name.equals(entry.getString("name"))) continue;
+            if (!entry.optBoolean("local", false)) return path(root, name);
+            for (File folder : roots()) if (folder != null && present(new File(folder, name), entry)) return path(folder, name);
+            return null;
+        }
+        throw new IllegalStateException("MANIFEST");
+    }
+
+    /** Whether every local file this voice's model needs is on the phone. */
+    private boolean available(File root, JSONObject voice) throws Exception {
+        JSONObject model = manifest().getJSONObject("models").getJSONObject(voice.getString("model"));
+        for (String key : new String[] { "model", "vocoder" }) {
+            if (model.has(key) && located(root, model.getString(key)) == null) return false;
+        }
+        return true;
+    }
+
     /** The installed neural voices for a language ("en", "zh"), or every one when language is null. */
     List<String> installed(String language) {
         List<String> ids = new ArrayList<>();
-        if (root() == null) return ids;
+        File root = root();
+        if (root == null) return ids;
         try {
             JSONArray voices = manifest().getJSONArray("voices");
             for (int index = 0; index < voices.length(); index++) {
                 JSONObject voice = voices.getJSONObject(index);
-                if (language == null || language.equals(voice.getString("language"))) ids.add(voice.getString("id"));
+                if ((language == null || language.equals(voice.getString("language"))) && available(root, voice)) ids.add(voice.getString("id"));
             }
         } catch (Exception ignored) { }
         return ids;
@@ -173,12 +210,14 @@ final class NeuralVoices {
         if (tts != null) return tts;
         JSONObject model = manifest().getJSONObject("models").getJSONObject(name);
         OfflineTtsConfig config = new OfflineTtsConfig();
-        String file = path(root, model.getString("model"));
+        String file = located(root, model.getString("model"));
+        String vocoder = model.has("vocoder") ? located(root, model.getString("vocoder")) : null;
+        if (file == null || (model.has("vocoder") && vocoder == null)) throw new IllegalStateException("Voice files not copied to the phone");
         String tokens = path(root, model.getString("tokens"));
         String lexicon = path(root, model.getString("lexicon"));
         if ("matcha".equals(model.getString("kind"))) {
             config.getModel().getMatcha().setAcousticModel(file);
-            config.getModel().getMatcha().setVocoder(path(root, model.getString("vocoder")));
+            config.getModel().getMatcha().setVocoder(vocoder);
             config.getModel().getMatcha().setTokens(tokens);
             config.getModel().getMatcha().setLexicon(lexicon);
         } else {

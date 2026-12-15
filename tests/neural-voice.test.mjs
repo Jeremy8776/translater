@@ -20,11 +20,29 @@ test('the neural voice manifest pins every file to an immutable address with a s
         names.add(file.name);
         assert.ok(Number.isInteger(file.bytes) && file.bytes > 0, `${file.name} has a size`);
         assert.match(file.sha256, /^[0-9a-f]{64}$/, `${file.name} has a SHA-256`);
+        if (file.local) {
+            // A voice made from one person's recordings is copied over USB, never fetched from anywhere.
+            assert.equal(file.url, undefined, `${file.name} is local, so it has no address`);
+            continue;
+        }
         // Hugging Face files are pinned to a commit; the vocoder is a GitHub release asset, fixed by its hash.
         assert.match(file.url, /^https:\/\/(huggingface\.co\/[^/]+\/[^/]+\/resolve\/[0-9a-f]{40}\/|github\.com\/k2-fsa\/sherpa-onnx\/releases\/download\/)/, `${file.name} is fetched over HTTPS from a pinned source`);
     }
-    const total = manifest.files.reduce((sum, file) => sum + file.bytes, 0);
+    const total = manifest.files.filter(file => !file.local).reduce((sum, file) => sum + file.bytes, 0);
     assert.ok(total > 190e6 && total < 215e6, 'Settings says "about 200 MB"');
+});
+
+test('local files are never downloaded and only a voice of its own uses them', () => {
+    const installer = readFileSync('native/recognition/RecognitionInstallerModule.java', 'utf8');
+    assert.match(installer, /optBoolean\("local", false\)\) continue;/, 'the installer skips local files');
+    const local = new Set(manifest.files.filter(file => file.local).map(file => file.name));
+    const shared = manifest.voices.filter(voice => {
+        const model = manifest.models[voice.model];
+        return [model.model, model.vocoder].some(name => local.has(name));
+    }).map(voice => voice.id);
+    assert.deepEqual(shared, ['zh-neural-jeremy'], 'the downloaded voices never wait on a USB copy');
+    const neural = readFileSync('native/speech/NeuralVoices.java', 'utf8');
+    assert.ok(neural.includes('available(root, voice)'), 'a voice is listed only once its local files are on the phone');
 });
 
 test('every voice names a model whose files are all in the pack', () => {

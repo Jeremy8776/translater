@@ -62,6 +62,9 @@ public final class RecognitionInstallerModule extends ReactContextBaseJavaModule
                 java.util.Map<String, String> urls = new java.util.HashMap<>();
                 for (int index = 0; index < files.length(); index++) {
                     JSONObject file = files.getJSONObject(index);
+                    // A local file (a voice made from one person's recordings) is never downloaded: it is copied
+                    // over USB, and NeuralVoices offers its voice only once it is there.
+                    if (file.optBoolean("local", false)) continue;
                     String name = file.getString("name");
                     // Each file may pin its own immutable address; otherwise it lives under the manifest base.
                     String url = file.optString("url", base + name);

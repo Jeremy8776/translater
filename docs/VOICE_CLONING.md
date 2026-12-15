@@ -172,3 +172,20 @@ Scripts in `scripts/voice_tune/` (header comments give the commands). Work files
   (先 xian1: 32 times, never before 洗). Rare syllables are where the voice slips.
 - Open: Jeremy and his partner judge likeness and tones. Then a row in `config/neural-voice.json` (needs his yes;
   the manifest also needs the new vocoder file).
+
+### Shipped to the phone, 15 December 2026
+
+- Jeremy: "Ship B now" (w4 step 1,000, comma joins fixed; rare-syllable lines left for later). Exported over
+  `.local/candidate-models/tts/matcha-jeremy-zh-24k/model-steps-3.onnx` (noise factor 0.2, voice tag "zh en-us").
+- `config/neural-voice.json`: voice `zh-neural-jeremy` (named Jeremy, 120 Hz measured), model `matcha-jeremy-zh`
+  with the shared zh-en tokens, lexicon and rule FSTs (byte-identical) and two files marked `"local": true`:
+  `matcha-jeremy-zh.onnx` and `vocos-24khz-jeremy.onnx` (about 130 MB). Local files have no address: the
+  installer skips them, and NeuralVoices lists the voice only once both are found at their pinned sizes,
+  in the pack folder or the external one. The downloaded voices never wait on them.
+- How the files reach the phone (USB, size-checked only):
+
+      adb push .local/candidate-models/tts/matcha-jeremy-zh-24k/model-steps-3.onnx /sdcard/Android/data/com.translater.app/files/voice-models/neural-voices-2026-12/matcha-jeremy-zh.onnx
+      adb push .local/candidate-models/tts/matcha-jeremy-zh-24k/vocos-24khz-jeremy.onnx /sdcard/Android/data/com.translater.app/files/voice-models/neural-voices-2026-12/vocos-24khz-jeremy.onnx
+
+  Done on the S24 on 15/12/2026. The voice needs a build with this change and the neural pack installed.
+- Later: training lines for rare syllables (991 of 2,060 tone syllables seen, 422 fewer than 10 times).
