@@ -163,6 +163,12 @@ Scripts in `scripts/voice_tune/` (header comments give the commands). Work files
   are cut (18 dropped). `train.py --init` continued w3 step 2,500 on them (run `w4`, lr 5e-5, 1,500 steps).
   Through sherpa, step 1,000: joins 140 to 200 ms with a smooth fade (Xiaolin about 250 ms), syllable error
   7.2% over 30 renders (approved model 16.9%, Xiaolin 2.8%), likeness 0.46 to 0.64.
-  Page: `.local/tts-samples/voice-tune/comma-fix-2026-12-15.html`.
+  Page: `.local/tts-samples/voice-tune/comma-fix-2026-12-15.html`. Jeremy: B better on lines 2 and 3, worse on
+  line 1. Over 10 renders B says 先洗手 as 洗洗手 9 times (approved model: right 5 times, but 马上就 garbled
+  every time). Training with the text encoder frozen (run `w5`) was worse (12 to 17%), so it was dropped.
+- Not a fault: token durations from this model are uneven (气 about 30 ms, 家 about 650 ms). The shipped
+  base model does the same and reads perfectly, so the encoder carries context across tokens.
+- Coverage: the training lines use 991 of the 2,060 tone-syllable tokens, 422 of them fewer than 10 times
+  (先 xian1: 32 times, never before 洗). Rare syllables are where the voice slips.
 - Open: Jeremy and his partner judge likeness and tones. Then a row in `config/neural-voice.json` (needs his yes;
   the manifest also needs the new vocoder file).
