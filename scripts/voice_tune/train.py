@@ -105,6 +105,11 @@ def render(model, tests: list[dict], vocoder, folder: Path, device: str, rate: i
         x = torch.tensor([test["ids"]], device=device)
         out = model.synthesise(x, torch.tensor([x.shape[1]], device=device), n_timesteps=3, temperature=0.667)
         sf.write(str(folder / f"{test['label']}.wav"), vocoder(out["mel"][0].cpu().numpy()), rate)
+    # synthesise() runs under inference_mode; a test line longer than any line seen so far rebuilds the
+    # rotary cos/sin cache as inference tensors, which training cannot backprop through (run w6, 15/12/2026).
+    for module in model.modules():
+        if hasattr(module, "cos_cached"):
+            module.cos_cached = module.sin_cached = None
     model.train()
 
 

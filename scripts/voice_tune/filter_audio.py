@@ -2,7 +2,7 @@
 
   .local/venv-tts/Scripts/python scripts/voice_tune/filter_audio.py --audio audio24-v2 --kept kept-v2.jsonl
 
-Reads .local/voice-tune/text/tokens.jsonl (line order = audio file number) and audio24/*.wav. SenseVoice
+Reads --tokens (default text/tokens.jsonl; line order = audio file number) and audio24/*.wav. SenseVoice
 reads each clip back; the text and the reading are compared as toneless pinyin syllables, so a homophone
 (坐 for 做) is not counted as a fault, a missing or extra sound is. Kept when the syllable error rate is at
 most 10%, the pace is 2.5 to 8 syllables a second, and sherpa gave at least one token. Writes kept.jsonl
@@ -40,11 +40,12 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--audio", default="audio24", help="Clip folder inside .local/voice-tune")
     parser.add_argument("--kept", default="kept.jsonl", help="Output file inside .local/voice-tune")
+    parser.add_argument("--tokens", default="text/tokens.jsonl", help="sherpa_tokens.py output inside .local/voice-tune")
     args = parser.parse_args()
     model = next(f for f in ASR.glob("*.onnx"))
     asr = sherpa_onnx.OfflineRecognizer.from_sense_voice(model=str(model), tokens=str(ASR / "tokens.txt"),
                                                          language="zh", use_itn=False, num_threads=8)
-    rows = [json.loads(line) for line in (WORK / "text" / "tokens.jsonl").read_text(encoding="utf-8").splitlines()]
+    rows = [json.loads(line) for line in (WORK / args.tokens).read_text(encoding="utf-8").splitlines()]
     kept, reasons, seconds = [], {"missing": 0, "no tokens": 0, "words": 0, "pace": 0}, 0.0
     for index, row in enumerate(rows):
         path = WORK / args.audio / f"{index:05d}.wav"

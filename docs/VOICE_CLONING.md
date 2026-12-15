@@ -189,3 +189,29 @@ Scripts in `scripts/voice_tune/` (header comments give the commands). Work files
 
   Done on the S24 on 15/12/2026. The voice needs a build with this change and the neural pack installed.
 - Later: training lines for rare syllables (991 of 2,060 tone syllables seen, 422 fewer than 10 times).
+
+### Rare-syllable lines, 15 December 2026 (run `w6`)
+
+- `pick_sentences.py --cover` (`syllable_cover.py`) picked 1,500 Tatoeba lines that bring rare tone syllables
+  towards 10 uses. Through sherpa's own IDs: 991 to 1,109 syllables used, under 10 uses from 422 to 206.
+  CosyVoice 3 (F2), filter, studio chain and piece cut as for v3: 1,339 lines kept (1.04 h), 1,760 rows.
+- `train.py --init exp-w4/step-01000.pt --lr 5e-5` on v3 pieces plus the new pieces (6,639 rows, 3.95 h),
+  2,000 steps. Held-out loss flat (1.90 to 2.00). Fixed in `train.py`: `synthesise()` runs under
+  inference_mode, so a long test line rebuilt the rotary cache as inference tensors and training crashed.
+- `measure_voice.py`, through sherpa-onnx (syllable error by SenseVoice, toneless):
+
+  | Voice | Bench 4 x 5 | 20 unseen rare lines x 3 | 先洗手 right of 10 |
+  |---|---|---|---|
+  | Shipped (w4 step 1,000) | 14.3% | 19.6% | 0 |
+  | w6 step 500 | 16.1% | 21.8% | 5 |
+  | w6 step 1,000 | 22.2% | 24.8% | 0 |
+  | w6 step 1,500 | 14.8% | 26.1% | 1 |
+  | w6 step 2,000 | 14.3% | 22.7% | 0 |
+  | Xiaolin (stock) | 4.8% | 2.3% | |
+
+  Likeness 0.55 to 0.60 for every fine-tuned row.
+- Finding: coverage is not the main cause. The shipped voice is wrong on 13.7% of syllables even on lines it
+  trained on (20 lines x 3), against about 1% in its training audio and 2.3% for Xiaolin. Rare syllables add
+  only about 6 points. Speaking slower (speed 0.85) did not help (17.7%). The loss is in the fine-tuned model
+  or its 3-step, noise-0.2 render path, not in the data.
+- Page: `.local/tts-samples/voice-tune/rare-syllables-2026-12-15.html` (A shipped, B w6 step 500).
