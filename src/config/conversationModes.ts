@@ -45,10 +45,19 @@ export interface ModePlan {
      * keeps the phone near instant and off the wearer's voice; the limit keeps a monologue moving.
      */
     breathWaitMs: number;
+    /**
+     * Speaker mode: how long the room must stay quiet after the voice detector's 0.3 s before a line plays.
+     * 0.3 s alone is shorter than a pause between sentences: the phone spoke in it and masked the next
+     * sentence (S24, 15/12/2026). 0 plays at the first quiet.
+     */
+    settleMs: number;
 }
 
 /** Speaker mode's longest wait for a breath, the limit quietGate.ts used in a room. */
 export const BREATH_WAIT_MS = 4000;
+
+/** Speaker mode's settle: with the detector's 0.3 s, about 1 s of silence before the phone speaks. */
+export const SETTLE_MS = 700;
 
 /** Speaker mode's microphone: hold to talk, or open mic (hands-free, the first language heard locks the direction). */
 export type SpeakerInput = 'hold' | 'open';
@@ -57,14 +66,14 @@ export function modePlan(view: ConversationView, selfLanguage: string, otherLang
     const codes = (languages: string[]) => languages.map(speechCode).filter(Boolean).join(',');
     if (view === 'listen') {
         // Headphones cannot mask the room for the microphone, so waiting for a gap would only delay the wearer.
-        return { direction: 'in', recogniser: speechCode(otherLanguage), expected: codes([otherLanguage]), voices: [selfLanguage], yieldsToRoom: false, holdToSpeak: false, speakerAlways: false, breathWaitMs: 0 };
+        return { direction: 'in', recogniser: speechCode(otherLanguage), expected: codes([otherLanguage]), voices: [selfLanguage], yieldsToRoom: false, holdToSpeak: false, speakerAlways: false, breathWaitMs: 0, settleMs: 0 };
     }
     if (view === 'speaker') {
         // The point is to speak as the wearer talks, so a ready line plays at the wearer's next breath, not
         // after the room has gone quiet. Holding to talk, each press may be in either language and its first phrase fixes its
         // direction; with an open mic, the first phrase fixes it for the conversation. Either way the opposite
         // language (the phone's own playback) is dropped.
-        return { direction: 'out', recogniser: '', expected: codes([selfLanguage, otherLanguage]), voices: [selfLanguage, otherLanguage], yieldsToRoom: false, holdToSpeak: speakerInput === 'hold', speakerAlways: true, breathWaitMs: BREATH_WAIT_MS };
+        return { direction: 'out', recogniser: '', expected: codes([selfLanguage, otherLanguage]), voices: [selfLanguage, otherLanguage], yieldsToRoom: false, holdToSpeak: speakerInput === 'hold', speakerAlways: true, breathWaitMs: BREATH_WAIT_MS, settleMs: SETTLE_MS };
     }
-    return { direction: 'both', recogniser: '', expected: codes([selfLanguage, otherLanguage]), voices: [selfLanguage, otherLanguage], yieldsToRoom: true, holdToSpeak: false, speakerAlways: false, breathWaitMs: 0 };
+    return { direction: 'both', recogniser: '', expected: codes([selfLanguage, otherLanguage]), voices: [selfLanguage, otherLanguage], yieldsToRoom: true, holdToSpeak: false, speakerAlways: false, breathWaitMs: 0, settleMs: 0 };
 }

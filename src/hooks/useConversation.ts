@@ -93,6 +93,8 @@ export function useConversation(options: ConversationOptions) {
     const cloudVoices = useRef(false);
     /** Whether the voice detector hears someone talking right now. */
     const roomSpeaking = useRef(false);
+    /** When the voice detector last reported quiet (Date.now ms); Speaker mode settles on it before playing. */
+    const quietSince = useRef(0);
     /** Face to face: someone talking over a translation stops it (services/roomYield.ts). */
     const bargeRef = useRef<BargeIn | null>(null);
     if (!bargeRef.current) bargeRef.current = new BargeIn(() => {
@@ -129,7 +131,7 @@ export function useConversation(options: ConversationOptions) {
         // Listen never waits: headphones cannot mask the room.
         // Speaker waits for the wearer's next breath, never dropping the line; see ModePlan.breathWaitMs.
         const gap = plan.yieldsToRoom ? await waitForQuiet(() => roomSpeaking.current, { maxWaitMs: YIELD_GRACE_MS })
-            : plan.breathWaitMs > 0 ? await waitForQuiet(() => roomSpeaking.current, { maxWaitMs: plan.breathWaitMs }) : 0;
+            : plan.breathWaitMs > 0 ? await waitForQuiet(() => roomSpeaking.current, { maxWaitMs: plan.breathWaitMs, settleMs: plan.settleMs, quietSince: () => quietSince.current }) : 0;
         if (plan.yieldsToRoom && roomSpeaking.current) {
             timingLog(`speech dropped after ${gap} ms: someone is talking, the caption stays`);
             timings.delete(job.id);
@@ -271,7 +273,7 @@ export function useConversation(options: ConversationOptions) {
             settingsLog(`display ${held ? 'held on for this session' : 'not held: the screen will sleep and stop listening'}`);
             if (mounted.current) setAwake(held);
         }),
-        onActivity: speaking => { roomSpeaking.current = speaking; bargeIn.activity(speaking); },
+        onActivity: speaking => { roomSpeaking.current = speaking; if (!speaking) quietSince.current = Date.now(); bargeIn.activity(speaking); },
         onListening: value => {
             if (value && optionsRef.current.view === 'listen') void service.holdsBackground().then(held => {
                 if (!held) return;
