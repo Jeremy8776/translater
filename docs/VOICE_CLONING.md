@@ -125,3 +125,25 @@ Scripts in `scripts/voice_tune/` (header comments give the commands). Work files
 - Not yet picked. On `.local/tts-samples/voice-tune/tone-fix-2026-12-14.html` Jeremy hears the room first in the step 2,000 row: Xiaolin (no training) sounds clean, every fine-tuned row sounds like an echoey room.
 - Step 2,000 was exported as a test of the export path to `.local/candidate-models/tts/matcha-jeremy-zh/model-steps-3.onnx` (75.4 MB) with the shipped tokens, lexicon and rule FSTs. PC speed with the 16 kHz Vocos vocoder: RTF 0.021 to 0.025 at 2 threads, 0.016 to 0.020 at 4.
 - Open: the room enters with the fine-tune, not with the vocoder (Xiaolin uses the same vocoder and sounds clean). DPDFNet on the output did not remove it. Next tests, one at a time: listen to the training audio (`echo-check` rows 3 to 6); render step 2,000 with more ODE steps (8, 16) to see if the blur is from 3 steps; a vocoder round trip of training-audio mels. Fix after the cause is confirmed, then pick, then a row in `config/neural-voice.json` (needs Jeremy's yes).
+
+### 24 kHz voice, 15 December 2026
+
+- Cause of the room and robotic sound: the 16 kHz phone path. Fine-tuned models copy their training audio closely,
+  and every off-the-shelf vocoder loses some of it. The fix is a 24 kHz Vocos (`charactr/vocos-mel-24khz`) fine-tuned
+  on his training audio (`train_vocoder.py`; held-out mel L1 0.143 stock, 0.118 at step 5,000), and Matcha
+  retrained on that vocoder's features (`features24.py`, `train.py --rate 24000`).
+- Training audio: the studio-chain audio (v3, `kept-v3.jsonl`). Jeremy: "L2 is more me".
+- The 80-band model is widened to 100 bands by frequency (new bands copy the old band at the same frequency; above
+  8 kHz the top band) and its durations start 1.5 times longer (93.75 frames a second). Held-out loss: 5.18 at the
+  start, 2.05 at step 2,000, 2.09 at 2,500, 2.14 at 3,000.
+- Screech: at noise scale 0.667 the output was 2 to 8 times too jumpy frame to frame and about 7 times too loud above
+  8 kHz. More ODE steps (10, 32) did not change it; lower noise did. At 0.2 it measures like the training audio,
+  and speaker likeness to his own recording on an unseen line rose from 0.41 to 0.54 (old 16 kHz voice 0.51).
+  Jeremy: "N2 fixes it" (`.local/tts-samples/voice-tune/screech-fix-2026-12-15.html`). The phone never sets noise
+  scale (sherpa-onnx default 1.0), so the export bakes in a factor of 0.2 (metadata `noise_factor`).
+- Export: `.local/candidate-models/tts/matcha-jeremy-zh-24k/` (Matcha step 2,500, 75.7 MB, sample_rate 24000;
+  `vocos-24khz-jeremy.onnx`, vocoder step 5,000, 54.2 MB, outputs mag, x, y as sherpa expects). sherpa-onnx 2.0.2
+  runs the pair. PC speed: RTF 0.023 to 0.027 at 2 threads, 0.015 to 0.019 at 4 (Xiaolin 0.020 to 0.023 at 2).
+  His voice speaks about 1.5 times as long as Xiaolin for the same line, as the training audio does.
+- Open: Jeremy and his partner judge likeness and tones. Then a row in `config/neural-voice.json` (needs his yes;
+  the manifest also needs the new vocoder file).

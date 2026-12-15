@@ -5,7 +5,9 @@
 
 Same wrapper, inputs, opset and dummy length as icefall's baker_zh export_onnx.py, and the shipped file's
 metadata copied over (use_eos_bos, sample_rate 16000, or 24000 for a 100-band model, pad_id 0), so sherpa-onnx treats it exactly like the
-shipped voice. tokens.txt, lexicon.txt and the rule FSTs are copied beside it unchanged.
+shipped voice. Optional third argument: a factor baked into noise_scale. The phone never sets noise_scale, so
+sherpa-onnx's default 1.0 applies; the 24 kHz voice screeches at 0.667 and up, while 0.2 measures like the training audio (15/12/2026), so it is
+exported with 0.2, and 1.0 from the phone becomes 0.2 inside the model. tokens.txt, lexicon.txt and the rule FSTs are copied beside it unchanged.
 """
 import shutil
 import sys
@@ -21,22 +23,24 @@ import matcha_kit as kit  # noqa: E402
 
 
 class Wrapper(torch.nn.Module):
-    def __init__(self, model, steps: int = 3):
+    def __init__(self, model, steps: int = 3, noise_factor: float = 1.0):
         super().__init__()
-        self.model, self.steps = model, steps
+        self.model, self.steps, self.noise_factor = model, steps, noise_factor
 
     def forward(self, x, x_lengths, noise_scale, length_scale):
-        return self.model.synthesise(x=x, x_lengths=x_lengths, n_timesteps=self.steps, temperature=noise_scale,
+        return self.model.synthesise(x=x, x_lengths=x_lengths, n_timesteps=self.steps,
+                                     temperature=noise_scale * self.noise_factor,
                                      length_scale=length_scale)["mel"]
 
 
 @torch.inference_mode()
 def main() -> None:
     checkpoint, target = Path(sys.argv[1]), Path(sys.argv[2])
+    noise_factor = float(sys.argv[3]) if len(sys.argv) > 3 else 1.0
     target.parent.mkdir(parents=True, exist_ok=True)
     model = kit.load_model(checkpoint, "cpu").eval()
     x = torch.ones(1, 1000, dtype=torch.int64)
-    torch.onnx.export(Wrapper(model), (x, torch.tensor([1000]), torch.tensor([1.0]), torch.tensor([1.0])),
+    torch.onnx.export(Wrapper(model, noise_factor=noise_factor), (x, torch.tensor([1000]), torch.tensor([1.0]), torch.tensor([1.0])),
                       str(target), opset_version=14, dynamo=False,
                       input_names=["x", "x_length", "noise_scale", "length_scale"], output_names=["mel"],
                       dynamic_axes={"x": {0: "N", 1: "L"}, "x_length": {0: "N"}, "mel": {0: "N", 2: "L"}})
@@ -45,6 +49,8 @@ def main() -> None:
     meta = dict(meta, model_author="dengcunqin, fine-tuned to Jeremy's voice", voice="zh jeremy")
     if model.n_feats == features24.N_MELS:  # 24 kHz mode: pairs with the 24 kHz Vocos (export_vocoder.py)
         meta["sample_rate"] = features24.RATE
+    if noise_factor != 1.0:
+        meta["noise_factor"] = noise_factor
     graph = onnx.load(str(target))
     del graph.metadata_props[:]
     for key, value in meta.items():

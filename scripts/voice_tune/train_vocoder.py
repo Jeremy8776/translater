@@ -8,7 +8,7 @@ against the training audio, 14/12/2026. A vocoder adapted to one speaker rebuild
 Same losses as the Vocos recipe (vocos.experiment.VocosExp): multi-period and multi-resolution
 discriminators, feature matching, mel L1 x 45. The released checkpoint has no discriminators, so they
 start fresh: the first --disc-warmup steps train only them (generator frozen) so their first gradients
-are not noise. Plain loop, no Lightning.
+are not noise. Plain loop, no Lightning. --init continues from a saved generator (there is no full resume).
 
 Every --save-every steps: generator weights in .local/voice-tune/vocoder/step-NNNNN.pt, held-out mel L1,
 and round trips of the held-out clips in .local/tts-samples/voice-tune/vocoder/step-NNNNN/.
@@ -94,6 +94,8 @@ def main() -> None:
     parser.add_argument("--seconds", type=float, default=1.0)
     parser.add_argument("--lr-gen", type=float, default=5e-5)
     parser.add_argument("--lr-disc", type=float, default=2e-4)
+    parser.add_argument("--init", default="", help="Start from an earlier step-NNNNN.pt (generator only; the "
+                        "discriminators restart, so the warm-up runs again). Step numbers continue from it.")
     args = parser.parse_args()
 
     device = "cuda"
@@ -106,15 +108,17 @@ def main() -> None:
     (WORK / "vocoder" / "held.jsonl").write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in held_rows), encoding="utf-8")
     print(f"{len(train)} training clips, {len(held)} held out", flush=True)
 
-    gen = load_vocos().to(device).train()
+    init = Path(args.init) if args.init else None
+    first = int(init.stem.split("-")[1]) if init else 0
+    gen = load_vocos(init).to(device).train()
     mpd, mrd = MultiPeriodDiscriminator().to(device), MultiResolutionDiscriminator().to(device)
     opt_g = torch.optim.AdamW(gen.parameters(), lr=args.lr_gen, betas=(0.8, 0.9))
     opt_d = torch.optim.AdamW(list(mpd.parameters()) + list(mrd.parameters()), lr=args.lr_disc, betas=(0.8, 0.9))
     d_loss, g_loss, fm_loss = DiscriminatorLoss(), GeneratorLoss(), FeatureMatchingLoss()
     mel_loss = MelSpecReconstructionLoss(sample_rate=RATE).to(device)
 
-    print(f"step 0: held-out mel L1 {evaluate(gen, held, mel_loss, SAMPLES / 'step-00000', device):.4f}", flush=True)
-    for step in range(1, args.steps + 1):
+    print(f"step {first}: held-out mel L1 {evaluate(gen, held, mel_loss, None, device):.4f}", flush=True)
+    for step in range(first + 1, args.steps + 1):
         x = batch(train, args.batch, args.seconds, rng).to(device)
         y = synth(gen, x)[..., : x.shape[-1]]
 
@@ -127,7 +131,7 @@ def main() -> None:
         loss_d.backward()
         opt_d.step()
 
-        if step > args.disc_warmup:
+        if step > first + args.disc_warmup:
             _, gs_p, fr_p, fg_p = mpd(y=x, y_hat=y)
             _, gs_r, fr_r, fg_r = mrd(y=x, y_hat=y)
             gp, gp_l = g_loss(gs_p)
