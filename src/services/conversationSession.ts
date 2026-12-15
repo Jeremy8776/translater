@@ -321,9 +321,10 @@ export class ConversationSession {
         const stitchMs = this.config.stitchMs ?? 0;
         const now = this.deps.now();
         const open = this.open;
-        // Holding to speak, pieces join until a sentence ends or the press does, and that sentence is spoken as
-        // soon as it is translated, even while the button is still down. Speaking every comma piece translated
-        // "two croissants," with nothing around it; waiting for the release made a long order slow to arrive.
+        // Holding to speak, pieces join until a sentence ends or the press does, and that sentence is translated
+        // and shown at once. Its audio waits for the release (useConversation's speak): speaking while the button
+        // was down masked the wearer's next sentence (S24, 15/12/2026). Speaking every comma piece translated
+        // "two croissants," with nothing around it.
         const pressed = this.config.speakOnly === true && this.config.pushToTalk === true;
         const closesLine = pressed && (endsPress(this.holds, this.activeSpan) || endsSentence(text));
         const released = pressed && this.holds[this.holds.length - 1]?.to != null;

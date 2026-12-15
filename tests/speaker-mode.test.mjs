@@ -178,7 +178,7 @@ function scheduled(extra) {
     return { session, spoken, requests, piece, advance, at: () => clock };
 }
 
-test('holding to speak: an order cut into pieces is spoken a sentence at a time, while still held', async () => {
+test('holding to speak: an order cut into pieces is queued a sentence at a time while held (audio waits for the release in useConversation)', async () => {
     const h = scheduled({ pushToTalk: true });
     h.session.hold(true);
     await h.advance(2000);
@@ -188,7 +188,7 @@ test('holding to speak: an order cut into pieces is spoken a sentence at a time,
     assert.deepEqual(h.spoken, [], 'a sentence still going is not said in pieces');
     await h.advance(2000);
     await h.piece('and a bottle of water.');
-    assert.deepEqual(h.spoken, ['[CHINESE] Can I get a large latte, two croissants, and a bottle of water.'], 'said as soon as the sentence ends');
+    assert.deepEqual(h.spoken, ['[CHINESE] Can I get a large latte, two croissants, and a bottle of water.'], 'queued as soon as the sentence ends');
     await h.advance(1500);
     await h.piece('Do you have oat milk');
     const releasedAt = h.at();

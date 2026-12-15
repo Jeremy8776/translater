@@ -47,6 +47,12 @@ export interface ModePlan {
     breathWaitMs: number;
 }
 
+/**
+ * Hold to talk: the longest a ready line waits for the button to be let go. Only a safety limit: a press is
+ * the wearer's turn, so nothing plays while it lasts (Jeremy's choice, 15/12/2026).
+ */
+export const HELD_PLAYBACK_LIMIT_MS = 60000;
+
 /** Speaker mode's longest wait for a breath, the limit quietGate.ts used in a room. */
 export const BREATH_WAIT_MS = 4000;
 

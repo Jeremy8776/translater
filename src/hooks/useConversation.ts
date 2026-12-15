@@ -19,7 +19,7 @@ import { DEFAULT_MICROPHONE_PROCESSING, MicrophoneProcessing } from '../config/m
 import { SpeechJob } from '../services/outputRouter';
 import { ScreenAwake } from '../services/screenAwake';
 import { languageCode } from '../config/languages';
-import { ConversationView, modePlan, SpeakerInput } from '../config/conversationModes';
+import { ConversationView, HELD_PLAYBACK_LIMIT_MS, modePlan, SpeakerInput } from '../config/conversationModes';
 import { RoomLevel } from '../services/roomLevel';
 import { SpeakerVerifier } from '../services/speakerVerification';
 import { SpeakerProfileService } from '../services/speakerProfileService';
@@ -119,11 +119,15 @@ export function useConversation(options: ConversationOptions) {
         // A test recording stands in for the room; speaking would put sound in the room it replaces.
         // Listen plays only in headphones (never the room), so a test recording still exercises its speech and voices.
         const listen = optionsRef.current.view === 'listen';
-        const plan = modePlan(optionsRef.current.view, optionsRef.current.selfLanguage, optionsRef.current.otherLanguage);
+        const plan = modePlan(optionsRef.current.view, optionsRef.current.selfLanguage, optionsRef.current.otherLanguage, optionsRef.current.speakerInput);
         if (processingRef.current === 'file' && !listen) { timingLog('speech skipped for test input'); timings.delete(job.id); return false; }
         // With the phone speaker switched off, the other person reads the translation on screen instead.
         if (job.destination === 'speaker' && optionsRef.current.speakerAllowed === false && !plan.speakerAlways) { timingLog('speech kept on screen, speaker off'); timings.delete(job.id); return false; }
         const began = Date.now();
+        // Hold to talk: silent while the button is down. Speaking there masked the wearer's next sentence and
+        // the phone heard its own voice (S24, 15/12/2026); the line shows on screen and plays at the release.
+        const held = plan.holdToSpeak && optionsRef.current.view === 'speaker'
+            ? await waitForQuiet(() => heldRef.current, { maxWaitMs: HELD_PLAYBACK_LIMIT_MS }) : 0;
         // Face to face gives way to people: a line ready while someone talks gets one breath, then is dropped.
         // They have read it on screen already; queuing it (up to 1.5 s before 14/12/2026) played it over their reply.
         // Listen never waits: headphones cannot mask the room.
@@ -147,7 +151,7 @@ export function useConversation(options: ConversationOptions) {
         try { route = await OfflineSpeechService.speak(job.text, job.language, destination, job.rate ?? 1, voices, cloudVoices.current); }
         finally {
             if (yields) bargeIn.end();
-            timingLog(`speech for ${destination} waited ${translated === undefined ? '?' : began - translated} ms, gap ${gap} ms, played ${Date.now() - began - gap} ms via ${route ?? 'unreported route'}`);
+            timingLog(`speech for ${destination} waited ${translated === undefined ? '?' : began - translated} ms, held ${held} ms, gap ${gap} ms, played ${Date.now() - began - held - gap} ms via ${route ?? 'unreported route'}`);
             timings.delete(job.id);
         }
         return route !== 'no headphones';
