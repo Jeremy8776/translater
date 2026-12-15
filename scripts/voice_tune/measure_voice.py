@@ -10,6 +10,9 @@ For every line, --renders draws (the noise differs per call, so one draw proves 
 Lines default to the bench lines (text/test-tokens.jsonl). Prints one row per line and a total; --save keeps
 the first render of each line as DIR/NN.wav for a listening page. Rendering a line stands alone, so the 先洗手
 check is just --lines with that line, --renders 10 and --show.
+
+--wavs DIR scores renders made elsewhere (diagnose_voice.py: DIR/NN-R.wav) instead of rendering; model is then
+ignored and may be given as any path.
 """
 import argparse
 import json
@@ -74,13 +77,14 @@ def main() -> None:
     parser.add_argument("--save", type=Path, default=None)
     parser.add_argument("--speed", type=float, default=1.0)
     parser.add_argument("--show", action="store_true", help="Print what SenseVoice heard in every render")
+    parser.add_argument("--wavs", type=Path, default=None, help="Score DIR/NN-R.wav instead of rendering")
     args = parser.parse_args()
     vocoder = args.vocoder or args.model / "vocos-24khz-jeremy.onnx"
     if args.lines:
         texts = [t.strip() for t in args.lines.read_text(encoding="utf-8").splitlines() if t.strip()]
     else:
         texts = [json.loads(t)["text"] for t in (WORK / "text" / "test-tokens.jsonl").read_text(encoding="utf-8").splitlines()]
-    tts = build(args.model, vocoder)
+    tts = None if args.wavs else build(args.model, vocoder)
     asr = sherpa_onnx.OfflineRecognizer.from_sense_voice(model=str(next(ASR.glob("*.onnx"))), tokens=str(ASR / "tokens.txt"),
                                                          language="zh", use_itn=False, num_threads=8)
     extractor = sherpa_onnx.SpeakerEmbeddingExtractor(sherpa_onnx.SpeakerEmbeddingExtractorConfig(model=str(SPEAKER), num_threads=4))
@@ -93,20 +97,23 @@ def main() -> None:
         want = syllables(text)
         line_errors, line_likes, joins, heard_first = 0, [], [], ""
         for draw in range(args.renders):
-            made = tts.generate(text, sid=0, speed=args.speed)
-            audio = np.array(made.samples, dtype=np.float32)
+            if args.wavs:
+                audio, rate = sf.read(str(args.wavs / f"{number:02d}-{draw}.wav"), dtype="float32")
+            else:
+                made = tts.generate(text, sid=0, speed=args.speed)
+                audio, rate = np.array(made.samples, dtype=np.float32), made.sample_rate
             if args.save and draw == 0:
-                sf.write(str(args.save / f"{number:02d}.wav"), audio, made.sample_rate)
+                sf.write(str(args.save / f"{number:02d}.wav"), audio, rate)
             stream = asr.create_stream()
-            stream.accept_waveform(made.sample_rate, audio)
+            stream.accept_waveform(rate, audio)
             asr.decode_stream(stream)
             heard = stream.result.text.strip()
             heard_first = heard_first or heard
             if args.show:
                 print(f"    {draw}: {heard}", flush=True)
             line_errors += edit_distance(want, syllables(heard))
-            line_likes.append(float(embed(extractor, audio, made.sample_rate) @ own))
-            joins.extend(gaps(audio, made.sample_rate))
+            line_likes.append(float(embed(extractor, audio, rate) @ own))
+            joins.extend(gaps(audio, rate))
         errors += line_errors
         wanted += len(want) * args.renders
         likes.extend(line_likes)

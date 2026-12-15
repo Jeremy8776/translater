@@ -216,3 +216,56 @@ Scripts in `scripts/voice_tune/` (header comments give the commands). Work files
   or its 3-step, noise-0.2 render path, not in the data.
 - Page: `.local/tts-samples/voice-tune/rare-syllables-2026-12-15.html` (A shipped, B w6 step 500).
   Jeremy: "Keep A". The shipped voice stays; w6 is not exported.
+
+### Why the voice loses syllables, 15 December 2026
+
+- Question: the shipped voice misses 13.7% of syllables on its own training lines (training audio about 1%,
+  Xiaolin 2.3%). Tool: `diagnose_voice.py` renders training lines in torch, piece by piece as sherpa speaks
+  them, with one setting changed at a time; `measure_voice.py --wavs` scores the renders. 20 lines
+  (`seen-test.txt`) x 3 renders, syllable error by SenseVoice.
+
+  | Case (shipped checkpoint, w4 step 1,000) | Error |
+  |---|---|
+  | Training audio | 1.1% |
+  | Training audio through the 24 kHz vocoder (round trip) | 1.5% |
+  | As shipped: 3 steps, noise 0.2 (torch; sherpa gives 13.7 to 14.9%) | 14.1% |
+  | 8 steps / 16 steps | 12.7% / 12.8% |
+  | Noise 0 / 0.1 / 0.3 | 14.9% / 14.6% / 13.7% |
+  | Durations from the training audio (MAS) instead of predicted | 13.8% |
+  | Stock base model, same torch path (16 kHz vocoder) | 1.0% |
+
+- Ruled out: the vocoder, ODE steps, the noise factor and the duration predictor. With the true durations the
+  decoder still blurs the same syllables in every draw (汤姆 heard as 当木 or 他们, 学习 as 习). The loss is in
+  what the fine-tuned model has learned to say.
+- Cause: under-training, made worse by the 24 kHz widening. Error falls with training steps in every run:
+
+  | Run | Step 500 | 1,000 | 1,500 | 2,000 | 2,500 | 3,000 |
+  |---|---|---|---|---|---|---|
+  | v3, 16 kHz, same audio, from the stock model | 17.7% | 14.4% | 11.1% | 7.6% | 5.1% | 5.1% |
+  | w3, 24 kHz, widened to 100 bands | | 26.0% | | | 19.0% | 13.3% |
+
+  The widened model starts further back (held-out loss 5.18 against 4.41) and learns slower. The voice was
+  picked by held-out loss, which stopped moving near step 2,000 while intelligibility was still improving,
+  so it shipped after 3,500 steps in all (w3 2,500 plus w4 1,000). Piece training (w4, continued as w7 for
+  6,000 steps) then stalled at 11 to 19%, jumping between checkpoints with no trend (constant learning rate).
+  Pieces are harder for every model: lines sherpa speaks in pieces err 15 to 22%, whole lines 6 to 12%.
+- The widening also costs generalisation. On 20 unseen rare lines (`rare-test.txt`, through sherpa): 16 kHz v3
+  step 3,000 10.1%, every 24 kHz model 15 to 19%.
+- Best fix found (run `w8`, then `w9`): w3 step 3,000 continued on whole lines for 4,000 steps (w8, 8.8%),
+  then on whole lines plus pieces (`kept-v3-mixed.jsonl`) for 6,000 steps (w9), and the weights of w9 steps
+  3,000 to 6,000 averaged (`exp-w9/avg-3000-6000.pt`; a single checkpoint is 10.3 to 12.9%). Exported with
+  8 steps (`export_onnx.py` takes steps as a fourth argument). Through sherpa-onnx:
+
+  | Voice | Seen 20 x 3 | Rare unseen 20 x 3 | Bench 4 x 5 | Page lines 7 x 3 | RTF, 2 threads |
+  |---|---|---|---|---|---|
+  | Shipped | 14.9% | 19.0% | 15.2% | 18.0% | 0.026 |
+  | w9 average, 3 steps | 8.5% | 16.1% | 19.1% | | |
+  | w9 average, 8 steps | 6.7% | 15.1% | 15.2% | 15.7% | 0.051 |
+
+  Likeness unchanged (0.59 to 0.61). Most of the gain is on lines it trained on; on unseen lines it is 3 to 4
+  points. Not a full fix: a 24 kHz voice that reads like the 16 kHz one needs a start that is not widened
+  (for example a 100-band base model), not more steps.
+- Candidate: `.local/candidate-models/tts/matcha-jeremy-zh-24k-w9avg-s8/` (model-steps-3.onnx with 8 steps
+  baked in, plus the same vocoder). Page: `.local/tts-samples/voice-tune/clearer-words-2026-12-15.html`
+  (A shipped, B candidate, unseen lines). Line 7 of B has gaps of 40 to 190 ms with no comma; listen for it.
+  Nothing pushed to the phone; that needs Jeremy's yes.
