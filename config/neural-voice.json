@@ -11,7 +11,7 @@
     {"name": "lexicon-us-en.txt", "bytes": 5956885, "sha256": "7daaab53a181be9885b853a8582bf1838186317e5dadacbcef9c426d6fa0da14", "url": "https://huggingface.co/csukuangfj/kokoro-int8-multi-lang-v1_1/resolve/1355334be009ccce397060ee639a874137a128fa/lexicon-us-en.txt"},
     {"name": "chaowen.onnx", "bytes": 63222141, "sha256": "1cb646ea826a6ee73e329ea06319fb8d459da8a35be6c1ba30210387deb3bc55", "url": "https://huggingface.co/csukuangfj2/vits-piper-zh_CN-chaowen-medium/resolve/430ecaf3f99385508293860c1ae883a4120c71af/zh_CN-chaowen-medium.onnx"},
     {"name": "chaowen-tokens.txt", "bytes": 485, "sha256": "e9e6d2838a2676749adbf0376c4cf3c3cd28eb27ed953dcc2adcab8db3c33ba7", "url": "https://huggingface.co/csukuangfj2/vits-piper-zh_CN-chaowen-medium/resolve/430ecaf3f99385508293860c1ae883a4120c71af/tokens.txt"},
-    {"name": "matcha-jeremy-zh.onnx", "bytes": 75743863, "sha256": "2408d7bf8b270bf0826ccdc74db4c38640c1ed8383569fdb53fd622e845ecc3a", "local": true},
+    {"name": "matcha-jeremy-zh.onnx", "bytes": 76859593, "sha256": "8ed9d69a434ff4ea04b33408b8838d4773b50090343e2bb180f40104c08ead9f", "local": true},
     {"name": "vocos-24khz-jeremy.onnx", "bytes": 54156304, "sha256": "8174ee597e84f1affbe0267ab12a398f144e2d0ee9883073954ad6ec7dbac0fd", "local": true},
     {"name": "chaowen-lexicon.txt", "bytes": 2064505, "sha256": "003e76f89fec389ec109b557f47cc315a1ac31a99091f0cc9d15949f9024416b", "url": "https://huggingface.co/csukuangfj2/vits-piper-zh_CN-chaowen-medium/resolve/430ecaf3f99385508293860c1ae883a4120c71af/lexicon.txt"}
   ],
