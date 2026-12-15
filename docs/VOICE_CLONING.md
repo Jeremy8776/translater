@@ -215,3 +215,4 @@ Scripts in `scripts/voice_tune/` (header comments give the commands). Work files
   only about 6 points. Speaking slower (speed 0.85) did not help (17.7%). The loss is in the fine-tuned model
   or its 3-step, noise-0.2 render path, not in the data.
 - Page: `.local/tts-samples/voice-tune/rare-syllables-2026-12-15.html` (A shipped, B w6 step 500).
+  Jeremy: "Keep A". The shipped voice stays; w6 is not exported.
