@@ -14,7 +14,8 @@ the shipped one, mel_mean and mel_std recomputed from the training mels, samples
 
 Every --save-every steps: a checkpoint in .local/voice-tune/exp, held-out loss, and the bench lines
 rendered through the phone's vocoder into .local/tts-samples/voice-tune/step-NNNNN, to choose by ear.
-Resumable with --resume (the newest checkpoint).
+Resumable with --resume (the newest checkpoint). --init continues from another run's checkpoint instead
+of the shipped one, keeping its statistics (split_pieces.py, 15/12/2026).
 """
 import argparse
 import json
@@ -117,6 +118,7 @@ def main() -> None:
     parser.add_argument("--vocoder", default="", help="24 kHz only: train_vocoder.py checkpoint for samples")
     parser.add_argument("--lr", type=float, default=1e-4)
     parser.add_argument("--resume", action="store_true")
+    parser.add_argument("--init", default="", help="Start from this checkpoint (its width, mel_mean and mel_std)")
     parser.add_argument("--kept", default="kept.jsonl", help="Kept lines inside .local/voice-tune")
     parser.add_argument("--name", default="", help="Run name: checkpoints in exp-NAME, samples in NAME-step-N")
     args = parser.parse_args()
@@ -141,7 +143,10 @@ def main() -> None:
     exp.mkdir(parents=True, exist_ok=True)
     start = 0
     saved = sorted(exp.glob("step-*.pt"))
-    if args.resume and saved:
+    if args.init and not (args.resume and saved):
+        model = kit.load_model(Path(args.init), device)
+        state = None
+    elif args.resume and saved:
         model = kit.load_model(saved[-1], device)
         state = torch.load(str(saved[-1]), map_location="cpu", weights_only=False)
         start = state["step"]

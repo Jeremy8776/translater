@@ -154,5 +154,15 @@ Scripts in `scripts/voice_tune/` (header comments give the commands). Work files
   1). Speaker likeness to his own clip 0.50 to 0.60 (training audio 0.60 to 0.68, Xiaolin 0.05 to 0.10). Same
   length as Xiaolin. PC speed: RTF 0.029 to 0.035 at 2 threads, 0.027 to 0.030 at 4.
 - Listening page: `.local/tts-samples/voice-tune/pick-24k-2026-12-15.html` (bench lines, his voice and Xiaolin).
+  Jeremy: yes, but "a weird lag glitch" on the second line.
+- Comma glitch: sherpa-onnx splits some lines at punctuation and speaks each piece on its own; the voice
+  trained on whole lines gave a cut about 100 ms of pause with the fade clipped (about 400 ms inside a whole
+  line), and the next piece began with a little noise. Fix: `sherpa_tokens.py` now also writes each line's
+  pieces; `split_pieces.py` cuts the training audio at the same places by alignment (MAS with the w3 model),
+  each piece keeping at most 300 ms of its pause and starting with 120 ms of silence. 1,073 of 3,774 lines
+  are cut (18 dropped). `train.py --init` continued w3 step 2,500 on them (run `w4`, lr 5e-5, 1,500 steps).
+  Through sherpa, step 1,000: joins 140 to 200 ms with a smooth fade (Xiaolin about 250 ms), syllable error
+  7.2% over 30 renders (approved model 16.9%, Xiaolin 2.8%), likeness 0.46 to 0.64.
+  Page: `.local/tts-samples/voice-tune/comma-fix-2026-12-15.html`.
 - Open: Jeremy and his partner judge likeness and tones. Then a row in `config/neural-voice.json` (needs his yes;
   the manifest also needs the new vocoder file).

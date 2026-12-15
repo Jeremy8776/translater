@@ -6,7 +6,7 @@ punctuation rules. Each line may come out as several chunks (sherpa splits at pu
 joined, and the count is kept so lines the phone would split can be told apart.
 
   .local/venv-tts/Scripts/python scripts/voice_tune/sherpa_tokens.py lines.txt tokens.jsonl
-Input: one line of text per row. Output: one JSON object per row: {"text", "ids", "chunks"}.
+Input: one line of text per row. Output: one JSON object per row: {"text", "ids", "chunks", "pieces"} (pieces: the IDs of each chunk).
 """
 import json
 import os
@@ -59,7 +59,7 @@ def main() -> None:
         for text, block in zip(lines, blocks):
             chunks = [[int(v) for v in found.split(",") if v.strip()] for found in FINAL.findall(block)]
             ids = [value for chunk in chunks for value in chunk]
-            out.write(json.dumps({"text": text, "ids": ids, "chunks": len(chunks)}, ensure_ascii=False) + "\n")
+            out.write(json.dumps({"text": text, "ids": ids, "chunks": len(chunks), "pieces": chunks}, ensure_ascii=False) + "\n")
     print(f"{len(lines)} lines -> {target}")
 
 
