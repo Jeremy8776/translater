@@ -46,7 +46,10 @@ def main() -> None:
                       dynamic_axes={"x": {0: "N", 1: "L"}, "x_length": {0: "N"}, "mel": {0: "N", 2: "L"}})
     meta = ort.InferenceSession(str(kit.SHIPPED / "model-steps-3.onnx"), providers=["CPUExecutionProvider"]) \
         .get_modelmeta().custom_metadata_map
-    meta = dict(meta, model_author="dengcunqin, fine-tuned to Jeremy's voice", voice="zh jeremy")
+    # Keep the shipped voice tag ("zh en-us"): sherpa-onnx 2.0.2 reads it to pick the zh-en text frontend.
+    # Any other tag makes it put a blank (0) between every token, which this model never trained on:
+    # speech comes out stretched and garbled (15/12/2026). Only the author line names Jeremy.
+    meta = dict(meta, model_author="dengcunqin, fine-tuned to Jeremy's voice")
     if model.n_feats == features24.N_MELS:  # 24 kHz mode: pairs with the 24 kHz Vocos (export_vocoder.py)
         meta["sample_rate"] = features24.RATE
     if noise_factor != 1.0:

@@ -143,7 +143,16 @@ Scripts in `scripts/voice_tune/` (header comments give the commands). Work files
   scale (sherpa-onnx default 1.0), so the export bakes in a factor of 0.2 (metadata `noise_factor`).
 - Export: `.local/candidate-models/tts/matcha-jeremy-zh-24k/` (Matcha step 2,500, 75.7 MB, sample_rate 24000;
   `vocos-24khz-jeremy.onnx`, vocoder step 5,000, 54.2 MB, outputs mag, x, y as sherpa expects). sherpa-onnx 2.0.2
-  runs the pair. PC speed: RTF 0.023 to 0.027 at 2 threads, 0.015 to 0.019 at 4 (Xiaolin 0.020 to 0.023 at 2).
-  His voice speaks about 1.5 times as long as Xiaolin for the same line, as the training audio does.
+  runs the pair.
+- Export bug, fixed 15/12/2026: the export renamed the model's voice tag to "zh jeremy". sherpa-onnx 2.0.2 reads
+  that tag to pick its text frontend; with any tag other than "zh en-us" it puts a blank between every token,
+  which the fine-tune never trained on. The phone path came out stretched (about 1.3 times) and garbled
+  (SenseVoice: "来愣来来了灯都做得下更吧"), while torch and plain onnxruntime on the same IDs were fine (mel
+  difference under 0.001). `export_onnx.py` now keeps the shipped tag; both exported models were patched in
+  place. The old 16 kHz export (`matcha-jeremy-zh`) had the same bug; Jeremy only heard torch renders of it.
+- After the fix, through sherpa-onnx: SenseVoice reads the bench lines with 1 to 3 syllable slips (Xiaolin 0 to
+  1). Speaker likeness to his own clip 0.50 to 0.60 (training audio 0.60 to 0.68, Xiaolin 0.05 to 0.10). Same
+  length as Xiaolin. PC speed: RTF 0.029 to 0.035 at 2 threads, 0.027 to 0.030 at 4.
+- Listening page: `.local/tts-samples/voice-tune/pick-24k-2026-12-15.html` (bench lines, his voice and Xiaolin).
 - Open: Jeremy and his partner judge likeness and tones. Then a row in `config/neural-voice.json` (needs his yes;
   the manifest also needs the new vocoder file).
