@@ -273,4 +273,5 @@ Scripts in `scripts/voice_tune/` (header comments give the commands). Work files
   `.local/candidate-models/tts/matcha-jeremy-zh-24k/model-steps-3.onnx`; voice A kept beside it as
   `model-steps-3-voice-a.onnx`. `config/neural-voice.json` pins the new file (76,859,593 bytes, sha256 8ed9d69a...).
   The vocoder is unchanged. The phone needs the same `adb push` as before and a build with the new pin: the old
-  build looks for 75,743,863 bytes and would not list the voice.
+  build looks for 75,743,863 bytes and would not list the voice. Pushed to the S24 on 15/12/2026 (size and sha256
+  checked on the phone); the new build is still to install.
