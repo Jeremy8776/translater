@@ -1,6 +1,7 @@
 const { withDangerousMod, withFinalizedMod, withMainApplication, withAndroidManifest, withAppBuildGradle } = require('expo/config-plugins');
 const fs = require('node:fs');
 const path = require('node:path');
+const process = require('node:process');
 const registration = 'add(com.translater.speech.TranslatorSpeechPackage())';
 
 /** Target only package registration and preserve unrelated native customizations. */
@@ -20,7 +21,7 @@ function copySources(root) {
     }
     const recognition = path.join(root, 'android/app/src/main/java/com/translater/recognition');
     fs.mkdirSync(recognition, { recursive: true });
-    for (const filename of ['RecognitionModel.java', 'RecognitionMetrics.java', 'SherpaRecognizerModule.java', 'SpeakerEmbeddingModule.java', 'ModelInstaller.java', 'RecognitionInstallerModule.java', 'InputGain.java', 'SessionRecorder.java', 'WavSource.java', 'RollingCommit.java', 'RollingRecognizer.java', 'LanguageGuard.java', 'PitchGender.java', 'EchoCanceller.java', 'ReferenceQueue.java', 'ReferenceTrack.java', 'PhoneMicrophone.java', 'RoomActivity.java', 'ListeningService.java', 'VerifiedStamp.java', 'EnduranceLog.java']) {
+    for (const filename of ['RecognitionModel.java', 'RecognitionMetrics.java', 'SherpaRecognizerModule.java', 'SpeakerEmbeddingModule.java', 'ModelInstaller.java', 'RecognitionInstallerModule.java', 'InputGain.java', 'SessionRecorder.java', 'WavSource.java', 'RollingCommit.java', 'DecodeWindow.java', 'OnceDecoder.java', 'RollingRecognizer.java', 'LanguageGuard.java', 'PitchGender.java', 'EchoCanceller.java', 'ReferenceQueue.java', 'ReferenceTrack.java', 'PhoneMicrophone.java', 'RoomActivity.java', 'ListeningService.java', 'VerifiedStamp.java', 'EnduranceLog.java']) {
         fs.copyFileSync(path.join(root, 'native/recognition', filename), path.join(recognition, filename));
     }
     // WebRTC AEC3 with a JNI bridge, built from pinned source by scripts/build-echo-canceller.ps1.

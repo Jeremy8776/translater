@@ -25,7 +25,7 @@ function OneWay(props: Props & { heard: string; reader: string }) {
     const { theme } = useAppTheme();
     const styles = createStyles(theme);
     const list = useRef<ScrollView>(null);
-    const heard = props.entries.filter(entry => entry.from === props.heard && entry.status !== 'failed');
+    const heard = props.entries.filter(entry => entry.from === props.heard);
     const liveOriginal = formingOriginal(props.live, props.reader);
     // Only Listen marks the wearer's own line: there it is not played. In Speaker every line is the wearer's.
     const wearer = (entry: ConversationEntry) => props.heard === props.otherLanguage && entry.isSelf === true;
@@ -34,7 +34,8 @@ function OneWay(props: Props & { heard: string; reader: string }) {
             {/* The wearer's own line: kept small and readable, so a wrong voice match is seen, not lost. */}
             {entry.status === 'complete'
                 ? <Text style={wearer(entry) ? styles.original : index === heard.length - 1 && !liveOriginal ? styles.latest : styles.earlier}>{entry.translated}</Text>
-                : <Text style={styles.pending}>Translating…</Text>}
+                // A failed line stays: hiding it would hide that someone spoke.
+                : <Text style={styles.pending}>{entry.status === 'failed' ? 'Not translated' : 'Translating…'}</Text>}
             <Text style={styles.original}>{wearer(entry) ? `Your voice, not played · ${entry.original}` : entry.original}</Text>
         </View>)}
         {!!liveOriginal && <View style={styles.line} accessibilityLiveRegion="polite">

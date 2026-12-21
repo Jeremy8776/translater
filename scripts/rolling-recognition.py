@@ -171,6 +171,13 @@ class EnergyGate:
         return self.open
 
 
+def quietest(samples: np.ndarray, start: int, end: int) -> int:
+    """Mirror of DecodeWindow.quietest: the middle of the quietest 0.1 s between start and end."""
+    size = RATE // 10
+    starts = range(start, end - size + 1, size // 4)
+    return min(starts, key=lambda at: float(np.sum(samples[at:at + size] ** 2))) + size // 2 if len(starts) else end
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("wav", type=Path)
@@ -195,6 +202,8 @@ def main() -> None:
                         help="aligned WAV (for example denoised) that decides when someone is talking; the recogniser still decodes the original")
     parser.add_argument("--max-utterance", type=float, default=30.0,
                         help="finish and restart the window after this many seconds of continuous speech")
+    parser.add_argument("--quiet-cut", type=float, default=0.0,
+                        help="move a --max-utterance cut to the quietest 0.1 s of this many seconds before it; the phone uses 1.2 when decoding once (DecodeWindow.java)")
     parser.add_argument("--realtime", type=float, default=0.0,
                         help="charge each decode's desktop time times this factor against the audio clock: commits arrive late and steps are skipped while busy, as on the phone")
     args = parser.parse_args()
@@ -288,15 +297,16 @@ def main() -> None:
         speaking = vad.is_speech_detected() or (args.detector == "hybrid" and heard)
         if in_speech and speaking and end - utterance_start >= args.max_utterance * RATE:
             # Continuous chatter never leaves a pause: commit what is there and start a fresh window.
+            cut = quietest(samples, max(rolling.start, end - int(args.quiet_cut * RATE)), end) if args.quiet_cut else end
             began = time.perf_counter()
-            text, span = rolling.finish(samples, end)
+            text, span = rolling.finish(samples, cut)
             spent = time.perf_counter() - began
             busy_until = max(end / RATE, busy_until) + spent * args.realtime
             emit(busy_until, text, span, force=True)
             decode_seconds += spent
             decodes += 1
-            rolling.reset(end)
-            utterance_start = end
+            rolling.reset(cut)
+            utterance_start = cut
             next_step = end + int(args.step * RATE)
         if speaking and not in_speech:
             in_speech = True

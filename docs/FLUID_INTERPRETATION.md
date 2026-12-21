@@ -1573,6 +1573,44 @@ app passes the source; so do the two bench scripts that replay its verdict. Repl
 the room run, the new rule flags the three leaks and nothing else. Tests: `tests/translation-leak.test.mjs`.
 Not yet seen on the phone.
 
+### Cutting at a quiet moment, 21 December 2026
+
+Listen decodes each utterance once, and cuts it at 4 s when nobody pauses. The cut fell wherever the clock
+said, often mid-word. FireRed then often returned only `<sil>` for the piece after it, and the line was lost.
+
+Phone logs, pieces of 2 s or longer that came back as `<sil>`:
+
+| Run | Silent |
+| --- | --- |
+| Room, 8 December | 49 of 281 |
+| Room, 13 December | 6 of 133 |
+| Silent digital input, every run of 13 December | 0 |
+
+Desktop replay with the phone's settings (GTCRN detection copy in 100 ms frames, 0.5 s pause, 4 s window,
+FireRed once per utterance), 11 saved `family-zh` room recordings from 14 to 16 September:
+
+| Cut | Error in order | Lines lost, of 198 | Silent pieces of 1.5 s or more |
+| --- | --- | --- | --- |
+| At the limit (before) | 16.4% | 8 | 28 |
+| At the limit, silent pieces decoded again behind 0.3 s of silence | 11.2% | 4 | 28 |
+| Quietest 0.1 s of the last 0.8 s | 9.8% | 4 | 12 |
+| Quietest 0.1 s of the last 1.2 s | 9.8% | 4 | 11 |
+| Quietest 0.1 s of the last 1.6 s | 9.2% | 4 | 8 |
+| **Last 1.2 s, and silent pieces decoded again (built)** | **9.3%** | **2** | 11 |
+
+Before and after with the 1.2 s cut alone: clean 3.2% and 2.8%, `family-zh-casual` 25.0% and 26.4%, the 5 dB
+room recording 77.3% and 76.9%. Falling back to SenseVoice for silent pieces scored 9.4%, so it is not worth a
+second model in memory.
+
+Built in `DecodeWindow.java`, `OnceDecoder.java` and `RollingRecognizer`, for models that decode once (Listen in Chinese). SenseVoice's
+8 s cut in the other modes is unchanged, because it was not measured. A finishing decode that throws is now tried
+once more and logged; before, that speech was dropped without a log line. Listen also shows a line whose translation
+failed, as "Not translated" above the words heard, instead of hiding it.
+
+Limits: one 18-line script, synthetic voices, desktop only. **Not yet measured on the phone.** In the next room run,
+read `retried, speech found` and `still silent`, and count `silence` on `decode finish window` lines of 2 s or more.
+A retry costs a second decode of that piece.
+
 ## Build order
 
 Each step is measured on the replay bench before the phone, so improvements stay attributable.

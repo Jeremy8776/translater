@@ -12,7 +12,6 @@ import com.k2fsa.sherpa.onnx.OfflineRecognizer;
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig;
 import com.k2fsa.sherpa.onnx.OfflineRecognizerResult;
 import com.k2fsa.sherpa.onnx.OfflineSenseVoiceModelConfig;
-import com.k2fsa.sherpa.onnx.OfflineStream;
 import com.k2fsa.sherpa.onnx.OnlineStream;
 import com.k2fsa.sherpa.onnx.SileroVadModelConfig;
 import com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractor;
@@ -63,7 +62,7 @@ public final class RollingRecognizer {
         void onActivity(boolean speaking);
     }
 
-    private static final int RATE = 16000;
+    static final int RATE = 16000;
     private static final int STEP = RATE / 2;
     /** The VAD confirms speech a few hundred ms after it starts. */
     private static final int ONSET_PAD = RATE * 3 / 5;
@@ -295,9 +294,12 @@ public final class RollingRecognizer {
         else if (waitForPause) detected = false;
         if (detected && speaking && now - utteranceStart >= maxWindow) {
             // Still talking: commit this window and open a fresh one without reporting a pause.
-            schedule(true);
-            synchronized (this) { open = new Utterance(); open.windowStart = fed; }
-            utteranceStart = now;
+            // shortcut: rolling recognition still cuts at its 8 s limit; only decoding once was measured with a
+            // quiet cut. Upgrade when speaker-wer-bench.py shows it helps Speaker mode.
+            long cut = finishOnly ? quietCut(now) : now;
+            schedule(true, cut);
+            synchronized (this) { open = new Utterance(); open.windowStart = cut; }
+            utteranceStart = cut;
             nextStep = now + STEP;
         }
         if (detected && !speaking) {
@@ -350,12 +352,19 @@ public final class RollingRecognizer {
         RoomActivity.set(false);
     }
 
-    private void schedule(boolean finish) {
+    /** The quietest moment shortly before now, so a forced cut falls between words; see DecodeWindow. */
+    private synchronized long quietCut(long now) {
+        long from = Math.max(now - DecodeWindow.LOOK_BACK, open == null ? now : open.windowStart);
+        return from + DecodeWindow.quietest(copy(from, now));
+    }
+
+    private void schedule(boolean finish) { schedule(finish, fed); }
+
+    /** end is written and read on the capture thread, as fed is, so later audio never joins this decode. */
+    private void schedule(boolean finish, long end) {
         Utterance utterance;
-        long end;
         synchronized (this) {
             utterance = open;
-            end = fed;
             if (finish) open = null;
         }
         if (utterance == null) return;
@@ -380,11 +389,8 @@ public final class RollingRecognizer {
         if (samples.length < RATE / 5 && !finish) return;
         long began = android.os.SystemClock.elapsedRealtime();
         List<RollingCommit.Clause> clauses;
-        OfflineStream stream = recognizer.createStream();
         try {
-            stream.acceptWaveform(samples, RATE);
-            recognizer.decode(stream);
-            OfflineRecognizerResult result = recognizer.getResult(stream);
+            OfflineRecognizerResult result = finish ? OnceDecoder.finish(recognizer, samples, finishOnly) : OnceDecoder.decode(recognizer, samples);
             boolean kept = LanguageGuard.keep(result.getLang(), expected, lastHanCaptionMs, startMs);
             if (!kept) android.util.Log.i("TranslaterTiming", "rolling decode dropped language " + result.getLang());
             if (finish) {
@@ -403,9 +409,9 @@ public final class RollingRecognizer {
                 synchronized (this) { utterance.windowStart = Math.max(utterance.windowStart, start + advance * RATE / 1000 - RATE / 10); }
             }
         } catch (RuntimeException error) {
-            return; // a failed decode loses one step; the next step or the finish decodes the same audio again
-        } finally {
-            stream.release();
+            // A failed step costs nothing: the next one decodes the same audio. A failed finish is speech lost, so say so.
+            android.util.Log.w("TranslaterTiming", "decode failed, " + samples.length + " samples" + (finish ? ", speech lost" : "") + ": " + error.getClass().getSimpleName());
+            return;
         }
         android.util.Log.i("TranslaterTiming", "rolling decode " + samples.length * 1000L / RATE + " ms of audio in "
             + (android.os.SystemClock.elapsedRealtime() - began) + " ms" + (finish ? ", finish" : ""));

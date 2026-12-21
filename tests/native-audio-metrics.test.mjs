@@ -17,6 +17,7 @@ for (const [area, name, description] of [
     ['speech', 'EnglishPhonemes', 'native English phonemes pronounce every word, regular ending and whole number, or refuse the whole text'],
     ['recognition', 'ReferenceQueue', 'native echo reference is released in order just before the capture that can echo it, never stale'],
     ['recognition', 'RollingCommit','native rolling recognition releases stable words once, as whole clauses, across a moving window'],
+    ['recognition', 'DecodeWindow', 'native forced cuts fall in the quietest moment, and only long silent pieces are decoded again'],
     ['recognition', 'InputGain','native input gain raises distant speech without amplifying room noise or clipping close speech'],
     ['recognition', 'PitchGender', 'native pitch judges male and female voiced signals and refuses silence, noise and clips too short to hear'],
     ['recognition', 'SessionRecorder', 'native session recorder writes a valid stereo WAV with raw and processed channels and timed events'],

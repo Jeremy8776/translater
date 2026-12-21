@@ -58,6 +58,8 @@ translator and no provider configuration. The product contract is
   translated audio wait for a gap in the room. `screenAwake.ts` holds the display on through
   start-up and in Face to face. A running conversation keeps its microphone in the background
   through `native/recognition/ListeningService.java`, so Listen lets the screen sleep.
+- `native/recognition/DecodeWindow.java` picks the quiet moment where speech without a pause is cut, and
+  which silent decodes are tried again; `OnceDecoder.java` runs the decode and the second try.
 - `native/recognition/VerifiedStamp.java` lets a start skip hashing the streaming pack while its
   files are as last verified. `EnduranceLog.java` writes one `endurance` line a minute for long
   sessions. Both must be listed in `plugins/with-translator-speech.cjs` to reach the build.
