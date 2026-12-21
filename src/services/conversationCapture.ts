@@ -18,6 +18,8 @@ interface Options {
     onHypothesis?: RecognitionCallbacks['text'];
     /** Whether someone in the room is talking, so playback can wait for a gap. */
     onActivity?: (speaking: boolean) => void;
+    /** The wearer's reply, recognised apart from the room; never passed to the session as something heard. */
+    onReply?: RecognitionCallbacks['reply'];
     /**
      * Hold the display on while a session is wanted. Where capture is foreground-only, a display
      * timeout would end listening during any long silence; see ScreenAwake.
@@ -112,6 +114,7 @@ export class ConversationCapture {
                 speaker: value => { if (current()) session.observeSpeaker?.(value.segmentId, value.embedding); },
                 metrics: value => { if (current()) this.options.onMetrics(value); },
                 activity: speaking => { if (current()) this.options.onActivity?.(speaking); },
+                reply: value => { if (current()) this.options.onReply?.(value); },
                 // Stop on the listening notification ends the whole conversation, exactly like Stop on screen.
                 stopRequested: () => { if (current()) void this.stop(); },
                 report: message => { if (current()) this.options.report?.(message); },

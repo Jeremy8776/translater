@@ -264,7 +264,7 @@ public final class OfflineSpeechModule extends ReactContextBaseJavaModule {
 
     /**
      * Speak on a destination: "earbuds" for the wearer (headphones when connected, otherwise the
-     * speaker), "earbuds-private" (headphones only) or "speaker" for the other party. The same
+     * speaker), "earbuds-private" (headphones only), "speaker" for the other party or "reply" (Listen, phone speaker). The same
      * installed-voice checks as speak() apply; the utterance is synthesised to a file and played with a
      * preferred output device, because the speech engine itself can only follow the system route.
      * voices is who should speak, best first, and cloud whether Google's servers may make the voice.
@@ -358,7 +358,7 @@ public final class OfflineSpeechModule extends ReactContextBaseJavaModule {
                 return;
             }
             utterance.device = chosen >= 0 ? outputs[chosen] : null;
-            utterance.reference = chosen < 0 || OutputRoutePolicy.feedsEchoReference(types[chosen]);
+            utterance.reference = chosen < 0 || OutputRoutePolicy.feedsEchoReference(types[chosen], utterance.destination);
             utterance.line = chosen >= 0 ? "device-" + outputs[chosen].getId() : "system";
             if (turns.request(utterance.line, id)) start(utterance);
         } catch (Exception error) {
@@ -374,7 +374,7 @@ public final class OfflineSpeechModule extends ReactContextBaseJavaModule {
         mark("start|" + id + "|" + utterance.said);
         try {
             // AudioTrack playback lets the echo canceller receive exactly what the speaker plays.
-            PcmPlayer direct = PcmPlayer.start(file, utterance.device, utterance.reference, (failed, route) -> main.post(() -> {
+            PcmPlayer direct = PcmPlayer.start(file, utterance.device, utterance.reference, OutputRoutePolicy.REPLY.equals(utterance.destination), (failed, route) -> main.post(() -> {
                 if (route != null) utterance.route = route;
                 mark("end|" + id + (failed ? "|failed" : ""));
                 finish(id, failed);
@@ -441,10 +441,15 @@ public final class OfflineSpeechModule extends ReactContextBaseJavaModule {
         }
     }
 
+    /** Pause every line where it is, and carry on from there: the wearer is holding to reply (PcmPlayer.hold). */
+    // shortcut: a line on the MediaPlayer path (a WAV that is not 16-bit PCM) is not paused; none has been seen on the S24.
+    @ReactMethod public void holdPlayback(boolean held, Promise promise) { PcmPlayer.hold(held); promise.resolve(null); }
+
     /** Stop is also a barrier for requests still waiting for the Android engine to bind. */
     @ReactMethod public void stop(Promise promise) {
         main.post(() -> {
             generation++;
+            PcmPlayer.hold(false);
             finishAll();
             if (engine != null && ready) engine.stop();
             promise.resolve(null);

@@ -5,7 +5,7 @@ import { destinationFor, OutputQueue, SpeechJob } from './outputRouter';
 import { isNoisePhrase, resolveDirection, splitByLanguage } from './languageDetection';
 import { TranslationQueue } from './translationQueue';
 import { cleanRecognized, joinSegments, segment } from './textSegments';
-import { repeatsEarlier, runsAway } from './translationLeak';
+import { contextLines, translateLine } from './lineTranslation';
 import { genderFromPitch, VoiceGender } from './voiceGender';
 import { endsPress, Hold, lockRuns, RELEASE_GRACE_MS, spokenWhileHeld } from './speakerLock';
 
@@ -87,9 +87,6 @@ function continuesClause(text: string): boolean {
 function endsSentence(text: string): boolean {
     return /[。？！.?!]\s*$/.test(text);
 }
-
-/** Earlier lines given to translation; two fixed pronouns and tense on the family-zh bench. */
-const CONTEXT_LINES = 2;
 
 export interface SessionDependencies {
     engines: EngineRegistry;
@@ -429,30 +426,18 @@ export class ConversationSession {
         if (this.versions.get(entry.id) !== entry.original) return;
         try {
             const engine = this.deps.engines.select(this.config.preferOffline);
-            const earlier = this.earlierEntries(entry);
-            const context = earlier.map(other => other.original);
-            const began = this.deps.now();
-            let outcome = await engine.translate({ text: entry.original, from: entry.from, to: entry.to, signal: this.abort.signal, context });
-            const first = this.deps.now() - began;
-            const previous = earlier.filter(other => other.status === 'complete' && other.to === entry.to).map(other => other.translated);
-            const ranAway = runsAway(outcome.text, entry.original);
-            if (context.length && !this.stopped && (ranAway || repeatsEarlier(outcome.text, previous, entry.original))) {
-                // The model rendered its context instead of this line; the line alone is the safer translation.
-                const retried = this.deps.now();
-                outcome = await engine.translate({ text: entry.original, from: entry.from, to: entry.to, signal: this.abort.signal, context: [] });
-                this.deps.report?.(`translation repeated its context after ${first} ms, retried in ${this.deps.now() - retried} ms`);
-            }
+            const { text, ranOn } = await translateLine({ engine, now: this.deps.now, signal: this.abort.signal, report: this.deps.report }, entry, this.earlierEntries(entry));
             if (this.stopped || this.versions.get(entry.id) !== entry.original) return;
-            if (runsAway(outcome.text, entry.original)) {
+            if (ranOn) {
                 // Still running on without context: saying it aloud would put words in the wearer's mouth.
-                this.deps.report?.(`translation ran on (${entry.original.length} chars in, ${outcome.text.length} out), not spoken`);
+                this.deps.report?.(`translation ran on (${entry.original.length} chars in, ${text.length} out), not spoken`);
                 const failed: ConversationEntry = { ...(this.entries.get(entry.id) ?? entry), status: 'failed' };
                 if (this.open?.entry.id === entry.id) this.open = { ...this.open, entry: failed };
                 this.publish(failed);
                 return;
             }
             // Voice evidence may have relabelled the entry while it translated; build on the latest copy.
-            const done: ConversationEntry = { ...(this.entries.get(entry.id) ?? entry), translated: outcome.text, status: 'complete' };
+            const done: ConversationEntry = { ...(this.entries.get(entry.id) ?? entry), translated: text, status: 'complete' };
             this.publish(done);
             // A sentence that may still grow is spoken when it closes, not piece by piece.
             if (this.open?.entry.id === entry.id) this.open = { ...this.open, entry: done };
@@ -469,12 +454,9 @@ export class ConversationSession {
 
     /** The entries before this one in the same source language, oldest first; entries keep arrival order. */
     private earlierEntries(entry: ConversationEntry): ConversationEntry[] {
-        const earlier: ConversationEntry[] = [];
-        for (const [id, other] of this.entries) {
-            if (id === entry.id) break;
-            if (other.from === entry.from && other.original) earlier.push(other);
-        }
-        return earlier.slice(-CONTEXT_LINES);
+        const all = [...this.entries.values()];
+        const index = all.findIndex(other => other.id === entry.id);
+        return contextLines(index === -1 ? all : all.slice(0, index), entry.from);
     }
 
     /** Preserve phrase order while output waits for the currently speaking phrase. */

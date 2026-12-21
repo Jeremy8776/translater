@@ -14,7 +14,8 @@ interface Props {
 
 /**
  * Listen: one way. What the other person says, translated large for you, with their words as heard beneath
- * so you can tell a mistranslation from a mishearing; words still being spoken form at the end.
+ * so you can tell a mistranslation from a mishearing; words still being spoken form at the end. Your own held
+ * replies sit in order among them, marked as yours, with what the phone said aloud beneath.
  */
 export function ListenView(props: Props) {
     return <OneWay {...props} heard={props.otherLanguage} reader={props.selfLanguage} />;
@@ -25,12 +26,17 @@ function OneWay(props: Props & { heard: string; reader: string }) {
     const { theme } = useAppTheme();
     const styles = createStyles(theme);
     const list = useRef<ScrollView>(null);
-    const heard = props.entries.filter(entry => entry.from === props.heard);
+    // Listen only ever hears the other language, so a line in the wearer's own is a reply they held the button for.
+    const reply = (entry: ConversationEntry) => entry.from === props.reader && entry.isSelf === true;
+    const heard = props.entries.filter(entry => entry.from === props.heard || reply(entry));
     const liveOriginal = formingOriginal(props.live, props.reader);
     // Only Listen marks the wearer's own line: there it is not played. In Speaker every line is the wearer's.
     const wearer = (entry: ConversationEntry) => props.heard === props.otherLanguage && entry.isSelf === true;
     return <ScrollView ref={list} style={styles.history} contentContainerStyle={styles.halfBody} onContentSizeChange={() => list.current?.scrollToEnd({ animated: true })}>
-        {heard.map((entry, index) => <View key={entry.id} style={styles.line}>
+        {heard.map((entry, index) => reply(entry) ? <View key={entry.id} style={styles.line}>
+            <Text style={styles.reply}>{`You · ${entry.original}`}</Text>
+            <Text style={styles.original}>{entry.status === 'complete' ? entry.translated : entry.status === 'failed' ? 'Not translated, not said aloud' : 'Translating…'}</Text>
+        </View> : <View key={entry.id} style={styles.line}>
             {/* The wearer's own line: kept small and readable, so a wrong voice match is seen, not lost. */}
             {entry.status === 'complete'
                 ? <Text style={wearer(entry) ? styles.original : index === heard.length - 1 && !liveOriginal ? styles.latest : styles.earlier}>{entry.translated}</Text>
@@ -60,6 +66,8 @@ const createStyles = (t: AppTheme) => {
         // The words as spoken, in the speaker's language, beneath each translation.
         original: { fontSize: t.typography.sizes.small, color: t.colors.textSecondary, lineHeight: t.layout.lineHeight },
         pending: { fontSize: t.typography.sizes.body, lineHeight: t.layout.lineHeight, color: t.colors.textSecondary },
+        // The wearer knows what they said, so it is smaller than what others said.
+        reply: { fontSize: t.typography.sizes.body, lineHeight: t.layout.lineHeight, color: t.colors.accent },
         formingOriginal: { color: t.colors.accent, opacity: t.opacity.muted },
     });
 };

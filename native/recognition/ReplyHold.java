@@ -1,0 +1,84 @@
+package com.translater.recognition;
+
+import java.util.Arrays;
+
+/**
+ * The audio of one hold of Listen's reply button, taken out of the room audio by its press and release.
+ *
+ * The button is the only boundary: no voice detector decides where the wearer started or stopped, so a slow
+ * first word or a pause for thought cannot cut the reply. The press reaches the capture thread up to one read
+ * late, so the read before it is kept as well, and TAIL after the release covers audio still in the buffer.
+ *
+ * Invariants: hold() may be called from any thread, take() only from the capture thread; every hold(true) ends
+ * in exactly one finished press, even a tap shorter than one read, so the caller always gets an answer; no more
+ * than LONGEST is kept, and the chunks past it still belong to the press. Pure Java so it runs on the host.
+ */
+final class ReplyHold {
+    static final int RATE = 16000;
+    static final int TAIL = RATE / 5;
+    static final int LONGEST = RATE * 60;
+
+    /** A finished press: its audio, and the wall-clock ms it was heard. */
+    static final class Press {
+        final float[] samples;
+        final long fromMs;
+        final long toMs;
+        Press(float[] samples, long fromMs, long toMs) { this.samples = samples; this.fromMs = fromMs; this.toMs = toMs; }
+    }
+
+    private volatile boolean down;
+    private volatile int asked;
+    private int served;
+    private boolean taking;
+    private int tail;
+    private float[] before = new float[0];
+    private float[] kept = new float[RATE * 8];
+    private int length;
+    private Press finished;
+
+    synchronized void hold(boolean value) {
+        if (value && !down) asked++;
+        down = value;
+    }
+
+    /** Whether this chunk is the wearer's reply rather than the room. nowMs is when its last sample was heard. */
+    boolean take(float[] chunk, int count, long nowMs) {
+        // Pressed again before the last tail ran out: the first press is complete as it is.
+        if (taking && served != asked) finish(nowMs - count * 1000L / RATE);
+        if (!taking && served != asked) {
+            taking = true;
+            served = asked;
+            tail = TAIL;
+            length = 0;
+            append(before, before.length);
+        }
+        if (!taking) { before = Arrays.copyOf(chunk, count); return false; }
+        append(chunk, count);
+        if (!down) {
+            tail -= count;
+            if (tail <= 0) finish(nowMs);
+        }
+        return true;
+    }
+
+    /** The press that ended with the last chunk, once; null when none did. */
+    Press finished() {
+        Press press = finished;
+        finished = null;
+        return press;
+    }
+
+    private void append(float[] chunk, int count) {
+        int room = Math.min(count, LONGEST - length);
+        if (room <= 0) return;
+        if (length + room > kept.length) kept = Arrays.copyOf(kept, Math.min(LONGEST, Math.max(kept.length * 2, length + room)));
+        System.arraycopy(chunk, 0, kept, length, room);
+        length += room;
+    }
+
+    private void finish(long toMs) {
+        taking = false;
+        before = new float[0];
+        finished = new Press(Arrays.copyOf(kept, length), toMs - length * 1000L / RATE, toMs);
+    }
+}

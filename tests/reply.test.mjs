@@ -1,0 +1,213 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { sourceLoader } from './load-source.mjs';
+
+/**
+ * Holding to reply inside Listen: the wearer's line goes to the phone speaker in the other language, Listen carries
+ * on, and the phone's own voice never comes back as someone at the table.
+ */
+
+const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+const settle = async () => { for (let index = 0; index < 8; index++) await tick(); };
+
+/** Listen's real session with replies beside it; only the translator, the speaker and the clock are fakes. */
+function table({ say = {}, speak } = {}) {
+    const load = sourceLoader();
+    const { ConversationSession } = load('src/services/conversationSession.ts');
+    const { EngineRegistry } = load('src/services/translationEngine.ts');
+    const { ReplyTurns, withReplies } = load('src/services/replyTurns.ts');
+    const jobs = [], entries = [], errors = [], reports = [], requests = [];
+    let clock = 100000;
+    const engines = new EngineRegistry();
+    engines.register({
+        id: 'fake', offline: true, isReady: () => true,
+        translate: async request => {
+            requests.push(request);
+            const text = say[request.text] ?? `[${request.to}] ${request.text}`;
+            if (text instanceof Error) throw text;
+            return { text, from: request.from, to: request.to, engine: 'fake' };
+        },
+    });
+    const playing = [];
+    const play = job => { jobs.push(job); return speak ? speak(job) : new Promise(resolve => playing.push(resolve)); };
+    const deps = { engines, speak: play, identify: () => null, now: () => clock, report: message => reports.push(message) };
+    const events = { onEntry: entry => entries.push({ ...entry }), onError: message => errors.push(message), onBacklog: () => undefined };
+    const session = new ConversationSession(
+        { selfLanguage: 'ENGLISH', otherLanguage: 'CHINESE', preferOffline: true, commit: { stabilityMs: 100, minUnits: 1 }, maxQueueDepth: 4, listenOnly: true }, deps, events);
+    const replies = new ReplyTurns({ self: 'ENGLISH', other: 'CHINESE' }, deps, events);
+    const listening = withReplies(session, replies);
+    let segmentId = 0;
+    return {
+        replies, listening, jobs, entries, errors, reports, requests,
+        reply: async (text, extra = {}) => { const heard = replies.hear({ text, spokenFrom: clock - 2000, spokenTo: clock, ...extra }); await settle(); return heard; },
+        family: async (text, from = clock - 900, to = clock) => { listening.observe({ text, isFinal: true, at: clock, segmentId: ++segmentId, spokenFrom: from, spokenTo: to }); await settle(); },
+        wait: ms => { clock += ms; },
+        finish: async (value = true) => { playing.shift()(value); await settle(); },
+        at: () => clock,
+    };
+}
+
+test('a reply is translated into the other language and sent to the reply speaker, as the wearer\'s line', async () => {
+    const t = table();
+    assert.equal(await t.reply('We are leaving at six.', { voicePitchHz: 110, voicedFrames: 60 }), true);
+    assert.deepEqual(t.jobs.map(job => [job.destination, job.language, job.gender]), [['reply', 'CHINESE', 'male']]);
+    const last = t.entries.at(-1);
+    assert.deepEqual([last.isSelf, last.from, last.to, last.status], [true, 'ENGLISH', 'CHINESE', 'complete']);
+});
+
+test('a reply does not wait for headphone lines still being spoken', async () => {
+    const t = table();
+    await t.family('今天晚上我们一起吃饭吧');
+    await t.family('你们想吃什么菜');
+    assert.deepEqual(t.jobs.map(job => job.destination), ['earbuds'], 'the second line is queued');
+    await t.reply('Anything is fine with me.');
+    assert.deepEqual(t.jobs.map(job => job.destination), ['earbuds', 'reply']);
+});
+
+test('the phone\'s own reply heard by the microphone is neither shown nor translated back', async () => {
+    const t = table({ say: { 'We are leaving at six.': '我们六点钟出发' } });
+    await t.reply('We are leaving at six.');
+    t.wait(2000);
+    const shown = t.entries.length;
+    await t.family('我们六点钟出发');
+    // Misheard in part, and decoded only after the reply had ended: judged by when it was heard.
+    const heardAt = t.at();
+    await t.finish();
+    t.wait(5000);
+    await t.family('我们六点中出发', heardAt - 1500, heardAt);
+    assert.equal(t.entries.length, shown);
+    assert.equal(t.requests.length, 1);
+    assert.ok(t.reports.every(message => !message.includes('六')), 'reports never carry words');
+});
+
+test('someone talking over the reply is kept, and after it nothing is touched', async () => {
+    const t = table({ say: { 'We are leaving at six.': '我们六点钟出发' } });
+    await t.reply('We are leaving at six.');
+    t.wait(2000);
+    await t.family('妈妈还没有收拾好行李呢');
+    assert.equal(t.entries.at(-1).original, '妈妈还没有收拾好行李呢');
+    await t.finish();
+    t.wait(3000);
+    await t.family('好');
+    assert.equal(t.entries.at(-1).original, '好');
+    await t.family('我们六点钟出发');
+    assert.equal(t.entries.at(-1).original, '我们六点钟出发', 'family repeating it later is family');
+});
+
+test('captions stay blank while a reply sounds and return after its tail', async () => {
+    const t = table();
+    assert.equal(t.replies.sounding(), false);
+    await t.reply('See you tomorrow then.');
+    assert.equal(t.replies.sounding(), true);
+    await t.finish();
+    t.wait(600);
+    assert.equal(t.replies.sounding(), false);
+});
+
+test('a reply that was never played leaves nothing to remove from the room', async () => {
+    const t = table({ say: { 'See you tomorrow.': '明天见到你' }, speak: async () => false });
+    await t.reply('See you tomorrow.');
+    await t.family('明天见到你');
+    assert.equal(t.entries.at(-1).original, '明天见到你');
+});
+
+test('an empty press or a bare filler says nothing', async () => {
+    const t = table();
+    assert.equal(await t.reply(''), false);
+    assert.equal(await t.reply('Um.'), false);
+    assert.equal(t.entries.length, 0);
+    assert.equal(t.jobs.length, 0);
+});
+
+test('a reply that fails to translate, or runs on, is shown and never spoken', async () => {
+    const t = table({ say: { 'Pass the salt please.': new Error('no translator'), 'Yes.': '好的。'.repeat(60) } });
+    await t.reply('Pass the salt please.');
+    assert.equal(t.entries.at(-1).status, 'failed');
+    assert.deepEqual(t.errors, ['no translator']);
+    await t.reply('Yes.');
+    assert.equal(t.entries.at(-1).status, 'failed');
+    assert.equal(t.jobs.length, 0);
+});
+
+test('the earlier reply is context for the next, and the family\'s Chinese is not', async () => {
+    const t = table();
+    await t.family('你们想吃什么菜');
+    await t.reply('I like noodles.');
+    await t.reply('She does not.');
+    assert.deepEqual([...t.requests.at(-1).context], ['I like noodles.']);
+});
+
+test('ending Listen ends replies with it', async () => {
+    const t = table();
+    t.listening.stop();
+    assert.equal(await t.reply('Too late now.'), false);
+    assert.equal(t.jobs.length, 0);
+});
+
+/** The button over a recorded list of native calls and a hand-turned clock. */
+function button(able = true) {
+    const { ReplyControl } = sourceLoader()('src/services/replyControl.ts');
+    const calls = [], states = [], timers = [];
+    const control = new ReplyControl({
+        holdPlayback: async held => { calls.push(['playback', held]); },
+        holdReply: async down => { calls.push(['reply', down]); return able; },
+        onState: state => states.push({ ...state }),
+        schedule: (callback, ms) => { const timer = { callback, ms, live: true }; timers.push(timer); return () => { timer.live = false; }; },
+    });
+    return { control, calls, state: () => states.at(-1), fire: ms => { const timer = timers.find(item => item.live && item.ms === ms); timer.live = false; timer.callback(); }, live: () => timers.filter(item => item.live).length };
+}
+
+test('a press pauses the phone, a release resumes it, and the answer ends the wait', async () => {
+    const b = button();
+    b.control.hold(true); b.control.hold(true); await settle();
+    assert.deepEqual(b.calls, [['playback', true], ['reply', true]], 'a repeated press is one press');
+    assert.deepEqual(b.state(), { held: true, working: false, note: '' });
+    b.control.hold(false); await settle();
+    assert.deepEqual(b.calls.slice(2), [['reply', false], ['playback', false]]);
+    assert.deepEqual(b.state(), { held: false, working: true, note: '' });
+    b.control.answered(true);
+    assert.deepEqual(b.state(), { held: false, working: false, note: '' });
+    assert.equal(b.live(), 0);
+});
+
+test('an empty press says so, and two quick presses wait for both answers', async () => {
+    const b = button();
+    b.control.hold(true); b.control.hold(false); b.control.hold(true); b.control.hold(false); await settle();
+    b.control.answered(true);
+    assert.equal(b.state().working, true);
+    b.control.answered(false);
+    assert.equal(b.state().working, false);
+    assert.match(b.state().note, /Nothing heard/);
+});
+
+test('a stuck press ends by itself and a lost answer is given up on', async () => {
+    const { LONGEST_PRESS_MS, ANSWER_MS } = sourceLoader()('src/services/replyControl.ts');
+    const b = button();
+    b.control.hold(true); await settle();
+    b.fire(LONGEST_PRESS_MS); await settle();
+    assert.deepEqual(b.calls.at(-1), ['playback', false]);
+    assert.match(b.state().note, /longest reply/);
+    b.fire(ANSWER_MS);
+    assert.equal(b.state().working, false);
+    assert.match(b.state().note, /lost/);
+});
+
+test('ending while held, or a recogniser that cannot hear replies, never leaves the phone paused', async () => {
+    const ended = button();
+    ended.control.hold(true); ended.control.reset(); await settle();
+    assert.deepEqual(ended.calls.at(-1), ['playback', false]);
+    assert.equal(ended.live(), 0);
+    const deaf = button(false);
+    deaf.control.hold(true); await settle();
+    assert.deepEqual(deaf.calls.at(-1), ['playback', false]);
+    assert.equal(deaf.state().held, false);
+    assert.match(deaf.state().note, /Not ready/);
+});
+
+test('the screen names the one thing missing for replies', () => {
+    const { replyBlocked } = sourceLoader()('src/services/replyControl.ts');
+    assert.equal(replyBlocked({ build: true, sentences: true, voice: true }, 'Chinese'), '');
+    assert.match(replyBlocked({ build: true, sentences: true, voice: false }, 'Chinese'), /Chinese voice/);
+    assert.match(replyBlocked({ build: true, sentences: false, voice: true }, 'Chinese'), /Settings/);
+    assert.match(replyBlocked({ build: false, sentences: true, voice: true }, 'Chinese'), /latest build/);
+});

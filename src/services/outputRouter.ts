@@ -1,4 +1,5 @@
-export type Destination = 'earbuds' | 'speaker';
+/** 'reply' is the wearer answering inside Listen: the phone speaker, whatever headphones are connected. */
+export type Destination = 'earbuds' | 'speaker' | 'reply';
 export interface SpeechJob {
     id: string;
     text: string;

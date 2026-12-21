@@ -23,12 +23,19 @@ final class PcmPlayer {
     private final AudioTrack track;
     /** False for headphones: their audio never reaches the microphones, so it is not echo reference. */
     private final boolean reference;
+    /** Sounds in the room without being echo reference (a Listen reply): still written to a replay recording. */
+    private final boolean recorded;
     private volatile boolean stopped;
+    /** While true every line stops where it is and carries on from there: the wearer is holding to reply. */
+    private static volatile boolean held;
 
-    private PcmPlayer(AudioTrack track, boolean reference) { this.track = track; this.reference = reference; }
+    private PcmPlayer(AudioTrack track, boolean reference, boolean recorded) { this.track = track; this.reference = reference; this.recorded = recorded; }
+
+    /** Pause or resume all playback, including lines that start meanwhile. Any thread. */
+    static void hold(boolean value) { held = value; }
 
     /** Null when the file is not 16-bit PCM mono or stereo. */
-    static PcmPlayer start(File file, AudioDeviceInfo device, boolean reference, Done done) throws IOException {
+    static PcmPlayer start(File file, AudioDeviceInfo device, boolean reference, boolean recorded, Done done) throws IOException {
         WavPcm wav = WavPcm.parse(Files.readAllBytes(file.toPath()));
         if (wav == null) return null;
         int mask = wav.channels == 2 ? AudioFormat.CHANNEL_OUT_STEREO : AudioFormat.CHANNEL_OUT_MONO;
@@ -42,7 +49,7 @@ final class PcmPlayer {
             .setBufferSizeInBytes(Math.max(minimum, wav.rate / 10 * 2 * wav.channels))
             .build();
         if (device != null) track.setPreferredDevice(device);
-        PcmPlayer player = new PcmPlayer(track, reference);
+        PcmPlayer player = new PcmPlayer(track, reference, recorded);
         new Thread(() -> player.run(wav, done), "TranslaterPlayback").start();
         return player;
     }
@@ -52,7 +59,9 @@ final class PcmPlayer {
 
     private void run(WavPcm wav, Done done) {
         boolean failed = false;
+        String asked = track.getPreferredDevice() == null ? "no device" : describe(track.getPreferredDevice());
         String route = null;
+        String latest = null;
         int frames = wav.samples.length / wav.channels;
         try {
             track.play();
@@ -61,6 +70,7 @@ final class PcmPlayer {
             short[] mono = new short[step];
             android.media.AudioTimestamp stamp = new android.media.AudioTimestamp();
             for (int offset = 0; offset < frames && !stopped && !failed; offset += step) {
+                playing += waitWhileHeld();
                 int count = Math.min(step, frames - offset);
                 java.util.Arrays.fill(mono, (short) 0);
                 for (int index = 0; index < count; index++) {
@@ -72,8 +82,13 @@ final class PcmPlayer {
                 // The reference is scaled like the output, so the canceller's model of the echo path stays valid.
                 if (gain < 1f) for (int index = 0; index < count; index++) mono[index] = (short) (mono[index] * gain);
                 if (reference) EchoCanceller.render(mono, wav.rate, presentNanos(stamp, offset, wav.rate));
+                else if (recorded) EchoCanceller.record(mono, wav.rate, presentNanos(stamp, offset, wav.rate));
                 failed = !write(wav.samples, offset * wav.channels, count * wav.channels);
-                if (route == null) route = describe(track.getRoutedDevice());
+                // Where Android is really playing, asked every 100 ms: it can move after the first frame, and can ignore the preference.
+                if (offset / step % 10 == 0) {
+                    String now = describe(track.getRoutedDevice());
+                    if (now != null && !now.equals(latest)) { route = route == null ? now : route + " then " + now; latest = now; }
+                }
             }
             if (!stopped && !failed) {
                 track.stop(); // plays what is buffered, then stops
@@ -95,7 +110,18 @@ final class PcmPlayer {
             track.release();
         }
         android.util.Log.i("TranslaterTiming", "playback ducked " + duckedFrames * 1000L / wav.rate + " ms of " + frames * 1000L / wav.rate + " ms");
+        android.util.Log.i("TranslaterTiming", "playback route asked " + asked + ", used " + (route == null ? "unreported" : route) + (stopped ? ", stopped" : ""));
         if (!stopped) done.finished(failed, route);
+    }
+
+    /** Stay paused while the wearer holds to reply; returns the ms spent, which are not playing time. */
+    private long waitWhileHeld() throws InterruptedException {
+        if (!held || stopped) return 0;
+        long began = System.currentTimeMillis();
+        track.pause();
+        while (held && !stopped) Thread.sleep(10);
+        if (!stopped) track.play();
+        return System.currentTimeMillis() - began;
     }
 
     /**

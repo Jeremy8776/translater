@@ -63,7 +63,7 @@ export class OfflineSpeechService {
      * voices is who should speak, best first (src/config/voiceChoice.ts); the phone uses the first one installed.
      * cloud is the Settings switch: only with it on may a voice be made on Google's servers, and only while online.
      */
-    static async speak(text: string, language: string, destination?: 'earbuds' | 'speaker' | 'earbuds-private', rate = 1, voices: string[] = [], cloud = false): Promise<string | null> {
+    static async speak(text: string, language: string, destination?: 'earbuds' | 'speaker' | 'earbuds-private' | 'reply', rate = 1, voices: string[] = [], cloud = false): Promise<string | null> {
         if (!text.trim()) return null;
         if (!this.available()) throw new Error('Offline playback needs the updated Android build.');
         const generation = this.generation;
@@ -83,6 +83,11 @@ export class OfflineSpeechService {
                 else reject(new Error('Offline audio could not play. Check installed voices in Settings; the translated text is still available.'));
             });
         });
+    }
+
+    /** Pause everything the phone is saying, or carry on from the same place; does nothing on older builds. */
+    static async holdPlayback(held: boolean): Promise<void> {
+        if (this.available() && typeof NativeModules.OfflineSpeech.holdPlayback === 'function') await NativeModules.OfflineSpeech.holdPlayback(held);
     }
 
     /** Settle JS callers even if the platform never sends its stopped callback. */

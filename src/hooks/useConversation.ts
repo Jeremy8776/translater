@@ -18,7 +18,9 @@ import { preference } from '../config/voiceChoice';
 import { DEFAULT_MICROPHONE_PROCESSING, MicrophoneProcessing } from '../config/microphone';
 import { SpeechJob } from '../services/outputRouter';
 import { ScreenAwake } from '../services/screenAwake';
-import { languageCode } from '../config/languages';
+import { getLanguage, languageCode } from '../config/languages';
+import { ReplyTurns, withReplies } from '../services/replyTurns';
+import { replyBlocked, ReplyControl, ReplyState, RESTING } from '../services/replyControl';
 import { ConversationView, HELD_PLAYBACK_LIMIT_MS, modePlan, SpeakerInput } from '../config/conversationModes';
 import { RoomLevel } from '../services/roomLevel';
 import { SpeakerVerifier } from '../services/speakerVerification';
@@ -108,6 +110,16 @@ export function useConversation(options: ConversationOptions) {
     /** Speaker mode: whether the hold button is down. */
     const [held, setHeld] = useState(false);
     const heldRef = useRef(false);
+    /** Listen's reply button: its state, why it cannot be used ('' when it can), and the running session's replies. */
+    const [reply, setReply] = useState<ReplyState>(RESTING);
+    const [replyBlock, setReplyBlock] = useState('');
+    const repliesRef = useRef<ReplyTurns | null>(null);
+    const replyRef = useRef<ReplyControl | null>(null);
+    if (!replyRef.current) replyRef.current = new ReplyControl({
+        holdPlayback: value => OfflineSpeechService.holdPlayback(value), holdReply: down => service.holdReply(down),
+        onState: state => { if (mounted.current) setReply(state); }, report: timingLog,
+    });
+    const replyControl = replyRef.current;
     /** Writes the transcript to the phone, so it outlives Stop, a mode switch and the app being killed. */
     const keeper = useRef<TranscriptKeeper | null>(null);
     if (!keeper.current) keeper.current = new TranscriptKeeper(transcriptFiles(), { report: timingLog });
@@ -120,7 +132,7 @@ export function useConversation(options: ConversationOptions) {
         // Listen plays only in headphones (never the room), so a test recording still exercises its speech and voices.
         const listen = optionsRef.current.view === 'listen';
         const plan = modePlan(optionsRef.current.view, optionsRef.current.selfLanguage, optionsRef.current.otherLanguage, optionsRef.current.speakerInput);
-        if (processingRef.current === 'file' && !listen) { timingLog('speech skipped for test input'); timings.delete(job.id); return false; }
+        if (processingRef.current === 'file' && (!listen || job.destination === 'reply')) { timingLog('speech skipped for test input'); timings.delete(job.id); return false; }
         // With the phone speaker switched off, the other person reads the translation on screen instead.
         if (job.destination === 'speaker' && optionsRef.current.speakerAllowed === false && !plan.speakerAlways) { timingLog('speech kept on screen, speaker off'); timings.delete(job.id); return false; }
         const began = Date.now();
@@ -142,8 +154,8 @@ export function useConversation(options: ConversationOptions) {
         // Recognition keeps listening while the phone speaks; native echo cancellation removes our own playback.
         // The wearer's translations go to their headphones when connected; the other party's to the phone speaker.
         // Speaker off: the other person's words, translated for you, still reach your headphones but never fall back to the speaker.
-        // Listening one way, translations are only ever for the wearer's headphones.
-        const destination = listen || (job.destination === 'earbuds' && optionsRef.current.speakerAllowed === false) ? 'earbuds-private' : job.destination;
+        // Listening one way, translations are only ever for the wearer's headphones; only their own reply is said aloud.
+        const destination = job.destination === 'reply' ? 'reply' : listen || (job.destination === 'earbuds' && optionsRef.current.speakerAllowed === false) ? 'earbuds-private' : job.destination;
         let route: string | null = null;
         const voices = preference(chosenVoices.current, languageCode(job.language).toLowerCase(), job.gender, cloudVoices.current);
         const yields = plan.yieldsToRoom;
@@ -190,6 +202,34 @@ export function useConversation(options: ConversationOptions) {
                 return wearer;
             } catch { return null; }
         };
+        const events = {
+            onEntry: (entry: ConversationEntry) => {
+                // Screen entries go into the opted-in recording, so scoring matches what the reader saw.
+                if (entry.status === 'complete' && recordingRef.current) {
+                    // The voice gender is appended last, so scorers reading the first four fields are unaffected.
+                    const value = `${entry.id}|${entry.from}>${entry.to}|${entry.original}|${entry.translated}|${entry.voiceGender ?? ''}`;
+                    if (recordedEntries.get(entry.id) !== value) {
+                        recordedEntries.set(entry.id, value);
+                        void service.recordEvent('entry', value).catch(() => undefined);
+                    }
+                }
+                const published = timings.get(entry.id);
+                if (entry.status === 'pending' && published === undefined) timings.set(entry.id, Date.now());
+                else if (entry.status !== 'pending' && published !== undefined && !settledTranslations.has(entry.id)) {
+                    settledTranslations.add(entry.id);
+                    timingLog(`translation ${entry.status} in ${Date.now() - published} ms`);
+                    if (entry.status === 'complete') timings.set(entry.id, Date.now()); else timings.delete(entry.id);
+                }
+                if (!mounted.current) return;
+                setEntries(current => {
+                    const index = current.findIndex(item => item.id === entry.id);
+                    if (index === -1) return [...current, entry];
+                    const next = current.slice(); next[index] = entry; return next;
+                });
+            },
+            onError: (message: string) => { if (mounted.current) setError(message); },
+            onBacklog: (depth: number) => { if (mounted.current) setBacklog(depth); },
+        };
         const session = new ConversationSession(
             {
                 selfLanguage: selected.selfLanguage, otherLanguage: selected.otherLanguage,
@@ -207,40 +247,23 @@ export function useConversation(options: ConversationOptions) {
                 pushToTalk: plan.holdToSpeak,
             },
             { engines, speak, identify, track: embedding => speakers.identify(embedding), now: () => Date.now(), report: timingLog },
-            {
-                onEntry: entry => {
-                    // Screen entries go into the opted-in recording, so scoring matches what the reader saw.
-                    if (entry.status === 'complete' && recordingRef.current) {
-                        // The voice gender is appended last, so scorers reading the first four fields are unaffected.
-                        const value = `${entry.id}|${entry.from}>${entry.to}|${entry.original}|${entry.translated}|${entry.voiceGender ?? ''}`;
-                        if (recordedEntries.get(entry.id) !== value) {
-                            recordedEntries.set(entry.id, value);
-                            void service.recordEvent('entry', value).catch(() => undefined);
-                        }
-                    }
-                    const published = timings.get(entry.id);
-                    if (entry.status === 'pending' && published === undefined) timings.set(entry.id, Date.now());
-                    else if (entry.status !== 'pending' && published !== undefined && !settledTranslations.has(entry.id)) {
-                        settledTranslations.add(entry.id);
-                        timingLog(`translation ${entry.status} in ${Date.now() - published} ms`);
-                        if (entry.status === 'complete') timings.set(entry.id, Date.now()); else timings.delete(entry.id);
-                    }
-                    if (!mounted.current) return;
-                    setEntries(current => {
-                        const index = current.findIndex(item => item.id === entry.id);
-                        if (index === -1) return [...current, entry];
-                        const next = current.slice(); next[index] = entry; return next;
-                    });
-                },
-                onError: message => { if (mounted.current) setError(message); },
-                onBacklog: depth => { if (mounted.current) setBacklog(depth); },
-            },
+            events,
         );
         sessionRef.current = session;
         // Pressed while the microphone was still opening: the press counts from now.
         if (heldRef.current) session.hold(true);
-        return session;
+        if (!plan.reply) { repliesRef.current = null; return session; }
+        const replies = new ReplyTurns({ self: selected.selfLanguage, other: selected.otherLanguage }, { engines, speak, now: () => Date.now(), report: timingLog }, events);
+        repliesRef.current = replies;
+        return withReplies(session, replies);
     }, [speak, timings, service, recordedEntries, settledTranslations]);
+    /** Replying needs the sentence pack and a voice in their language. Without them Listen still starts, and the screen says why. */
+    const prepareReply = async (language: string, otherLanguage: string) => {
+        const [sentences, voice] = language ? await Promise.all([service.sentenceReady().catch(() => false), OfflineSpeechService.check(otherLanguage).catch(() => null)]) : [false, null];
+        const blocked = language ? replyBlocked({ build: RecognitionService.replyCapable(), sentences, voice: Boolean(voice) }, getLanguage(otherLanguage)?.name ?? otherLanguage) : '';
+        await service.prepareReply(blocked ? '' : language);
+        if (mounted.current) setReplyBlock(blocked);
+    };
     const buildRef = useRef(build);
     buildRef.current = build;
     const captureRef = useRef<ConversationCapture | null>(null);
@@ -248,7 +271,11 @@ export function useConversation(options: ConversationOptions) {
         // The stored microphone processing is read at each start, so a Settings change applies next time.
         capture: {
             start: async (seconds, callbacks) => {
-                const [processing, record, voices, cloud] = await Promise.all([PreferencesService.getMicrophoneProcessing(), PreferencesService.getRecordSessions(), PreferencesService.getChosenVoices(), PreferencesService.getCloudVoices()]);
+                const { view, selfLanguage, otherLanguage } = optionsRef.current;
+                // Each mode expects its own languages; native keeps sentences in these.
+                const plan = modePlan(view, selfLanguage, otherLanguage);
+                // Checked alongside the settings, so replying adds nothing to the start.
+                const [processing, record, voices, cloud] = await Promise.all([PreferencesService.getMicrophoneProcessing(), PreferencesService.getRecordSessions(), PreferencesService.getChosenVoices(), PreferencesService.getCloudVoices(), prepareReply(plan.reply, otherLanguage)]);
                 chosenVoices.current = voices;
                 cloudVoices.current = cloud;
                 // A chosen neural voice loads its model now, while recognition starts, not on the first line.
@@ -258,9 +285,6 @@ export function useConversation(options: ConversationOptions) {
                 processingRef.current = processing;
                 recordingRef.current = record;
                 if (mounted.current) setRecording(record);
-                const { view, selfLanguage, otherLanguage } = optionsRef.current;
-                // Each mode expects its own languages; native keeps sentences in these.
-                const plan = modePlan(view, selfLanguage, otherLanguage);
                 return service.start(seconds, callbacks, processing, record, plan.recogniser, plan.expected);
             },
             stop: () => service.stop(),
@@ -282,14 +306,15 @@ export function useConversation(options: ConversationOptions) {
                 settingsLog('listening continues with the screen off');
                 void ScreenAwake.set(false);
             });
-            if (!value) { roomSpeaking.current = false; bargeIn.reset(); } roomLevel.reset(); if (mounted.current) { setListening(value); setQuiet(false); if (!value) { setBacklog(0); setInput(null); setHearing(''); captionRef.current?.clear(); setLive([]); } }
+            if (!value) { replyControl.reset(); roomSpeaking.current = false; bargeIn.reset(); } roomLevel.reset(); if (mounted.current) { setListening(value); setQuiet(false); if (!value) { setBacklog(0); setInput(null); setHearing(''); captionRef.current?.clear(); setLive([]); } }
         },
         onHypothesis: value => {
-            // The screen never shows the phone hearing its own playback.
-            const text = value.isFinal ? '' : sessionRef.current?.audible(value.text) ?? value.text;
+            // The screen never shows the phone hearing its own playback, or the wearer's reply as someone else's words.
+            const text = value.isFinal || replyControl.held || repliesRef.current?.sounding() ? '' : sessionRef.current?.audible(value.text) ?? value.text;
             if (text) captionRef.current?.update(text); else captionRef.current?.clear();
             if (mounted.current) setHearing(text);
         },
+        onReply: value => replyControl.answered(repliesRef.current?.hear(value) ?? false),
         onStarting: value => { if (mounted.current) setStarting(value); },
         report: timingLog,
         onError: message => { if (mounted.current) setError(message); },
@@ -307,6 +332,8 @@ export function useConversation(options: ConversationOptions) {
         check();
         const unsubscribe = RecognitionInstallService.onInstalled(check);
         const subscription = AppState.addEventListener('change', state => {
+            // Leaving the app takes the finger's release with it.
+            if (state !== 'active') replyControl.hold(false);
             // A conversation held by the background listening service carries on; any other capture
             // has already been silenced by Android, so the session ends rather than listen to nothing.
             if (state !== 'active' && !isRequestingPermission()) void service.holdsBackground().then(held => {
@@ -318,7 +345,7 @@ export function useConversation(options: ConversationOptions) {
             if (state !== 'active') void transcript.flush();
         });
         return () => { mounted.current = false; unsubscribe(); subscription.remove(); void capture.stop(); void transcript.flush(); };
-    }, [capture, service, transcript]);
+    }, [capture, service, transcript, replyControl]);
 
     // The sentence recogniser is loaded when the screen opens, not when Start is pressed.
     useEffect(() => {
@@ -347,6 +374,14 @@ export function useConversation(options: ConversationOptions) {
             sessionRef.current?.hold(down);
             if (down && !capture.active) { setError(''); void capture.start(); }
             if (!down) void service.endUtterance();
+        },
+        reply, replyBlock,
+        /** Listen's reply button; only while listening, since there is nothing to reply to before. */
+        holdReply: (down: boolean) => {
+            if (down && !listening) return;
+            // The half-heard line on screen gets no more words while the microphone is the wearer's.
+            if (down) { captionRef.current?.clear(); setHearing(''); }
+            replyControl.hold(down);
         },
         stop: () => { void transcript.flush(); return capture.stop(); },
         clear: () => { setEntries([]); void transcript.clear(); }, dismissError: () => setError(''),

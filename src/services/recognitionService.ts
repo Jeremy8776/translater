@@ -1,5 +1,6 @@
 import { NativeEventEmitter, NativeModules, Platform } from 'react-native';
 import { ensureMicrophonePermission, ensureNotificationPermission } from './permissionService';
+import type { HeardReply } from './replyTurns';
 import { DEFAULT_MICROPHONE_PROCESSING, isMicrophoneProcessing, MicrophoneProcessing } from '../config/microphone';
 
 /**
@@ -28,6 +29,8 @@ export interface RecognitionCallbacks {
     metrics: (value: RecognitionMetrics) => void;
     /** Someone in the room started or stopped talking, from the sentence recogniser's voice detector. */
     activity?: (speaking: boolean) => void;
+    /** The wearer's reply button was let go and its words are ready; see prepareReply. */
+    reply?: (value: HeardReply) => void;
     end: (error?: string) => void;
     /** Stop was pressed on the listening notification; the owner of the session stops it. */
     stopRequested?: () => void;
@@ -108,6 +111,7 @@ export class RecognitionService {
             events.addListener('recognitionSpeaker', value => { if (current(value)) callbacks.speaker?.(value); }),
             events.addListener('recognitionMetrics', value => { if (current(value)) callbacks.metrics(value); }),
             events.addListener('recognitionActivity', value => { if (current(value)) callbacks.activity?.(Boolean(value.speaking)); }),
+            events.addListener('recognitionReply', value => { if (current(value)) callbacks.reply?.(value); }),
             events.addListener('recognitionStopped', value => { if (current(value)) { void this.stop(); callbacks.end(); } }),
             events.addListener('recognitionStopRequested', value => { if (current(value)) callbacks.stopRequested?.(); }),
             events.addListener('recognitionError', value => { if (current(value)) { void this.stop(); callbacks.end(value.error); } }),
@@ -157,6 +161,21 @@ export class RecognitionService {
         const native = RecognitionService.available() ? NativeModules.SherpaRecognizer : null;
         // An older build without the method still ends the sentence at the next pause.
         if (typeof native?.endUtterance === 'function') await native.endUtterance();
+    }
+
+    /** Whether this build can hear the wearer's replies while it listens to the room; false on older APKs. */
+    static replyCapable(): boolean {
+        return RecognitionService.available() && typeof NativeModules.SherpaRecognizer.prepareReply === 'function';
+    }
+
+    /** The language replies are spoken in for the next start, as a recogniser code, or '' for no replies. */
+    async prepareReply(language: string): Promise<void> {
+        if (RecognitionService.replyCapable()) await NativeModules.SherpaRecognizer.prepareReply(language);
+    }
+
+    /** The reply button went down or came up. False when nothing is running that can hear a reply. */
+    async holdReply(down: boolean): Promise<boolean> {
+        return RecognitionService.replyCapable() && Boolean(await NativeModules.SherpaRecognizer.holdReply(down));
     }
 
     /** Cancel pending startup as well as active capture, removing observers before native stop. */

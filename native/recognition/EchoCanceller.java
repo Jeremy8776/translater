@@ -51,10 +51,13 @@ public final class EchoCanceller implements AutoCloseable {
      * leave the speaker. Does nothing when no capture is running. A replay recording also gets the frame.
      */
     public static void render(short[] frame, int rate, long presentNanos) {
-        ReferenceTrack.offer(frame, rate, presentNanos);
+        record(frame, rate, presentNanos);
         EchoCanceller canceller = active;
         if (canceller != null && rate >= 8000 && frame.length == rate / 100) canceller.reference.push(frame.clone(), rate, presentNanos);
     }
+
+    /** Playback the microphone hears but this canceller must not treat (Listen's replies): only a replay recording gets it. */
+    public static void record(short[] frame, int rate, long presentNanos) { ReferenceTrack.offer(frame, rate, presentNanos); }
 
     /**
      * Capture thread: cancel echo in place, 10 ms at a time. captureNanos is when the first sample was

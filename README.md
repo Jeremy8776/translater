@@ -73,7 +73,7 @@ multiple people, ordinary headphones, no controls between turns, and no internet
 
 | Mode | What it does |
 | --- | --- |
-| **Listen** (default) | Hears Chinese only and speaks English into connected headphones, never the phone speaker. Screen shows the English large with the Chinese as heard beneath. |
+| **Listen** (default) | Hears Chinese only and speaks English into connected headphones, never the phone speaker. Screen shows the English large with the Chinese as heard beneath. Hold **Hold to reply in Chinese**, speak English, let go: the phone says it aloud in Chinese and Listen carries on. Replying is not yet measured on the phone. |
 | **Face to face** | Two-way. The screen splits, the far half turned to face the other person; each half shows the other person's words translated, and your own words as heard along your edge. |
 | **Type** | Typed translation in either language. |
 
@@ -246,6 +246,8 @@ adb install -r android/app/build/outputs/apk/release/app-release.apk
 | `scripts/acoustic-trial.ps1` | Drives the phone over adb: plays a conversation through the desktop speakers, or `-Processing 'Test recording'` for silent digital input, then pulls and scores the recording |
 | `scripts/replay-recognition.py --push` | Pushes a WAV as the phone's silent test input |
 | `scripts/rolling-recognition.py` | Desktop replay of the phone's recogniser: `--language`, `--silence`, `--max-utterance`, `--fire-red-asr`, `--finish-only`, `--realtime` to charge phone-speed decodes |
+| `scripts/reply-press-bench.py` | Which recogniser hears a held reply best, with other people talking behind it |
+| `scripts/reply-echo-bench.py`, `.mjs` | How much of the phone's own spoken reply gets back into Listen, on saved four-channel recordings |
 | `scripts/score-conversation.py` | Error per scripted line window |
 | `scripts/score-latency.py` | Error in conversation order, and when each line finished after it was spoken |
 | `scripts/endurance-run.sh` | Git Bash: one Listen session on the test recording over adb, in the background, screen off (`OFF=1`) or in front (`FRONT=1`), with thermal, memory and cpuset sampled every 30 s |

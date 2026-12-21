@@ -25,6 +25,9 @@ public final class OutputRoutePolicy {
     /** "earbuds-private" with no headphones connected: play nothing rather than fall back to the speaker. */
     public static final int NONE = -2;
 
+    /** The wearer's reply inside Listen: always the phone speaker, like "speaker", whatever headphones are connected. */
+    public static final String REPLY = "reply";
+
     private OutputRoutePolicy() { }
 
     /**
@@ -55,6 +58,16 @@ public final class OutputRoutePolicy {
     public static boolean feedsEchoReference(int type) {
         for (int wearer : WEARER_ORDER) if (type == wearer) return false;
         return true;
+    }
+
+    /**
+     * As above for one line. A "reply" (Listen's hold to reply) sounds on the phone speaker but is never given to
+     * the canceller: on S24 recordings the canceller left enough of the phone's Chinese to be recognised as
+     * different Chinese, while untouched audio is recognised as what was said and removed by its words
+     * (src/services/replyEcho.ts). Without a reference it is not ducked either, which its own echo would trigger.
+     */
+    public static boolean feedsEchoReference(int type, String destination) {
+        return !REPLY.equals(destination) && feedsEchoReference(type);
     }
 
     /** A person-readable name for the route Android actually used. */

@@ -43,6 +43,10 @@ translator and no provider configuration. The product contract is
   short pieces, serialises translation and playback, and keeps failed originals. In Listen every
   phrase is translated as the other person's, but a line the taught voiceprint confidently matches
   is marked as the wearer's and shown without being played.
+- Replying inside Listen: `services/replyControl.ts` is the life of the hold button, `replyTurns.ts` translates
+  and speaks each press beside Listen's session, and `replyEcho.ts` removes the phone's spoken reply from what
+  Listen hears. `lineTranslation.ts` is the one guarded translation call both use. Natively, `ReplyHold.java` takes
+  the press out of the room audio and `ReplyRecognizer.java` recognises it. `components/ReplyButton.tsx` is the button.
 - `services/recognitionService.ts` is the bridge to the native sherpa-onnx recogniser in
   `native/recognition`. `recognitionInstallService.ts` installs and checks the model packs.
 - `services/sttService.ts` adapts the Android speech bridge in `native/speech`.

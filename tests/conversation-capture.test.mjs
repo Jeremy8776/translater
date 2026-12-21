@@ -177,3 +177,19 @@ test('Stop on the listening notification ends the conversation instead of renewi
     assert.deepEqual(h.states, [true, false]);
     assert.equal(h.awake.at(-1), false);
 });
+
+test('a held reply reaches its own handler, never the session, and only from the current run', async () => {
+    const replies = [], observed = [], runs = [];
+    const { ConversationCapture } = sourceLoader()('src/services/conversationCapture.ts');
+    const controller = new ConversationCapture({
+        capture: { start: async (seconds, callbacks) => { runs.push(callbacks); return true; }, stop: async () => {} },
+        createSession: async () => ({ observe: value => observed.push(value.text), stop() {} }),
+        stopOutput: async () => {}, onListening() {}, onError() {}, onMetrics() {}, onReply: value => replies.push(value.text),
+    });
+    await controller.start();
+    runs[0].reply({ text: 'on our way', spokenFrom: 1, spokenTo: 2 });
+    await controller.stop();
+    runs[0].reply({ text: 'stale', spokenFrom: 3, spokenTo: 4 });
+    assert.deepEqual(replies, ['on our way']);
+    assert.deepEqual(observed, []);
+});

@@ -6,6 +6,7 @@ import { Action, Busy, EmptyState, ErrorNote, IconButton } from './Controls';
 import { useConversation } from '../hooks/useConversation';
 import { ListeningPulse } from './ListeningPulse';
 import { StatusTicker } from './StatusTicker';
+import { ReplyButton } from './ReplyButton';
 import { ListenView } from './ConversationViews';
 import { SpeakerMode } from './SpeakerView';
 import { FaceToFace } from './FaceToFace';
@@ -87,6 +88,10 @@ export function ConversationMode(props: Props) {
             <ListeningPulse />
             <StatusTicker text={statusLine(conversation)} style={styles.caption} />
         </View>}
+
+        {/* Answer aloud without ending Listen; only while listening, since there is nothing to reply to before. */}
+        {conversation.listening && <ReplyButton state={conversation.reply} blocked={conversation.replyBlock} onHold={conversation.holdReply}
+            language={getLanguage(props.otherLanguage)?.name ?? props.otherLanguage} />}
 
         {/* One row, as in Face to face: the main action, and Clear beside it once there is something to clear. */}
         <View style={styles.controls}>

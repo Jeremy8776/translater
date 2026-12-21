@@ -1611,6 +1611,65 @@ Limits: one 18-line script, synthetic voices, desktop only. **Not yet measured o
 read `retried, speech found` and `still silent`, and count `silence` on `decode finish window` lines of 2 s or more.
 A retry costs a second decode of that piece.
 
+### Replying inside Listen, 21 December 2026
+
+Hold the button in Listen, speak English, let go, and the phone says it in Chinese on its own speaker. Listen
+keeps running, in one transcript. Nothing here has been measured on the phone; every figure is a desktop one.
+
+**What happens in a press.** While held, the microphone goes to the reply and the room recogniser is fed
+silence, so an open family line ends as it does at any pause. Everything the phone is saying pauses where it is
+and carries on at the release. The press runs from up to 0.1 s before the button to 0.2 s after it, 60 s at most.
+
+**Which recogniser hears the reply** (`scripts/reply-press-bench.py`; synthetic voices, 16 presses each, other
+talk behind). Error, and presses that contained invented Chinese:
+
+| Script and recogniser | Clean | 20 dB | 10 dB |
+| --- | --- | --- | --- |
+| `family-en`, FireRed | 1.3%, 0 | 7.1%, 1 | 44.5%, 5 |
+| `family-en`, FireRed with Listen's 4 s window | 3.9%, 0 | 34.2%, 8 | 52.3%, 9 |
+| `family-en`, SenseVoice detecting the language | 0.6%, 0 | 5.8%, 0 | 12.9%, 1 |
+| **`family-en`, SenseVoice fixed to English (built)** | 3.2%, 0 | 3.9%, 0 | **5.8%, 0** |
+| `family-en-casual`, FireRed | 1.9%, 0 | 7.7%, 3 | 37.4%, 5 |
+| **`family-en-casual`, SenseVoice fixed to English (built)** | 3.2%, 0 | 4.5%, 0 | **7.1%, 0** |
+
+A press decoded in about 0.07 s against 0.97 s. FireRed read some quiet recordings of Jeremy better, but wrote
+Chinese for others. SenseVoice writes "The." or "I." for silence, so a speech check runs first: it accepted all
+32 lines, also at 5% level, and refused the silent stretches. It is a second copy of the installed sentence
+pack, loaded once listening has begun. No download, but more memory, not yet measured.
+
+**The phone hearing itself.** The echo canceller does not solve this. On the four-channel S24 recordings of 14
+and 15 December it reported 0 dB removed on 1316 of about 1343 level lines, and what it left was recognised as different Chinese that no
+text check can match. The untouched microphone is recognised almost as spoken. So a reply is kept away from the
+canceller, and its words are removed as text (`replyEcho.ts`). Eight recordings, cut as Listen cuts
+(`scripts/reply-echo-bench.py`, then `.mjs`), phrases heard over a reply:
+
+| Audio | Phrases | Passed the general echo check | Passed the reply check |
+| --- | --- | --- | --- |
+| **Untouched (built)** | 73 | 26 | 17, all read as people |
+| After the canceller | 49 | 36 | 24, about 8 of them the phone |
+
+The rules were chosen on these same recordings, which are Face to face and Speaker sessions, so expect worse.
+
+**What is lost.** Family speech while the button is held. Interjections under four characters or words over a
+reply, from when its speech is being made to 0.5 s after it ends. Speech the reply simply drowns out.
+
+**Routes.** On 13 September the S24 played Chinese lines through Bluetooth headphones and English ones through
+its own speaker in one session, read from Android's routed device ([Device ceiling](DEVICE_CEILING.md)). The
+reply uses the same mechanism but has not been checked. Each line now logs `playback route asked X, used Y`,
+sampled every 0.1 s while it plays, so a move part way shows.
+
+**Limits.** One press is one language, yours. The screen must be on and unlocked to press. Without the sentence
+pack or an offline voice for the other language, Listen runs as before and the screen says what is missing.
+
+**To check on the phone**, headphones connected, media volume of the phone's own speaker up:
+
+1. `playback route asked` and `used` both name the phone speaker for replies, headphones for the rest.
+2. Ten replies in a quiet room with nobody else talking: no new Chinese line appears. `reply echo` lines count
+   what was removed.
+3. Someone speaks Chinese over a reply: their line is kept.
+4. Hold while a headphone line plays: it stops, and carries on at the release.
+5. `reply press` (time to words), `speech for reply waited`, and peak memory against the 3.9 GB of before.
+
 ## Build order
 
 Each step is measured on the replay bench before the phone, so improvements stay attributable.

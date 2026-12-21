@@ -148,6 +148,7 @@ public final class SherpaRecognizerModule extends ReactContextBaseJavaModule imp
         final java.util.concurrent.atomic.AtomicInteger sentenceCount = new java.util.concurrent.atomic.AtomicInteger();
         android.media.audiofx.AcousticEchoCanceler canceller = null;
         EchoCanceller ownVoice = null;
+        ReplyRecognizer reply = null;
         final EnduranceLog stamina = new EnduranceLog();
         boolean resolved = false;
         try {
@@ -226,6 +227,9 @@ public final class SherpaRecognizerModule extends ReactContextBaseJavaModule imp
             RecognitionMetrics metrics = new RecognitionMetrics(context, loadMs, loadStart - verifyStart);
             promise.resolve(true);
             resolved = true;
+            // After listening has begun, so the reply's own model never delays Start.
+            if (sentences != null && !replyLanguage.isEmpty()) activeReply = reply = new ReplyRecognizer(sentenceDirectory, replyLanguage,
+                (text, from, to, pitchHz, voicedFrames) -> emitReply(token, id, text, from, to, pitchHz, voicedFrames));
             short[] input = new short[1600];
             android.media.AudioTimestamp stamp = new android.media.AudioTimestamp();
             long began = SystemClock.elapsedRealtime();
@@ -262,7 +266,11 @@ public final class SherpaRecognizerModule extends ReactContextBaseJavaModule imp
                 // SenseVoice reads the signal before gain better than after it (RollingRecognizer.accept).
                 float[] ungained = sentences == null ? null : toFloat(input, count);
                 float[] pcm = toFloat(input, count);
-                level.process(pcm, count);
+                // Held to reply: the audio is the wearer's and the room recogniser hears silence, which ends an open line
+                // as any pause does. Gain is left alone, so a voice at the phone does not turn the room down afterwards.
+                boolean replying = reply != null && reply.take(ungained, count);
+                if (replying) { java.util.Arrays.fill(ungained, 0f); java.util.Arrays.fill(pcm, 0f); }
+                else level.process(pcm, count);
                 if (tape != null) tape.frame(raw, pcm, microphone == null ? null : microphone.second(), playback.fill(capturedNanos, count), count);
                 // A recording is capped at half an hour. An unbounded run used to be cut into ten-minute
                 // native runs, each with its own file, so rolling over keeps a long sitting fully covered.
@@ -270,15 +278,15 @@ public final class SherpaRecognizerModule extends ReactContextBaseJavaModule imp
                 // A working microphone is never digitally silent. The S24 returned -120 dBFS for call
                 // capture, and a privacy toggle does the same, so fail visibly instead of listening to nothing.
                 if (level.lastRms() >= InputGain.DIGITAL_SILENCE) heardSignal = true;
-                else if (!heardSignal && SystemClock.elapsedRealtime() - began > 3000) throw new IllegalStateException("SILENT_INPUT");
+                else if (!heardSignal && !replying && SystemClock.elapsedRealtime() - began > 3000) throw new IllegalStateException("SILENT_INPUT");
                 levelSum += level.lastRms();
                 levelFrames++;
                 long computeStart = SystemClock.elapsedRealtimeNanos();
                 // Listening one way, the streaming model only draws the live caption, and nobody reads it with the
                 // app not in front. Two-way keeps it: LanguageGuard judges SenseVoice's language pick from it.
-                boolean captions = sentences == null || listen.isEmpty() || foreground;
+                boolean captions = !replying && (sentences == null || listen.isEmpty() || foreground);
                 if (captions != captioning) {
-                    android.util.Log.i("TranslaterTiming", captions ? "live captions resumed" : "live captions paused: app not in front");
+                    android.util.Log.i("TranslaterTiming", captions ? "live captions resumed" : replying ? "live captions paused: replying" : "live captions paused: app not in front");
                     // The stream missed audio while paused, so it starts clean.
                     if (captions) { stream.release(); stream = recognizer.createStream(""); previous = ""; }
                     captioning = captions;
@@ -366,6 +374,7 @@ public final class SherpaRecognizerModule extends ReactContextBaseJavaModule imp
             }
             // Queued sentence decodes finish before the streaming model and stream are freed.
             if (sentences != null) sentences.release();
+            if (reply != null) { if (activeReply == reply) activeReply = null; reply.close(); }
             if (stream != null) stream.release();
             if (recognizer != null) recognizer.release();
             String ended = stamina.end();
@@ -406,33 +415,16 @@ public final class SherpaRecognizerModule extends ReactContextBaseJavaModule imp
         return pcm;
     }
 
-    /**
-     * live marks a streaming partial that is for captions only; committed text will follow from SenseVoice.
-     * span is the wall-clock ms the sentence's audio was heard, when known.
-     */
-    /** pitch is { median Hz, voiced frames } for a sentence-model clause, used to pick a male or female voice. */
     private void emitText(int token, String id, String text, boolean isFinal, boolean live, float[] embedding, Long segmentId, long[] span, double[] pitch) {
-        WritableMap result = Arguments.createMap();
-        result.putString("text", text); result.putBoolean("isFinal", isFinal); result.putBoolean("live", live);
-        if (segmentId != null) result.putDouble("segmentId", segmentId);
-        if (span != null) { result.putDouble("spokenFrom", span[0]); result.putDouble("spokenTo", span[1]); }
-        if (pitch != null) { result.putDouble("voicePitchHz", pitch[0]); result.putDouble("voicedFrames", pitch[1]); }
-        if (embedding != null && embedding.length > 0) {
-            WritableArray voice = Arguments.createArray();
-            for (float value : embedding) voice.pushDouble(value);
-            result.putArray("embedding", voice);
-        }
-        result.putDouble("at", SystemClock.elapsedRealtime());
-        emit(token, id, "recognitionText", result);
+        emit(token, id, "recognitionText", RecognitionEvents.text(text, isFinal, live, embedding, segmentId, span, pitch));
+    }
+    private void emitReply(int token, String id, String text, long from, long to, float pitchHz, int voicedFrames) {
+        SessionRecorder tape = activeTape;
+        if (tape != null) tape.event("reply", from + "|" + to + "|" + text);
+        emit(token, id, "recognitionReply", RecognitionEvents.reply(text, from, to, pitchHz, voicedFrames));
     }
     private void emitSpeaker(int token, String id, long segmentId, float[] embedding) {
-        if (embedding == null || embedding.length == 0) return;
-        WritableMap result = Arguments.createMap();
-        result.putDouble("segmentId", segmentId);
-        WritableArray voice = Arguments.createArray();
-        for (float value : embedding) voice.pushDouble(value);
-        result.putArray("embedding", voice);
-        emit(token, id, "recognitionSpeaker", result);
+        if (embedding != null && embedding.length > 0) emit(token, id, "recognitionSpeaker", RecognitionEvents.speaker(segmentId, embedding));
     }
     private void emit(int token, String id, String name, WritableMap result) {
         if (token != generation || !context.hasActiveReactInstance()) return;
@@ -451,6 +443,18 @@ public final class SherpaRecognizerModule extends ReactContextBaseJavaModule imp
 
     /** Speaker mode's hold button was let go: end the sentence now and keep listening. */
     @ReactMethod public void endUtterance(Promise promise) { endRequested = true; promise.resolve(null); }
+
+    /** The recogniser code of the wearer's language for the next start, so Listen can hear replies; "" for no replies. */
+    private volatile String replyLanguage = "";
+    private volatile ReplyRecognizer activeReply;
+    @ReactMethod public void prepareReply(String language, Promise promise) { replyLanguage = language == null ? "" : language; promise.resolve(null); }
+
+    /** Listen's reply button went down or came up. Resolves false when no running session can hear a reply. */
+    @ReactMethod public void holdReply(boolean down, Promise promise) {
+        ReplyRecognizer reply = activeReply;
+        if (reply != null) reply.hold(down);
+        promise.resolve(reply != null);
+    }
 
     /** Whether the running capture survives the app leaving the foreground; JavaScript stops the session when not. */
     @ReactMethod public void backgroundCapture(Promise promise) { promise.resolve(ListeningService.active()); }
