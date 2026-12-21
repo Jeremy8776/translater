@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect } from 'react';
 import { NativeScrollEvent, StyleSheet, View } from 'react-native';
 import { useAppTheme } from '../theme/ThemeContext';
 import { AppTheme } from '../theme/theme';
@@ -8,17 +8,15 @@ import { ListeningPulse } from './ListeningPulse';
 import { StatusTicker } from './StatusTicker';
 import { ReplyButton } from './ReplyButton';
 import { ListenView } from './ConversationViews';
-import { SpeakerMode } from './SpeakerView';
 import { FaceToFace } from './FaceToFace';
 import { getLanguage } from '../config/languages';
-import { ConversationView, SpeakerInput } from '../config/conversationModes';
-import { PreferencesService } from '../services/preferencesService';
+import { ConversationView } from '../config/conversationModes';
 
 export type { ConversationView };
 
 interface Props {
     selfLanguage: string; otherLanguage: string; onSetup: () => void;
-    /** Listen translates them into your headphones; Speaker says your words aloud in their language; Face to face splits the screen. */
+    /** Listen translates them into your headphones; Face to face splits the screen. */
     view: ConversationView;
     /** Whether translations may play through the phone speaker. Only Face to face offers the switch. */
     speakerAllowed: boolean; onSpeakerAllowedChange: (value: boolean) => void;
@@ -44,11 +42,7 @@ export function isFollowing(event: NativeScrollEvent, tolerance: number): boolea
 export function ConversationMode(props: Props) {
     const { theme } = useAppTheme();
     const styles = createStyles(theme);
-    // Speaker's hold to talk or open mic, kept between visits; read by the conversation at each start.
-    const [speakerInput, setSpeakerInput] = useState<SpeakerInput>('hold');
-    useEffect(() => { void PreferencesService.getSpeakerInput().then(setSpeakerInput); }, []);
-    const chooseInput = (value: SpeakerInput) => { setSpeakerInput(value); void PreferencesService.setSpeakerInput(value); };
-    const conversation = useConversation({ selfLanguage: props.selfLanguage, otherLanguage: props.otherLanguage, speakerAllowed: props.speakerAllowed, view: props.view, speakerInput });
+    const conversation = useConversation({ selfLanguage: props.selfLanguage, otherLanguage: props.otherLanguage, speakerAllowed: props.speakerAllowed, view: props.view });
     const running = conversation.listening || conversation.starting;
     const { onActiveChange } = props;
     useEffect(() => { onActiveChange?.(running); }, [running, onActiveChange]);
@@ -66,12 +60,6 @@ export function ConversationMode(props: Props) {
     if (props.view === 'face') return <View style={styles.section}>
         <FaceToFace conversation={conversation} selfLanguage={props.selfLanguage} otherLanguage={props.otherLanguage}
             speakerAllowed={props.speakerAllowed} onSpeakerAllowedChange={props.onSpeakerAllowedChange} onSetup={props.onSetup} />
-    </View>;
-
-    // Speaker has its own controls: hold to talk or open mic.
-    if (props.view === 'speaker') return <View style={styles.section}>
-        <SpeakerMode conversation={conversation} selfLanguage={props.selfLanguage} otherLanguage={props.otherLanguage}
-            status={statusLine(conversation)} onSetup={props.onSetup} input={speakerInput} onInput={chooseInput} />
     </View>;
 
     const active = conversation.listening || conversation.starting;
@@ -115,11 +103,11 @@ export function TypeOnlyNotice({ notice, onType }: { notice: { title: string; bo
     </View>;
 }
 
-/** Listen's resting line. Speaker and Face to face word their own. */
+/** Listen's resting line; Face to face words its own. Only hearing needs headphones: a reply plays on the phone's own speaker. */
 function restingText(active: boolean, self: string, other: string): string {
     const from = getLanguage(other)?.name ?? other;
     const to = getLanguage(self)?.name ?? self;
-    return active ? `Listening for ${from}.` : `Put your headphones in. ${from} around you becomes ${to} in your ears.`;
+    return active ? `Listening for ${from}.` : `With headphones in, ${from} around you becomes ${to} in your ears. Once started, hold the button to reply aloud in ${from}, headphones or not.`;
 }
 
 type Conversation = ReturnType<typeof useConversation>;

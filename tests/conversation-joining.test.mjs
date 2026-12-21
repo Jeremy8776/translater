@@ -9,21 +9,21 @@ const settle = async () => { for (let index = 0; index < 6; index++) await tick(
  * A session over fakes, for how committed pieces become entries and speech: joining short pieces, and the
  * voice each translation is spoken in. Translation echoes the text with its target language.
  */
-function harness(config = {}, schedule) {
+function harness(config = {}, schedule, translate = async request => ({ text: `[${request.to}] ${request.text}` }), report) {
     const load = sourceLoader();
     const { ConversationSession } = load('src/services/conversationSession.ts');
     const { EngineRegistry } = load('src/services/translationEngine.ts');
     const engines = new EngineRegistry();
     engines.register({
         id: 'fake', offline: true, isReady: () => true,
-        translate: async request => ({ text: `[${request.to}] ${request.text}`, from: request.from, to: request.to, engine: 'fake' }),
+        translate: async request => ({ from: request.from, to: request.to, engine: 'fake', ...await translate(request) }),
     });
     const spoken = [];
     const entries = [];
     let clock = 1000;
     const session = new ConversationSession(
         { selfLanguage: 'ENGLISH', otherLanguage: 'CHINESE', preferOffline: true, commit: { stabilityMs: 100, minUnits: 1 }, maxQueueDepth: 3, ...config },
-        { engines, speak: async job => { spoken.push(job); }, identify: () => null, now: () => clock, schedule },
+        { engines, speak: async job => { spoken.push(job); }, identify: () => null, now: () => clock, schedule, report },
         { onEntry: entry => entries.push({ ...entry }), onError: () => {}, onBacklog: () => {} },
     );
     // Sentence-model finals, as the recogniser commits them: final at once, with when the words were heard.
@@ -84,4 +84,23 @@ test('a clause judged by its pitch carries that voice gender to its spoken trans
     await h.sentence('好的好的呀', 3000, { voicePitchHz: 240, voicedFrames: 3 });
     assert.deepEqual(h.entries.filter(entry => entry.status === 'complete').map(entry => entry.voiceGender), ['male', 'female', undefined]);
     assert.deepEqual(h.spoken.map(job => job.gender), ['male', 'female', undefined], 'too little voiced audio keeps the default voice');
+});
+
+test('a line that grew while it waited is translated as its latest version only', async () => {
+    const requests = [];
+    const h = harness({ shortStitchMs: 1700 }, manualTimers().schedule, async request => { requests.push(request.text); return { text: request.text }; });
+    // Three pieces land before the translator gets to the first.
+    for (const text of ['Okay,', 'everyone,', "let's eat."]) h.session.observe({ text, isFinal: true, at: 1000, spokenFrom: 500, spokenTo: 1000 });
+    await settle();
+    // The first is already with the translator; the middle version is skipped, never translated.
+    assert.deepEqual(requests, ['Okay,', "Okay, everyone, let's eat."]);
+});
+
+test('a translation that runs on is never spoken, and the next line still is', async () => {
+    const reports = [];
+    const h = harness({}, undefined, async request => ({ text: request.text === 'Yes.' ? '我们今天晚上一起去吃饭然后看电影再去公园散步最后回家睡觉明天早上还要早起去上班' : `[zh] ${request.text}` }), message => reports.push(message));
+    await h.sentence('Yes.', 1000);
+    await h.sentence('Where is the station?', 4000);
+    assert.deepEqual(h.spoken.map(job => job.text), ['[zh] Where is the station?']);
+    assert.ok(reports.some(report => /^translation ran on \(4 chars in, \d+ out\), not spoken$/.test(report)), 'counted, never quoted');
 });

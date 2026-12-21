@@ -7,7 +7,6 @@ import { TranslationQueue } from './translationQueue';
 import { cleanRecognized, joinSegments, segment } from './textSegments';
 import { contextLines, translateLine } from './lineTranslation';
 import { genderFromPitch, VoiceGender } from './voiceGender';
-import { endsPress, Hold, lockRuns, RELEASE_GRACE_MS, spokenWhileHeld } from './speakerLock';
 
 export interface ConversationEntry {
     id: string;
@@ -47,22 +46,10 @@ export interface SessionConfig {
      */
     listenOnly?: boolean;
     /**
-     * One-way speaking, the opposite of listenOnly: the wearer's speech, translated for the phone speaker.
-     * The first sentence in either language fixes the direction for the conversation (see lockRuns); anything
-     * later in the opposite language is the phone's own playback or the other person, and is dropped.
-     */
-    speakOnly?: boolean;
-    /**
-     * With speakOnly: the wearer holds a button while speaking (see hold()). Only phrases spoken while held
-     * are translated, and each press locks the direction afresh, so the wearer may switch language per press.
-     */
-    pushToTalk?: boolean;
-    /**
      * Only a short piece (SHORT_PIECE_UNITS words or characters at most) waits this long for its continuation.
      * Clause commits at every comma split lines into separate entries and utterances on the S24 ("Okay," /
      * "everyone," / "let's eat before it gets cold.", "奶奶，"), while holding every piece with stitchMs made
-     * 30 of 31 turns slower. 0 keeps every piece separate. Speaking one way (speakOnly), every piece short of a
-     * sentence end waits, since only the wearer is talking; see waitsForMore.
+     * 30 of 31 turns slower. 0 keeps every piece separate; see continuesClause.
      */
     shortStitchMs?: number;
 }
@@ -81,11 +68,6 @@ function speechUnits(text: string): number {
  */
 function continuesClause(text: string): boolean {
     return speechUnits(text) <= SHORT_PIECE_UNITS && /[,，、]\s*$/.test(text);
-}
-
-/** A piece that ends a sentence; anything else in Speaker mode is the wearer still going. */
-function endsSentence(text: string): boolean {
-    return /[。？！.?!]\s*$/.test(text);
 }
 
 export interface SessionDependencies {
@@ -150,10 +132,6 @@ export class ConversationSession {
     private activeSegmentId: number | null = null;
     /** When the committing sentence's audio was heard (wall clock), when the recogniser reports it. */
     private activeSpan: { from: number; to: number } | null = null;
-    /** Speaker mode: the wearer's language, fixed by the first sentence heard in either; see lockRuns. */
-    private speakingIn: string | null = null;
-    /** Push to talk: the latest presses, newest last. */
-    private holds: Hold[] = [];
     /** The committing clause's voice gender, when its pitch could be judged. */
     private activeGender: VoiceGender | undefined;
 
@@ -228,22 +206,6 @@ export class ConversationSession {
         this.segmentEntries.delete(segmentId);
     }
 
-    /** Push to talk: the button went down or came up. Each press may be in either language. */
-    hold(down: boolean): void {
-        const now = this.deps.now();
-        if (down) {
-            // A new press is a new line: whatever the last one said is finished.
-            this.closeOpen();
-            this.holds = [...this.holds.slice(-7), { from: now, to: null }];
-            this.speakingIn = null;
-        } else {
-            const last = this.holds[this.holds.length - 1];
-            if (last && last.to === null) this.holds = [...this.holds.slice(0, -1), { from: last.from, to: now }];
-            // The press's last piece closes its line (see handleRun); this is for a release whose decode never comes.
-            if (this.open) this.armClose(RELEASE_GRACE_MS);
-        }
-    }
-
     /** End the turn. Pending speech is dropped and no further work is accepted. */
     stop(): void {
         this.stopped = true;
@@ -280,23 +242,7 @@ export class ConversationSession {
         const heard = this.audible(text, this.activeSpan);
         if (!heard || isNoisePhrase(heard)) return;
         if (this.config.listenOnly) { this.handleRun(id, heard); return; }
-        let runs = splitByLanguage(heard, [this.config.selfLanguage, this.config.otherLanguage]);
-        if (this.config.speakOnly && this.config.pushToTalk && !spokenWhileHeld(this.holds, this.activeSpan, this.deps.now())) {
-            // Not the wearer's turn: the phone's own playback after letting go, or someone else.
-            this.deps.report?.('speaker mode dropped a phrase spoken while the button was up');
-            return;
-        }
-        if (this.config.speakOnly) {
-            const result = lockRuns(runs, this.speakingIn, [this.config.selfLanguage, this.config.otherLanguage],
-                texts => joinSegments(texts.flatMap(text => segment(text))));
-            if (result.locked && !this.speakingIn) this.deps.report?.(`speaker mode locked to ${result.locked}`);
-            this.speakingIn = result.locked;
-            // A count, never text: how often the phone heard its own voice or the other person.
-            if (result.dropped) this.deps.report?.(`speaker mode dropped ${result.dropped} of ${runs.length} runs`);
-            if (!result.text) return;
-            // Once the opposite language is cut out, what is left is one line of the wearer's.
-            runs = [{ text: result.text, language: result.locked }];
-        }
+        const runs = splitByLanguage(heard, [this.config.selfLanguage, this.config.otherLanguage]);
         // A single-language phrase keeps its id; runs of a mixed phrase get stable suffixes.
         runs.forEach((run, index) => this.handleRun(runs.length === 1 ? id : `${id}-${index}`, run.text));
     }
@@ -313,29 +259,16 @@ export class ConversationSession {
         // with two languages, the one being spoken says who is speaking. It is only a
         // stand-in, and it cannot separate two people sharing a language, which is exactly
         // the case voice matching is for.
-        // Speaking one way, everything kept is the wearer's and is for the phone speaker.
-        const speaker = this.config.speakOnly ? true : this.config.listenOnly ? isSelf === true : isSelf ?? (directedBy === 'language' ? from === this.config.selfLanguage : null);
+        const speaker = this.config.listenOnly ? isSelf === true : isSelf ?? (directedBy === 'language' ? from === this.config.selfLanguage : null);
         const stitchMs = this.config.stitchMs ?? 0;
         const now = this.deps.now();
         const open = this.open;
-        // Holding to speak, pieces join until a sentence ends or the press does, and that sentence is translated
-        // and shown at once. Its audio waits for the release (useConversation's speak): speaking while the button
-        // was down masked the wearer's next sentence (S24, 15/12/2026). Speaking every comma piece translated
-        // "two croissants," with nothing around it.
-        const pressed = this.config.speakOnly === true && this.config.pushToTalk === true;
-        const closesLine = pressed && (endsPress(this.holds, this.activeSpan) || endsSentence(text));
-        const released = pressed && this.holds[this.holds.length - 1]?.to != null;
         if (open && open.entry.from === from && open.entry.to === to && now - open.at <= open.window) {
             // The same sentence continuing after a short pause: grow the entry instead of fragmenting it.
             const grown: ConversationEntry = { ...open.entry, original: joinSegments([...segment(open.entry.original), ...segment(text)]), status: 'pending' };
             this.submit(grown);
-            if (pressed) {
-                this.open = { entry: grown, at: now, window: Infinity };
-                if (closesLine) this.closeOpen();
-                else if (released) this.armClose(RELEASE_GRACE_MS);
-            }
-            else if (stitchMs > 0) { this.open = { entry: grown, at: now, window: stitchMs }; this.armClose(stitchMs); }
-            else if (this.waitsForMore(grown.original)) {
+            if (stitchMs > 0) { this.open = { entry: grown, at: now, window: stitchMs }; this.armClose(stitchMs); }
+            else if (continuesClause(grown.original)) {
                 // Still a short piece mid-sentence ("Okay," then "everyone,"): keep waiting for the rest.
                 this.open = { entry: grown, at: now, window: open.window };
                 this.armClose(open.window);
@@ -361,22 +294,8 @@ export class ConversationSession {
         }
         this.submit(entry);
         const shortStitchMs = this.config.shortStitchMs ?? 0;
-        if (pressed) {
-            if (closesLine) return;
-            this.open = { entry, at: now, window: Infinity };
-            if (released) this.armClose(RELEASE_GRACE_MS);
-        }
-        else if (stitchMs > 0) { this.open = { entry, at: now, window: stitchMs }; this.armClose(stitchMs); }
-        else if (shortStitchMs > 0 && this.waitsForMore(text)) { this.open = { entry, at: now, window: shortStitchMs }; this.armClose(shortStitchMs); }
-    }
-
-    /**
-     * Whether a piece waits for its continuation. In a room, only a short piece ending in a comma (see
-     * continuesClause). Speaking one way every piece is the wearer's, so nobody else's turn is delayed by
-     * waiting: anything short of a sentence end waits, and a long order is spoken whole rather than per comma.
-     */
-    private waitsForMore(text: string): boolean {
-        return this.config.speakOnly ? !endsSentence(text) : continuesClause(text);
+        if (stitchMs > 0) { this.open = { entry, at: now, window: stitchMs }; this.armClose(stitchMs); }
+        else if (shortStitchMs > 0 && continuesClause(text)) { this.open = { entry, at: now, window: shortStitchMs }; this.armClose(shortStitchMs); }
     }
 
     private submit(entry: ConversationEntry): void {
@@ -413,10 +332,6 @@ export class ConversationSession {
     /** Language first, speaker as the fallback. Routing still follows the speaker. */
     private direction(text: string, isSelf: boolean | null) {
         if (this.config.listenOnly) return { from: this.config.otherLanguage, to: this.config.selfLanguage, directedBy: 'language' as const };
-        if (this.config.speakOnly) {
-            const from = this.speakingIn ?? this.config.selfLanguage;
-            return { from, to: from === this.config.selfLanguage ? this.config.otherLanguage : this.config.selfLanguage, directedBy: 'language' as const };
-        }
         const resolved = resolveDirection(text, this.config.selfLanguage, this.config.otherLanguage, isSelf);
         return { from: resolved.from, to: resolved.to, directedBy: resolved.source };
     }

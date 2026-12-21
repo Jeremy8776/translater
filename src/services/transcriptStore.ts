@@ -22,8 +22,11 @@ import type { ConversationEntry } from './conversationSession';
  */
 
 /** A transcript belongs to the mode and language pair it was heard in, and is only shown there. */
-/** speaker marks Speaker mode; files written before it existed have none and belong to Face to face. */
-export interface TranscriptScope { listen: boolean; speaker?: boolean; selfLanguage: string; otherLanguage: string; }
+/**
+ * Files from builds that had Speaker mode (removed 21/12/2026) also carry speaker: true with listen: false. The mark is
+ * ignored, so a conversation kept there opens in Face to face rather than being lost.
+ */
+export interface TranscriptScope { listen: boolean; selfLanguage: string; otherLanguage: string; }
 export interface SavedTranscript extends TranscriptScope { savedAt: number; entries: ConversationEntry[]; }
 
 /** The storage boundary: candidates newest first on read, so a damaged file falls back to its spare. */
@@ -79,14 +82,14 @@ export function parseTranscript(stored: string): SavedTranscript | null {
         const entries = value.entries
             .map((entry, index) => parseEntry(entry, `kept-${savedAt}-${index}`))
             .filter((entry): entry is ConversationEntry => entry !== null);
-        return { listen: value.listen, speaker: value.speaker === true, selfLanguage: value.selfLanguage, otherLanguage: value.otherLanguage, savedAt, entries };
+        return { listen: value.listen, selfLanguage: value.selfLanguage, otherLanguage: value.otherLanguage, savedAt, entries };
     } catch {
         return null;
     }
 }
 
 function sameScope(a: TranscriptScope, b: TranscriptScope): boolean {
-    return a.listen === b.listen && (a.speaker === true) === (b.speaker === true) && a.selfLanguage === b.selfLanguage && a.otherLanguage === b.otherLanguage;
+    return a.listen === b.listen && a.selfLanguage === b.selfLanguage && a.otherLanguage === b.otherLanguage;
 }
 
 interface KeeperOptions {

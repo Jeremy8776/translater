@@ -1670,6 +1670,21 @@ pack or an offline voice for the other language, Listen runs as before and the s
 4. Hold while a headphone line plays: it stops, and carries on at the release.
 5. `reply press` (time to words), `speech for reply waited`, and peak memory against the 3.9 GB of before.
 
+### Speaker mode removed, 21 December 2026
+
+Speaker mode (Hold to talk and Open mic) is gone. The app has Listen, Face to face and Type. Jeremy's reason: it was
+meant as a live translator for ordering, and Listen's reply button now covers that. Its measurements in
+[simultaneous translation research](SIMULTANEOUS_TRANSLATION_RESEARCH.md) stay as history.
+
+**What is lost.** Hands-free speaking, and choosing either language per press. A reply is not live interpreting:
+nothing is said until the button is let go, and it hears only the wearer's own language.
+
+**Replying without headphones.** Read in the code, not tried on the phone: nothing on the reply path asks for them.
+A reply always chooses the phone speaker. Family lines are then shown and not spoken.
+
+**A saved Speaker conversation** opens in Face to face. There is one saved conversation, so the next one in any mode
+replaces it, as before. The mode itself was never saved, so the app always opens in Listen.
+
 ## Build order
 
 Each step is measured on the replay bench before the phone, so improvements stay attributable.

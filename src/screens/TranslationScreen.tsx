@@ -16,13 +16,12 @@ import { DEFAULT_SILENCE_WINDOW_MS } from '../services/sttService';
 import { warmLlm } from '../services/engines/llmEngine';
 import { setKeyboardLanguage } from '../services/keyboardLanguage';
 
-type Mode = 'listen' | 'speaker' | 'face' | 'type';
+type Mode = 'listen' | 'face' | 'type';
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
 
 /** The ways to use the app are peers, so they sit side by side rather than behind one another. */
 const MODES: { id: Mode; label: string; description: string; icon: IconName }[] = [
-    { id: 'listen', label: 'Listen', description: 'What they say, translated into your headphones', icon: 'ear-outline' },
-    { id: 'speaker', label: 'Speaker', description: 'What you say, spoken aloud in their language', icon: 'megaphone-outline' },
+    { id: 'listen', label: 'Listen', description: 'What they say, translated into your headphones; hold to reply aloud', icon: 'ear-outline' },
     { id: 'face', label: 'Face to face', description: 'Split screen for two people across a table', icon: 'people-outline' },
     { id: 'type', label: 'Type', description: 'Type a message', icon: 'keypad-outline' },
 ];
@@ -103,7 +102,7 @@ export default function TranslationScreen() {
             return <Pressable key={item.id} accessibilityRole="tab" accessibilityLabel={item.label} accessibilityHint={item.description}
                 accessibilityState={{ selected: active, disabled: busy }} disabled={busy} onPress={() => setMode(item.id)}
                 style={({ pressed }) => [styles.mode, active && styles.modeActive, active && styles.modeWide, pressed && styles.pressed, busy && !active && styles.disabled]}>
-                {/* The chosen mode is named, the others are icons: on a 360 point phone the name and four icons do not
+                {/* The chosen mode is named, the others are icons: on a 360 point phone the name and the icons do not
                     all fit, and the name is what says where you are. */}
                 {active ? <Text numberOfLines={1} style={[styles.modeText, styles.modeTextActive]}>{item.label}</Text>
                     : <Ionicons name={item.icon} size={MODE_ICON} color={theme.colors.textSecondary} />}
@@ -144,7 +143,7 @@ export default function TranslationScreen() {
         <StatusBar style={themeMode === 'dark' ? 'light' : 'dark'} />
         {/* Edge-to-edge Android no longer resizes the window for the keyboard, so padding is needed on both platforms. */}
         <KeyboardAvoidingView style={styles.shell} behavior="padding">
-            {/* Settings sits outside the pill, so the four modes keep the whole pill and the chosen name always fits. */}
+            {/* Settings sits outside the pill, so the three modes keep the whole pill and the chosen name always fits. */}
             {!immersive && <View style={styles.header}>{modes}<IconButton label="Open settings" icon="settings-outline" onPress={() => void openSettings()} /></View>}
             <View style={styles.workspace}>
                 {!(mode === 'type' && keyboardOpen) && !immersive && <View style={styles.sidebar}>

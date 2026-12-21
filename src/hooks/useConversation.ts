@@ -21,7 +21,7 @@ import { ScreenAwake } from '../services/screenAwake';
 import { getLanguage, languageCode } from '../config/languages';
 import { ReplyTurns, withReplies } from '../services/replyTurns';
 import { replyBlocked, ReplyControl, ReplyState, RESTING } from '../services/replyControl';
-import { ConversationView, HELD_PLAYBACK_LIMIT_MS, modePlan, SpeakerInput } from '../config/conversationModes';
+import { ConversationView, modePlan } from '../config/conversationModes';
 import { RoomLevel } from '../services/roomLevel';
 import { SpeakerVerifier } from '../services/speakerVerification';
 import { SpeakerProfileService } from '../services/speakerProfileService';
@@ -43,15 +43,13 @@ export interface ConversationOptions {
     selfLanguage: string; otherLanguage: string;
     /** False keeps translations meant for the phone speaker on screen only; read at each utterance. */
     speakerAllowed?: boolean;
-    /** Listen, Face to face or Speaker; see modePlan. Read at start. */
+    /** Listen or Face to face; see modePlan. Read at start. */
     view: ConversationView;
-    /** Speaker mode only: hold to talk or open mic. Read at start. */
-    speakerInput?: SpeakerInput;
 }
 
-/** A transcript belongs to its mode and language pair; Speaker is kept apart from Face to face. */
+/** A transcript belongs to its mode and language pair. */
 function scopeOf(options: ConversationOptions) {
-    return { listen: options.view === 'listen', speaker: options.view === 'speaker', selfLanguage: options.selfLanguage, otherLanguage: options.otherLanguage };
+    return { listen: options.view === 'listen', selfLanguage: options.selfLanguage, otherLanguage: options.otherLanguage };
 }
 
 /** Adapt the tested capture lifetime to React without depending on render callback identity. */
@@ -107,9 +105,6 @@ export function useConversation(options: ConversationOptions) {
      * takes the session with it, which is a build without the native bridge, so say so on screen.
      */
     const [awake, setAwake] = useState(true);
-    /** Speaker mode: whether the hold button is down. */
-    const [held, setHeld] = useState(false);
-    const heldRef = useRef(false);
     /** Listen's reply button: its state, why it cannot be used ('' when it can), and the running session's replies. */
     const [reply, setReply] = useState<ReplyState>(RESTING);
     const [replyBlock, setReplyBlock] = useState('');
@@ -131,21 +126,15 @@ export function useConversation(options: ConversationOptions) {
         // A test recording stands in for the room; speaking would put sound in the room it replaces.
         // Listen plays only in headphones (never the room), so a test recording still exercises its speech and voices.
         const listen = optionsRef.current.view === 'listen';
-        const plan = modePlan(optionsRef.current.view, optionsRef.current.selfLanguage, optionsRef.current.otherLanguage, optionsRef.current.speakerInput);
+        const plan = modePlan(optionsRef.current.view, optionsRef.current.selfLanguage, optionsRef.current.otherLanguage);
         if (processingRef.current === 'file' && (!listen || job.destination === 'reply')) { timingLog('speech skipped for test input'); timings.delete(job.id); return false; }
         // With the phone speaker switched off, the other person reads the translation on screen instead.
-        if (job.destination === 'speaker' && optionsRef.current.speakerAllowed === false && !plan.speakerAlways) { timingLog('speech kept on screen, speaker off'); timings.delete(job.id); return false; }
+        if (job.destination === 'speaker' && optionsRef.current.speakerAllowed === false) { timingLog('speech kept on screen, speaker off'); timings.delete(job.id); return false; }
         const began = Date.now();
-        // Hold to talk: silent while the button is down. Speaking there masked the wearer's next sentence and
-        // the phone heard its own voice (S24, 15/12/2026); the line shows on screen and plays at the release.
-        const held = plan.holdToSpeak && optionsRef.current.view === 'speaker'
-            ? await waitForQuiet(() => heldRef.current, { maxWaitMs: HELD_PLAYBACK_LIMIT_MS }) : 0;
         // Face to face gives way to people: a line ready while someone talks gets one breath, then is dropped.
         // They have read it on screen already; queuing it (up to 1.5 s before 14/12/2026) played it over their reply.
         // Listen never waits: headphones cannot mask the room.
-        // Speaker waits for the wearer's next breath, never dropping the line; see ModePlan.breathWaitMs.
-        const gap = plan.yieldsToRoom ? await waitForQuiet(() => roomSpeaking.current, { maxWaitMs: YIELD_GRACE_MS })
-            : plan.breathWaitMs > 0 ? await waitForQuiet(() => roomSpeaking.current, { maxWaitMs: plan.breathWaitMs }) : 0;
+        const gap = plan.yieldsToRoom ? await waitForQuiet(() => roomSpeaking.current, { maxWaitMs: YIELD_GRACE_MS }) : 0;
         if (plan.yieldsToRoom && roomSpeaking.current) {
             timingLog(`speech dropped after ${gap} ms: someone is talking, the caption stays`);
             timings.delete(job.id);
@@ -163,7 +152,7 @@ export function useConversation(options: ConversationOptions) {
         try { route = await OfflineSpeechService.speak(job.text, job.language, destination, job.rate ?? 1, voices, cloudVoices.current); }
         finally {
             if (yields) bargeIn.end();
-            timingLog(`speech for ${destination} waited ${translated === undefined ? '?' : began - translated} ms, held ${held} ms, gap ${gap} ms, played ${Date.now() - began - held - gap} ms via ${route ?? 'unreported route'}`);
+            timingLog(`speech for ${destination} waited ${translated === undefined ? '?' : began - translated} ms, gap ${gap} ms, played ${Date.now() - began - gap} ms via ${route ?? 'unreported route'}`);
             timings.delete(job.id);
         }
         return route !== 'no headphones';
@@ -171,7 +160,7 @@ export function useConversation(options: ConversationOptions) {
 
     const build = useCallback(async () => {
         const selected = { ...optionsRef.current };
-        const plan = modePlan(selected.view, selected.selfLanguage, selected.otherLanguage, selected.speakerInput);
+        const plan = modePlan(selected.view, selected.selfLanguage, selected.otherLanguage);
         const listen = selected.view === 'listen';
         const speakers = new SpeakerTracker();
         const engines = new EngineRegistry();
@@ -240,18 +229,13 @@ export function useConversation(options: ConversationOptions) {
                 stitchMs: 0,
                 // A short piece ending in a comma ("Okay,", "妈，") waits to join what follows instead of being its own
                 // translation. Its continuation arrived 0.5 to 1.6 s later on the S24; 0.8 s missed most of them.
-                // Holding to speak, letting go is the end of the sentence, so nothing waits to be joined.
-                shortStitchMs: plan.holdToSpeak ? 0 : 1700,
+                shortStitchMs: 1700,
                 listenOnly: plan.direction === 'in',
-                speakOnly: plan.direction === 'out',
-                pushToTalk: plan.holdToSpeak,
             },
             { engines, speak, identify, track: embedding => speakers.identify(embedding), now: () => Date.now(), report: timingLog },
             events,
         );
         sessionRef.current = session;
-        // Pressed while the microphone was still opening: the press counts from now.
-        if (heldRef.current) session.hold(true);
         if (!plan.reply) { repliesRef.current = null; return session; }
         const replies = new ReplyTurns({ self: selected.selfLanguage, other: selected.otherLanguage }, { engines, speak, now: () => Date.now(), report: timingLog }, events);
         repliesRef.current = replies;
@@ -365,16 +349,6 @@ export function useConversation(options: ConversationOptions) {
     return {
         entries, listening, starting, error, backlog, available, input, hearing, live, recording, quiet, awake,
         start: () => { setError(''); return capture.start(); },
-        held,
-        /** Speaker mode's button. The first press opens the microphone; letting go ends the sentence at once. */
-        hold: (down: boolean) => {
-            if (heldRef.current === down) return;
-            heldRef.current = down;
-            setHeld(down);
-            sessionRef.current?.hold(down);
-            if (down && !capture.active) { setError(''); void capture.start(); }
-            if (!down) void service.endUtterance();
-        },
         reply, replyBlock,
         /** Listen's reply button; only while listening, since there is nothing to reply to before. */
         holdReply: (down: boolean) => {

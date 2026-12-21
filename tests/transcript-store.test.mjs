@@ -55,22 +55,20 @@ test('a conversation written during a session is read back after a restart, in t
     same(await second.keeper.restore({ ...scope, otherLanguage: 'JAPANESE' }), [], 'nor under another language pair');
 });
 
-test('a Speaker transcript is kept apart from Face to face, and older files without the mark stay Face to face', async () => {
+test('a transcript saved by the removed Speaker mode opens in Face to face, never in Listen, and survives until replaced', async () => {
     const face = { listen: false, selfLanguage: 'ENGLISH', otherLanguage: 'CHINESE' };
-    const first = harness();
-    first.keeper.update({ ...face, speaker: true }, [entry('phrase-1-900')]);
-    await first.fire();
-    const second = harness();
-    second.store.texts = first.store.texts;
-    same(await second.keeper.restore(face), [], 'a Speaker transcript is not shown in Face to face');
-    assert.equal((await second.keeper.restore({ ...face, speaker: true })).length, 1);
-    const older = harness();
-    older.keeper.update(face, [entry('phrase-1-900')]);
-    await older.fire();
-    const third = harness();
-    third.store.texts = older.store.texts.map(text => text.replace(/"speaker":false,/, ''));
-    assert.equal((await third.keeper.restore(face)).length, 1);
-    same(await third.keeper.restore({ ...face, speaker: true }), []);
+    const old = harness();
+    old.keeper.update(face, [entry('phrase-1-900', { isSelf: true, original: 'Two coffees, please.', translated: '请来两杯咖啡。', from: 'ENGLISH', to: 'CHINESE' })]);
+    await old.fire();
+    const stored = old.store.texts.map(text => JSON.stringify({ ...JSON.parse(text), speaker: true }));
+    const next = harness();
+    next.store.texts = stored;
+    same(await next.keeper.restore({ ...face, listen: true }), [], 'the app opens in Listen, which does not show it');
+    // An empty Listen screen is not a change worth writing, so opening the app keeps the file.
+    next.keeper.update({ ...face, listen: true }, []);
+    await next.fire();
+    assert.deepEqual([next.store.writes, next.store.removed], [0, 0]);
+    same((await next.keeper.restore(face)).map(item => item.original), ['Two coffees, please.']);
 });
 
 test('kept entries get new ids, so a new phrase can never overwrite an old line', async () => {

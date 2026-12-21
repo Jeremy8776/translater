@@ -51,7 +51,7 @@ export function FaceToFace(props: Props) {
     const requestFor = (side: Side) => request?.to === side ? facePhrase(request.id, side === 'self' ? selfLanguage : otherLanguage) : '';
 
     // Read at each line, so it can be switched mid-conversation. It lives here because only Face to face has a choice:
-    // Listen never uses the phone speaker and Speaker always does.
+    // Listen uses the phone speaker for held replies only.
     const speakerSwitch = <IconButton label="Play translations through the phone speaker" checked={props.speakerAllowed}
         icon={props.speakerAllowed ? 'volume-high-outline' : 'volume-mute-outline'} onPress={() => props.onSpeakerAllowedChange(!props.speakerAllowed)} />;
 
@@ -68,7 +68,7 @@ export function FaceToFace(props: Props) {
                 <Action compact secondary label="Settings" onPress={props.onSetup} />
                 <IconButton label="Dismiss error" icon="close" onPress={conversation.dismissError} />
             </> : conversation.starting ? <>
-                {/* As in Listen and Speaker, the start button itself says the microphone is being opened. */}
+                {/* As in Listen, the start button itself says the microphone is being opened. */}
                 <View style={styles.grow}><Action disabled loading label="Getting ready…" onPress={() => undefined} /></View>
             </> : active ? <>
                 <ListeningPulse />

@@ -29,6 +29,8 @@ public final class OutputRoutePolicyTest {
         if (OutputRoutePolicy.feedsEchoReference(bluetooth) || OutputRoutePolicy.feedsEchoReference(wired)) throw new AssertionError("headphones do not feed echo reference");
         // A reply inside Listen is for the room whatever is worn, and is never given to the echo canceller.
         expect(0, new int[] { speaker, bluetooth, wired }, OutputRoutePolicy.REPLY);
+        // Ordering at a counter: replying works with no headphones connected.
+        expect(0, new int[] { speaker }, OutputRoutePolicy.REPLY);
         if (OutputRoutePolicy.feedsEchoReference(speaker, OutputRoutePolicy.REPLY)) throw new AssertionError("a reply is not echo reference");
         if (!OutputRoutePolicy.feedsEchoReference(speaker, "speaker") || OutputRoutePolicy.feedsEchoReference(bluetooth, "earbuds")) throw new AssertionError("other lines are unchanged");
     }

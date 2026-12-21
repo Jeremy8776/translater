@@ -290,12 +290,10 @@ public final class RollingRecognizer {
         synchronized (this) { append(chunk); now = fed; }
         // A level gate beside Silero won on the desktop bench and lost on the phone; see docs/FLUID_INTERPRETATION.md.
         boolean detected = vad.isSpeechDetected();
-        if (!detected) waitForPause = false;
-        else if (waitForPause) detected = false;
         if (detected && speaking && now - utteranceStart >= maxWindow) {
             // Still talking: commit this window and open a fresh one without reporting a pause.
             // shortcut: rolling recognition still cuts at its 8 s limit; only decoding once was measured with a
-            // quiet cut. Upgrade when speaker-wer-bench.py shows it helps Speaker mode.
+            // quiet cut. Upgrade when speaker-wer-bench.py shows it helps Face to face.
             long cut = finishOnly ? quietCut(now) : now;
             schedule(true, cut);
             synchronized (this) { open = new Utterance(); open.windowStart = cut; }
@@ -330,19 +328,6 @@ public final class RollingRecognizer {
             return chunk;
         }
     }
-
-    /**
-     * Speaker mode's hold button was let go: commit what was said now, without waiting for a pause. The
-     * microphone stays open. The same speech must not start a new utterance (its window would reach back
-     * ONSET_PAD and repeat the last words), so one starts only after detection has heard a pause.
-     */
-    public void endUtterance() {
-        waitForPause = true;
-        if (speaking) { speaking = false; schedule(true); RoomActivity.set(false); listener.onActivity(false); }
-    }
-
-    /** True after endUtterance until detection hears a pause. Touched only on the capture thread. */
-    private boolean waitForPause;
 
     /** End of capture: commit whatever is still being said. */
     public void flush() {

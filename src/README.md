@@ -1,15 +1,15 @@
 # Application boundaries
 
-Checked against the `src/` tree on 8 December 2026. The app is offline only: there is no cloud
-translator and no provider configuration. The product contract is
-[PRODUCT_INTENT](../docs/PRODUCT_INTENT.md); measurements are in
-[Fluid interpretation](../docs/FLUID_INTERPRETATION.md); the next work is in the
-[improvement plan](../docs/IMPROVEMENT_PLAN.md).
+Checked against the `src/` tree on 8 December 2026; modes updated on 21 December 2026, when Speaker
+mode was removed. The app is offline only: there is no cloud translator and no provider
+configuration. The product contract is [PRODUCT_INTENT](../docs/PRODUCT_INTENT.md); measurements are
+in [Fluid interpretation](../docs/FLUID_INTERPRETATION.md); the next work is in the [improvement
+plan](../docs/IMPROVEMENT_PLAN.md).
 
 ## Screen and modes
 
 - `screens/TranslationScreen.tsx` switches between three modes from one control: **Listen** (one
-  way, translated into headphones), **Face to face** (split screen for two people) and **Type**.
+  way, translated into headphones, with a held reply said aloud), **Face to face** (split screen for two people) and **Type**.
   `translationStyles.ts` owns its responsive layout. A running conversation locks mode and languages.
 - `components/ConversationMode.tsx` runs Listen and Face to face through `hooks/useConversation.ts`.
   `ConversationViews.tsx` holds the two layouts (`ListenView`, `SplitView`).
@@ -38,7 +38,8 @@ translator and no provider configuration. The product contract is
   how long a conversation listened.
 - `services/transcriptStore.ts` keeps the last conversation in one file in the app's private
   documents folder, so the transcript survives Stop, a mode switch and the app being killed. It is
-  restored for the same mode and language pair, and Clear conversation deletes it.
+  restored for the same mode and language pair, and Clear conversation deletes it. One saved by the
+  removed Speaker mode opens in Face to face.
 - `services/conversationSession.ts` removes the phone's own playback, picks the direction, joins
   short pieces, serialises translation and playback, and keeps failed originals. In Listen every
   phrase is translated as the other person's, but a line the taught voiceprint confidently matches
