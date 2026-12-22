@@ -20,6 +20,7 @@ import { SpeechJob } from '../services/outputRouter';
 import { ScreenAwake } from '../services/screenAwake';
 import { getLanguage, languageCode } from '../config/languages';
 import { ReplyTurns, withReplies } from '../services/replyTurns';
+import { LineReplay } from '../services/lineReplay';
 import { replyBlocked, ReplyControl, replyPhase, ReplyState, RESTING } from '../services/replyControl';
 import { ConversationView, modePlan } from '../config/conversationModes';
 import { RoomLevel } from '../services/roomLevel';
@@ -337,6 +338,17 @@ export function useConversation(options: ConversationOptions) {
         return () => { mounted.current = false; unsubscribe(); subscription.remove(); void capture.stop(); void transcript.flush(); };
     }, [capture, service, transcript, replyControl]);
 
+    const lineReplay = useRef(new LineReplay()).current;
+    /** A tapped line is said again, during a conversation or after it. */
+    const replay = useCallback(async (entry: ConversationEntry) => {
+        const { view, selfLanguage, speakerAllowed } = optionsRef.current;
+        const problem = await lineReplay.again(entry, {
+            listen: view === 'listen', selfLanguage, speakerAllowed: speakerAllowed !== false,
+            running: capture.active ? { session: sessionRef.current, replies: repliesRef.current } : null,
+        });
+        if (problem && mounted.current) setError(problem);
+    }, [capture, lineReplay]);
+
     // The sentence recogniser is loaded when the screen opens, not when Start is pressed.
     useEffect(() => {
         if (available) void RecognitionService.warm(modePlan(options.view, options.selfLanguage, options.otherLanguage).recogniser);
@@ -355,7 +367,7 @@ export function useConversation(options: ConversationOptions) {
     return {
         entries, listening, starting, error, backlog, available, input, hearing, live, recording, quiet, awake,
         start: () => { setError(''); return capture.start(); },
-        reply, replyBlock,
+        reply, replyBlock, replay,
         /** Listen's reply button; only while listening, since there is nothing to reply to before. */
         holdReply: (down: boolean) => {
             if (down && !listening) return;

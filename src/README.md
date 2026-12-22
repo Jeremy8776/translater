@@ -61,6 +61,9 @@ plan](../docs/IMPROVEMENT_PLAN.md).
 - `services/echoRejector.ts` discards our own synthesis when it returns as a transcript.
 - `services/languageDetection.ts` tells scripts apart, splits a phrase by language and drops
   single-filler noise phrases. `conversationText.ts` decides what each reader sees.
+- `services/lineReplay.ts` says a tapped line's translation again in Listen and Face to face, and picks where it is
+  heard. `services/followLatest.ts` decides when a transcript scrolls to its newest line and when it keeps the
+  reader's place; `hooks/useFollowLatest.ts` connects it to Listen's and Type's lists.
 - `services/liveCaption.ts` translates text that is still being recognised, latest wins.
 - `services/roomLevel.ts` says when the room is too quiet for Listen. `quietGate.ts` makes
   translated audio wait for a gap in the room. `screenAwake.ts` holds the display on through

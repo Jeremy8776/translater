@@ -376,13 +376,7 @@ test('an endpoint always flushes, however short the utterance', async () => {
 });
 
 test('following continues while the reader is at the newest phrase', () => {
-    const { isFollowing } = sourceLoader({
-        react: { useRef: () => ({ current: null }), useState: value => [value, () => undefined] },
-        'react-native': { StyleSheet: { create: styles => styles } },
-        './Controls': {}, './ListeningPulse': {}, './FaceToFace': {}, './ReplyButton': {},
-        '../theme/ThemeContext': {}, '../theme/theme': {},
-        '../hooks/useConversation': {}, '../services/languageDetection': {},
-    })('src/components/ConversationMode.tsx');
+    const { isFollowing } = sourceLoader()('src/services/followLatest.ts');
     const at = (offset, content, viewport) => ({ contentOffset: { y: offset }, contentSize: { height: content }, layoutMeasurement: { height: viewport } });
     assert.equal(isFollowing(at(600, 1000, 400), 48), true, 'scrolled to the end');
     assert.equal(isFollowing(at(570, 1000, 400), 48), true, 'a few pixels of drift still counts');

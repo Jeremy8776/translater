@@ -400,3 +400,21 @@ test('the screen names the one thing missing for replies', () => {
     assert.match(replyBlocked({ build: true, sentences: false, voice: true }, 'Chinese'), /Settings/);
     assert.match(replyBlocked({ build: false, sentences: true, voice: true }, 'Chinese'), /latest build/);
 });
+
+test('an earlier reply said again is not heard as someone talking, and the button says it is being said', async () => {
+    const saying = [];
+    const t = table({ say: { 'We are leaving at six.': '我们六点钟出发' }, speak: async () => true, onSaying: busy => saying.push(busy) });
+    await t.reply('We are leaving at six.');
+    t.wait(60000);
+    saying.length = 0;
+    let finish;
+    const again = t.replies.aloud('我们六点钟出发', () => new Promise(resolve => { finish = resolve; }));
+    assert.deepEqual(saying, [true]);
+    const lines = t.entries.length;
+    t.wait(2000);
+    await t.family('我们六点钟出发');
+    assert.equal(t.entries.length, lines, 'the phone\'s own voice');
+    finish(true);
+    assert.equal(await again, true);
+    assert.equal(saying.at(-1), false);
+});

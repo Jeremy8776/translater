@@ -22,7 +22,7 @@ export interface Caption {
     mine: boolean;
     /** Still being spoken or translated, so it is drawn as unfinished. */
     live: boolean;
-    /** The finished entry behind a line of theirs, so a tap can show the original and replay it. */
+    /** The finished entry behind a line, so a tap can say its translation again; null until it has one. */
     entry: ConversationEntry | null;
 }
 
@@ -34,10 +34,10 @@ export function captionThread(entries: ConversationEntry[], live: LiveLine[], la
     const lines: Caption[] = [];
     for (const entry of entries) {
         if (entry.status === 'failed') continue;
+        const done = entry.status === 'complete' && !!entry.translated;
         if (entry.from === language) {
-            if (entry.original) lines.push({ key: entry.id, text: entry.original, mine: true, live: false, entry: null });
+            if (entry.original) lines.push({ key: entry.id, text: entry.original, mine: true, live: false, entry: done ? entry : null });
         } else {
-            const done = entry.status === 'complete' && !!entry.translated;
             lines.push({ key: entry.id, text: done ? entry.translated : '…', mine: false, live: !done, entry: done ? entry : null });
         }
     }

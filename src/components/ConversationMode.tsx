@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { NativeScrollEvent, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useAppTheme } from '../theme/ThemeContext';
 import { AppTheme } from '../theme/theme';
 import { Action, Busy, EmptyState, ErrorNote, IconButton } from './Controls';
@@ -26,12 +26,6 @@ interface Props {
      * locks mode and language controls while this is true.
      */
     onActiveChange?: (active: boolean) => void;
-}
-
-/** Whether the reader is effectively at the newest phrase. */
-export function isFollowing(event: NativeScrollEvent, tolerance: number): boolean {
-    const { contentOffset, contentSize, layoutMeasurement } = event;
-    return contentSize.height - contentOffset.y - layoutMeasurement.height <= tolerance;
 }
 
 /**
@@ -68,7 +62,7 @@ export function ConversationMode(props: Props) {
 
     return <View style={styles.section}>
         {resting ? <EmptyState body={restingText(active, props.selfLanguage, props.otherLanguage)} />
-            : <ListenView {...viewProps} />}
+            : <ListenView {...viewProps} onReplay={entry => void conversation.replay(entry)} />}
 
         {!!conversation.error && <ErrorNote message={conversation.error} onDismiss={conversation.dismissError} action="Settings" onAction={props.onSetup} />}
 

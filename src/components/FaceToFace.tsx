@@ -54,7 +54,7 @@ export function FaceToFace(props: Props) {
     const speakerSwitch = <IconButton label="Play translations through the phone speaker" checked={props.speakerAllowed}
         icon={props.speakerAllowed ? 'volume-high-outline' : 'volume-mute-outline'} onPress={() => props.onSpeakerAllowedChange(!props.speakerAllowed)} />;
 
-    const half = (side: Side) => <FaceHalf entries={conversation.entries} live={live} active={active} speakerAllowed={props.speakerAllowed}
+    const half = (side: Side) => <FaceHalf entries={conversation.entries} live={live} active={active} onReplay={entry => void conversation.replay(entry)}
         language={side === 'self' ? selfLanguage : otherLanguage} flipped={side === 'other'} tone={side === 'self' ? theme.colors.accent : theme.colors.counterpart}
         opening={side === 'other' ? facePhrase('intro', otherLanguage) : active ? 'Speak naturally. Nobody takes a turn.' : 'Place the phone between you.'}
         request={requestFor(side)} onRequest={id => send(side, id)} />;

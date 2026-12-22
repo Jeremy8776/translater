@@ -20,7 +20,7 @@ test('a thread shows both people in order: theirs translated, the reader\'s own 
     assert.equal(JSON.stringify(thread.map(line => line.text)), JSON.stringify(['Hello', 'Hi there', 'Have you eaten?']));
     assert.equal(JSON.stringify(thread.map(line => line.mine)), JSON.stringify([false, true, false]));
     assert.equal(thread[2].entry.original, '吃了吗');
-    assert.equal(thread[1].entry, null, 'your own line has nothing to replay');
+    assert.equal(thread[1].entry.translated, '你好呀', 'a tap on your own line says its translation again');
     // The far half reads the same conversation the other way round.
     assert.equal(JSON.stringify(captionThread(said, [], 'CHINESE').map(line => line.text)), JSON.stringify(['你好', '你好呀', '吃了吗']));
     assert.equal(captionThread([], [], 'ENGLISH').length, 0);
@@ -34,6 +34,7 @@ test('words still being spoken join the end of the thread, and failed lines drop
     const mine = captionThread(said, [liveLine('ENGLISH', 'CHINESE', 'Not yet')], 'ENGLISH');
     assert.equal(mine.at(-1).text, 'Not yet');
     assert.equal(mine.at(-1).mine, true);
+    assert.equal(mine.at(-1).entry, null, 'nothing to say again yet');
     // A finished sentence still translating holds its place as unfinished.
     const pending = captionThread([...said, entry('CHINESE', 'ENGLISH', '走吧', '', 'pending')], [], 'ENGLISH');
     assert.equal(pending.at(-1).text, '…');

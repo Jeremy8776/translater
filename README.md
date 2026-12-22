@@ -77,6 +77,10 @@ multiple people, ordinary headphones, no controls between turns, and no internet
 | **Face to face** | Two-way. The screen splits, the far half turned to face the other person; each half shows the other person's words translated, and your own words as heard along your edge. |
 | **Type** | Typed translation in either language. |
 
+Tap any translated line, in any mode, to hear its translation again. While Listen is running that needs
+headphones; once it has stopped, the phone speaker is used if none are connected. In Listen and Type,
+scrolling back keeps your place while new lines arrive, until the screen has not been touched for 15 seconds.
+
 Mode and language controls lock while a conversation runs, because switching would end it.
 
 A running session holds the display on and has no time limit, so listening survives long silences:

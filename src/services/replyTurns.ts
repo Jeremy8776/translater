@@ -45,6 +45,7 @@ export class ReplyTurns {
     private voiced = { male: 0, female: 0 };
     private output: OutputQueue;
     private translating = 0;
+    private repeating = 0;
 
     constructor(
         private languages: { self: string; other: string },
@@ -52,13 +53,7 @@ export class ReplyTurns {
         private events: Pick<SessionEvents, 'onEntry' | 'onError'>,
     ) {
         this.translations = new TranslationQueue(work => work(), () => this.fail('Your reply could not be translated.'));
-        this.output = new OutputQueue(async job => {
-            const ended = this.echo.begin(job.text, this.deps.now());
-            let played = true;
-            // An error part way through has still put some of the reply into the room, so it counts as played.
-            try { played = await this.deps.speak(job) !== false; }
-            finally { ended(this.deps.now(), played); }
-        }, { maxDepth: Infinity, ahead: true, maxRate: REPLY_MAX_RATE, onBacklog: () => this.progress(), onError: error => this.fail(error.message) });
+        this.output = new OutputQueue(job => this.sound(job.text, async () => await this.deps.speak(job) !== false), { maxDepth: Infinity, ahead: true, maxRate: REPLY_MAX_RATE, onBacklog: () => this.progress(), onError: error => this.fail(error.message) });
     }
 
     /** A press has been recognised. Returns whether it held anything to say. */
@@ -99,6 +94,22 @@ export class ReplyTurns {
         this.drafted = { text, work, stop };
     }
 
+    /** Say an earlier reply again, tapped on the screen: it is in the room like any other, and the button says so. */
+    async aloud(text: string, play: () => Promise<boolean>): Promise<boolean> {
+        this.repeating++;
+        this.progress();
+        try { return await this.sound(text, play); }
+        finally { this.repeating--; this.progress(); }
+    }
+
+    private async sound(text: string, play: () => Promise<boolean>): Promise<boolean> {
+        const ended = this.echo.begin(text, this.deps.now());
+        let played = true;
+        // An error part way through has still put some of the reply into the room, so it counts as played.
+        try { played = await play(); return played; }
+        finally { ended(this.deps.now(), played); }
+    }
+
     private line(line: Pick<ConversationEntry, 'original' | 'from' | 'to'>, before: ConversationEntry[], signal: AbortSignal): Promise<LineTranslation> {
         return translateLine({ engine: this.deps.engines.select(true), now: this.deps.now, signal, report: this.deps.report }, line, contextLines(before, line.from));
     }
@@ -110,7 +121,7 @@ export class ReplyTurns {
         return male === female ? gender : male > female ? 'male' : 'female';
     }
 
-    private progress(): void { if (!this.abort.signal.aborted) this.deps.onSaying?.(this.translating + this.output.depth > 0); }
+    private progress(): void { if (!this.abort.signal.aborted) this.deps.onSaying?.(this.translating + this.repeating + this.output.depth > 0); }
 
     /** Whether the phone is saying a reply; live captions would show it as someone talking. */
     sounding(): boolean { return this.echo.sounding(this.deps.now()); }

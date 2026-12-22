@@ -141,13 +141,7 @@ export class ConversationSession {
         private events: SessionEvents,
     ) {
         this.committer = new PhraseCommitter(config.commit, phrase => this.handlePhrase(phrase.id, phrase.text));
-        this.queue = new OutputQueue(async job => {
-            // Queue residence can exceed the echo window; remember output when it sounds, and when it stops.
-            this.echo.remember(job.text, this.deps.now());
-            const played = await this.deps.speak(job);
-            if (played === false) this.echo.forget(job.text);
-            else this.echo.remember(job.text, this.deps.now(), 'end');
-        }, {
+        this.queue = new OutputQueue(job => this.aloud(job.text, async () => await this.deps.speak(job) !== false), {
             maxDepth: config.maxQueueDepth,
             onBacklog: depth => this.events.onBacklog(depth),
             onError: error => this.events.onError(error.message),
@@ -219,6 +213,16 @@ export class ConversationSession {
         this.open = null;
         this.segmentEntries.clear();
         this.pendingSpeakers.clear();
+    }
+
+    /** Play something while listening, so its echo is not taken for someone talking; also used for a line tapped to hear again. */
+    async aloud(text: string, play: () => Promise<boolean>): Promise<boolean> {
+        // Queue residence can exceed the echo window; remember output when it sounds, and when it stops.
+        this.echo.remember(text, this.deps.now());
+        const played = await play();
+        if (played) this.echo.remember(text, this.deps.now(), 'end');
+        else this.echo.forget(text);
+        return played;
     }
 
     /** Phrases waiting to be spoken, so the interface can show that playback is behind. */

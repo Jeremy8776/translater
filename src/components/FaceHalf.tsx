@@ -6,7 +6,6 @@ import { AppTheme } from '../theme/theme';
 import { ConversationEntry } from '../services/conversationSession';
 import { LiveLine } from '../services/liveCaption';
 import { askable, Caption, captionOpacity, captionThread } from '../services/faceLayout';
-import { speakOnTable } from '../services/faceSpeech';
 import { facePhrase, Request, REQUESTS } from '../config/facePhrases';
 
 interface Props {
@@ -22,7 +21,8 @@ interface Props {
     opening: string;
     /** A request from the other person, already in this reader's language, or ''. */
     request: string;
-    speakerAllowed: boolean;
+    /** Say a tapped line's translation again. */
+    onReplay: (entry: ConversationEntry) => void;
     onRequest: (request: Request) => void;
 }
 
@@ -37,7 +37,7 @@ const GLOW = { in: 180, hold: 1600, out: 900 };
  * One reader's half of Face to face: a caption thread read from their edge. The newest line sits nearest
  * them and older ones drift away and fade. The other person's words are large; the reader's own are small
  * and to the right, as heard, so they can check the phone understood them without looking elsewhere.
- * Tapping a line of theirs shows the words as spoken and plays it again. Say again and Slower appear only
+ * Tapping a line plays its translation again; one of theirs also shows the words as spoken. Say again and Slower appear only
  * just after the other person finishes a line, which is the only time they are wanted. At that moment a
  * soft glow along the reader's edge says it is their turn, without anyone pointing.
  */
@@ -79,12 +79,15 @@ export function FaceHalf(props: Props) {
     const tap = (line: Caption) => {
         if (!line.entry) return;
         setDetail(line.key);
-        void speakOnTable(line.entry.translated, props.language, props.speakerAllowed);
+        props.onReplay(line.entry);
     };
 
     const caption = (line: Caption, age: number) => {
         const style = { opacity: captionOpacity(age) };
-        if (line.mine) return <Text key={line.key} numberOfLines={age ? 2 : 4} style={[styles.mine, line.live && styles.live, style]}>{line.text}</Text>;
+        if (line.mine) return <Pressable key={line.key} accessibilityRole="button" accessibilityHint="Plays the translation again"
+            disabled={!line.entry} onPress={() => tap(line)} style={({ pressed }) => [styles.mineLine, style, pressed && styles.pressed]}>
+            <Text numberOfLines={age ? 2 : 4} style={[styles.mine, line.live && styles.live]}>{line.text}</Text>
+        </Pressable>;
         return <Pressable key={line.key} accessibilityRole="button" accessibilityHint="Shows the words as spoken and plays the line again"
             disabled={!line.entry} onPress={() => tap(line)} style={({ pressed }) => [style, pressed && styles.pressed]}>
             <Text accessibilityLiveRegion={!age && !props.flipped ? 'polite' : 'none'} numberOfLines={age ? 2 : 4}
@@ -122,7 +125,8 @@ const createStyles = (t: AppTheme) => {
         newest: { fontSize: large, lineHeight: Math.round(large * 1.25), letterSpacing: t.typography.tracking.title, color: t.colors.textPrimary, fontWeight: t.typography.weight.medium },
         theirs: { fontSize: t.typography.sizes.h2, lineHeight: Math.round(t.typography.sizes.h2 * 1.35), color: t.colors.textPrimary },
         // The reader's own words: quieter and to the right, like your side of a chat.
-        mine: { alignSelf: 'flex-end', maxWidth: '85%', textAlign: 'right', fontSize: t.typography.sizes.body, lineHeight: t.layout.lineHeight, color: t.colors.textSecondary },
+        mineLine: { alignSelf: 'flex-end', maxWidth: '85%' },
+        mine: { textAlign: 'right', fontSize: t.typography.sizes.body, lineHeight: t.layout.lineHeight, color: t.colors.textSecondary },
         // Still being spoken: the accent marks it live, and the trailing ellipsis unfinished.
         live: { color: t.colors.accent },
         original: { marginTop: t.spacing.xs, fontSize: t.typography.sizes.body, lineHeight: t.layout.lineHeight, color: t.colors.textSecondary },
