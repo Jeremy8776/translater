@@ -161,12 +161,12 @@ test('a press pauses the phone, a release resumes it, and the answer ends the wa
     const b = button();
     b.control.hold(true); b.control.hold(true); await settle();
     assert.deepEqual(b.calls, [['playback', true], ['reply', true]], 'a repeated press is one press');
-    assert.deepEqual(b.state(), { held: true, working: false, saying: false, tapped: false, note: '' });
+    assert.deepEqual(b.state(), { held: true, working: false, saying: false, tapped: false, deaf: false, note: '' });
     b.control.hold(false); await settle();
     assert.deepEqual(b.calls.slice(2), [['reply', false], ['playback', false]]);
-    assert.deepEqual(b.state(), { held: false, working: true, saying: false, tapped: false, note: '' });
+    assert.deepEqual(b.state(), { held: false, working: true, saying: false, tapped: false, deaf: false, note: '' });
     b.control.answered(true);
-    assert.deepEqual(b.state(), { held: false, working: false, saying: false, tapped: false, note: '' });
+    assert.deepEqual(b.state(), { held: false, working: false, saying: false, tapped: false, deaf: false, note: '' });
     assert.equal(b.live(), 0);
 });
 
@@ -204,33 +204,48 @@ test('ending while held, or a recogniser that cannot hear replies, never leaves 
     assert.match(deaf.state().note, /Not ready/);
 });
 
-test('one headphone tap is enough: the reply finishes when the wearer stops, and only a tapped one', async () => {
+test('one headphone tap opens the microphone until the next, and the phone talks only in the pauses', async () => {
     const b = button();
     b.control.act('spoken');
-    assert.equal(b.state(), undefined, 'nothing to finish, nothing started');
-    b.control.act('tap'); b.control.act('spoken'); await settle();
-    assert.deepEqual(b.calls, [['playback', true], ['reply', true], ['reply', false], ['playback', false]]);
-    assert.equal(b.state().working, true);
-    b.control.act('spoken'); await settle();
-    assert.equal(b.calls.length, 4, 'said twice, finished once');
-    b.control.answered(true);
+    assert.equal(b.state(), undefined, 'nothing open, nothing started');
+    b.control.act('tap'); await settle();
+    assert.equal(b.live(), 0, 'no time limit');
+    b.control.act('speaking'); b.control.act('spoken'); b.control.act('speaking'); b.control.act('quiet'); await settle();
+    assert.deepEqual(b.calls, [['playback', true], ['reply', true], ['playback', false], ['playback', true], ['playback', false]]);
+    b.control.answered(true); b.control.act('longest');
+    assert.equal(b.state().held, true, 'nothing but the wearer closes it');
+    b.control.act('tap'); await settle();
+    assert.deepEqual(b.calls.at(-1), ['reply', false]);
+    b.control.answered(false);
+    assert.deepEqual(b.state(), { held: false, working: false, saying: false, tapped: false, deaf: false, note: '' }, 'turning it off after the last pause has lost nothing');
     b.control.hold(true); b.control.act('spoken'); await settle();
     assert.equal(b.state().held, true, 'a finger decides for itself');
 });
 
-test('the button follows a tapped reply from open microphone to rest', async () => {
+test('turning the microphone off part way through a sentence says so when no words come', async () => {
+    const b = button();
+    b.control.act('tap'); b.control.act('speaking'); b.control.act('tap'); await settle();
+    assert.deepEqual(b.calls.at(-1), ['playback', false]);
+    b.control.answered(false);
+    assert.match(b.state().note, /Nothing heard/);
+});
+
+test('the button follows an open microphone, and shows when the phone talks over it', async () => {
     const { replyPhase } = sourceLoader()('src/services/replyControl.ts');
     const b = button();
     const shown = [];
     const see = () => shown.push(replyPhase(b.state()));
     b.control.act('tap'); see();
-    b.control.act('spoken'); see();
+    b.control.act('spoken'); b.control.saying(true); see();
+    b.control.act('deaf'); see();
+    b.control.act('hearing'); b.control.saying(false); see();
+    b.control.act('deaf'); b.control.act('tap'); see();
     // In the order the screen gets them: the words are queued to be said, then the wait for them ends.
     b.control.saying(true); b.control.answered(true); see();
     b.control.saying(false); see();
     b.control.hold(true); see();
     b.control.reset(); see();
-    assert.deepEqual(shown, ['open', 'working', 'saying', 'resting', 'held', 'resting']);
+    assert.deepEqual(shown, ['open', 'open', 'waiting', 'open', 'working', 'saying', 'resting', 'held', 'resting']);
 });
 
 test('replies count as being said from the first word heard until the last is spoken or has failed', async () => {
@@ -258,7 +273,7 @@ test('one headphone tap starts a reply and the next finishes it', async () => {
     assert.match(b.state().note, /through your headphones/);
     b.control.act('tap'); await settle();
     assert.deepEqual(b.calls.slice(2), [['reply', false], ['playback', false]]);
-    assert.deepEqual(b.state(), { held: false, working: true, saying: false, tapped: false, note: '' });
+    assert.deepEqual(b.state(), { held: false, working: true, saying: false, tapped: false, deaf: false, note: '' });
     b.control.answered(true);
     b.control.act('tap');
     assert.equal(b.state().held, true, 'and a third starts another');
@@ -274,7 +289,7 @@ test('headphones closing their microphone link finish a tapped reply and never s
 
 test('a finger on the button outranks the headphones', async () => {
     const b = button();
-    b.control.hold(true); b.control.act('tap'); b.control.act('silent');
+    b.control.hold(true); b.control.act('tap'); b.control.act('quiet');
     assert.equal(b.state().held, true);
     b.control.act('finish');
     assert.equal(b.state().held, true);
@@ -298,14 +313,12 @@ test('losing the headphone microphone keeps the reply open and says so', async (
     }
 });
 
-test('a tapped reply survives the screen going off, and native time limits still end it', async () => {
+test('an open microphone survives the screen going off, and a held button does not', async () => {
     const b = button();
     b.control.act('tap'); b.control.leave();
     assert.equal(b.state().held, true);
-    b.control.act('silent');
-    b.control.answered(false);
-    assert.match(b.state().note, /Nothing was said/);
-    b.control.act('tap'); b.control.act('longest');
+    b.control.act('tap'); b.control.answered(true);
+    b.control.hold(true); b.control.act('longest');
     b.control.answered(true);
     assert.match(b.state().note, /longest reply/);
     b.control.hold(true); b.control.leave();

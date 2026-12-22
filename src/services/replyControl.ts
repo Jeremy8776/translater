@@ -2,16 +2,16 @@ import type { ReplyAction } from './recognitionService';
 
 /**
  * The life of a reply inside Listen: open, close, wait for the words, say them, done. The screen button holds it
- * open until it is let go. A headphone tap opens one that closes by itself when the wearer stops speaking; another
- * tap, or the button, closes it sooner. Kept out of React so the order of native calls and every way a press can end
+ * open until it is let go. A headphone tap opens the microphone until another tap, or the button, closes it; each
+ * pause in between sends what was said as one reply (ReplyRecognizer.java). Kept out of React so the order of native calls and every way a press can end
  * are tested without a phone.
  *
- * JavaScript timers stop while the app is not in front, so what ends a tapped reply comes from native, as 'spoken',
- * 'silent' and 'longest'; the limit here is a second guard for the screen button.
+ * JavaScript timers stop while the app is not in front, so when a tapped reply begins and ends comes from native, as
+ * 'speaking', 'spoken' and 'quiet'. The time limit here is for the screen button alone.
  *
  * Invariants: a reply stays open whatever happens to the headphones' microphone, because the phone's stands in;
- * playback held by a press is always let go again, by the release, the time limit, reset() or a
- * recogniser that cannot hear replies; the button never waits for ever, because an answer that does not come
+ * playback held by a press is always let go again, by the release, the time limit, reset(), a recogniser
+ * that cannot hear replies, or while the microphone is open by a pause, or the replies could never be heard; the button never waits for ever, because an answer that does not come
  * within ANSWER_MS is given up on, visibly.
  */
 
@@ -26,19 +26,21 @@ export interface ReplyState {
     working: boolean;
     /** The words are back, and the phone is translating them or saying them aloud. */
     saying: boolean;
-    /** Opened by a headphone tap, so it finishes by itself; no finger is holding the button. */
+    /** Opened by a headphone tap, so it stays open until the next; no finger is holding the button. */
     tapped: boolean;
+    /** Open, but hearing nothing while the phone itself is talking. */
+    deaf: boolean;
     /** One short line for the wearer, or ''. */
     note: string;
 }
 
-export const RESTING: ReplyState = { held: false, working: false, saying: false, tapped: false, note: '' };
+export const RESTING: ReplyState = { held: false, working: false, saying: false, tapped: false, deaf: false, note: '' };
 
-/** The one thing the button shows. The microphone is open in 'open' and 'held' and in no other. */
-export type ReplyPhase = 'open' | 'held' | 'working' | 'saying' | 'resting';
+/** The one thing the button shows. The wearer is heard in 'open' and 'held' and in no other; 'waiting' opens again by itself. */
+export type ReplyPhase = 'open' | 'waiting' | 'held' | 'working' | 'saying' | 'resting';
 
 export function replyPhase(state: ReplyState): ReplyPhase {
-    if (state.held) return state.tapped ? 'open' : 'held';
+    if (state.held) return !state.tapped ? 'held' : state.deaf ? 'waiting' : 'open';
     return state.working ? 'working' : state.saying ? 'saying' : 'resting';
 }
 
@@ -46,7 +48,6 @@ const NOTES = {
     headphones: 'Listening through your headphones.',
     phone: 'Your headphone microphone is not available. Using the phone\'s microphone.',
     lost: 'Headphones disconnected. Using the phone\'s microphone.',
-    silent: 'Nothing was said, so that reply was closed.',
     longest: 'That was the longest reply. Start another to go on.',
 };
 
@@ -67,6 +68,9 @@ export class ReplyControl {
     /** Presses let go and not yet answered; native answers each exactly once, in order. */
     private waiting = 0;
     private press = 0;
+    /** The wearer is part way through a reply, so a release that brings no words has lost something. */
+    private talking = false;
+    private paused = false;
     private cancelLimit: (() => void) | null = null;
     private cancelAnswer: (() => void) | null = null;
 
@@ -90,9 +94,11 @@ export class ReplyControl {
                 if (this.state.tapped) this.release('');
                 else if (action === 'finish') this.set({ note: NOTES.phone });
                 break;
-            case 'spoken': if (this.state.tapped) this.release(''); break;
-            case 'silent': if (this.state.tapped) this.release(NOTES.silent); break;
-            case 'longest': this.release(NOTES.longest); break;
+            // The phone is silent while the wearer talks, and says what it has in between.
+            case 'speaking': if (this.state.tapped) { this.talking = true; this.pausePlayback(true); } break;
+            case 'spoken': case 'quiet': if (this.state.tapped) { this.talking = false; this.pausePlayback(false); } break;
+            case 'deaf': case 'hearing': if (this.state.tapped) this.set({ deaf: action === 'deaf' }); break;
+            case 'longest': if (!this.state.tapped) this.release(NOTES.longest); break;
             case 'headphones': this.set({ note: NOTES.headphones }); break;
             case 'phone': this.set({ note: NOTES.phone }); break;
             case 'lost': this.set({ note: NOTES.lost }); break;
@@ -104,7 +110,7 @@ export class ReplyControl {
         if (!this.waiting) return;
         this.waiting--;
         if (!this.waiting) this.clearAnswer();
-        this.set({ working: this.waiting > 0, note: heard || this.state.held || this.state.note ? this.state.note : 'Nothing heard. Please say it again.' });
+        this.set({ working: this.waiting > 0, note: heard || !this.talking || this.state.held || this.state.note ? this.state.note : 'Nothing heard. Please say it again.' });
     }
 
     /** The phone has begun, or finished, turning replies into speech. */
@@ -116,17 +122,18 @@ export class ReplyControl {
         this.clearLimit();
         this.clearAnswer();
         this.waiting = 0;
-        if (this.state.held) this.quietly(this.deps.holdPlayback(false));
+        this.pausePlayback(false);
         this.set(RESTING);
     }
 
     private begin(tapped: boolean): void {
         if (this.state.held) return;
         const press = ++this.press;
-        this.set({ held: true, tapped, note: '' });
+        this.talking = !tapped;
+        this.set({ held: true, tapped, deaf: false, note: '' });
         // Playback first: the wearer cannot speak and listen at once, and a line paused here is not lost.
-        this.quietly(this.deps.holdPlayback(true));
-        this.cancelLimit = (this.deps.schedule ?? timer)(() => this.release(NOTES.longest), LONGEST_PRESS_MS);
+        this.pausePlayback(true);
+        if (!tapped) this.cancelLimit = (this.deps.schedule ?? timer)(() => this.release(NOTES.longest), LONGEST_PRESS_MS);
         void this.deps.holdReply(true).catch(() => false).then(able => {
             if (able || press !== this.press) return;
             this.deps.report?.('reply refused: no recogniser is running for it');
@@ -140,7 +147,7 @@ export class ReplyControl {
         this.clearLimit();
         this.waiting++;
         // Playback waits until the headphones can play, however that ends, unless the next reply has already begun.
-        const resume = () => { if (!this.state.held) this.quietly(this.deps.holdPlayback(false)); };
+        const resume = () => { if (!this.state.held) this.pausePlayback(false); };
         this.deps.holdReply(false).then(resume, () => { this.deps.report?.('reply: a native call failed'); resume(); });
         this.clearAnswer();
         this.cancelAnswer = (this.deps.schedule ?? timer)(() => {
@@ -149,7 +156,13 @@ export class ReplyControl {
             this.deps.report?.('reply never came back from the recogniser');
             this.set({ working: false, note: 'That reply was lost. Please say it again.' });
         }, ANSWER_MS);
-        this.set({ held: false, tapped: false, working: true, note });
+        this.set({ held: false, tapped: false, deaf: false, working: true, note });
+    }
+
+    private pausePlayback(held: boolean): void {
+        if (held === this.paused) return;
+        this.paused = held;
+        this.quietly(this.deps.holdPlayback(held));
     }
 
     private clearLimit(): void { this.cancelLimit?.(); this.cancelLimit = null; }

@@ -7,8 +7,8 @@ import { ReplyPhase, replyPhase, ReplyState } from '../services/replyControl';
 
 /**
  * Listen's reply button: hold it, speak your own language, let go, and the phone says it aloud in theirs while
- * Listen carries on. A reply opened by a headphone tap shows here too: filled while the microphone is open, whoever
- * opened it, then what the phone is doing with the words. One touch finishes it early. Wide rather than round, so a
+ * Listen carries on. A microphone opened by a headphone tap shows here too: filled while the wearer is heard, whoever
+ * opened it, and hollow while the phone talks over it. One touch turns it off. Wide rather than round, so a
  * thumb finds it without looking up from the table.
  */
 export function ReplyButton({ state, language, blocked, onHold }: {
@@ -24,19 +24,20 @@ export function ReplyButton({ state, language, blocked, onHold }: {
     if (blocked) return <Text style={styles.note}>{blocked}</Text>;
     const phase = replyPhase(state);
     const label = labels(language)[phase];
-    const color = state.held ? theme.colors.onAccent : theme.colors.accent;
+    const heard = phase === 'open' || phase === 'held';
+    const color = heard ? theme.colors.onAccent : theme.colors.accent;
     // Said only when there is nothing more pressing to say.
-    const note = state.note || (phase === 'open' ? `Stop speaking and it is said in ${language}. Tap to finish sooner.` : '');
+    const note = state.note || (phase === 'open' || phase === 'waiting' ? `Each time you pause, it is said in ${language}. Tap to turn the microphone off.` : '');
     return <View style={styles.root}>
         {/* Press and hold; a screen reader's activate toggles instead, since it cannot hold. */}
-        <Pressable accessibilityRole="button" accessibilityLabel={state.held ? `Microphone open. Activate to say it in ${language}` : label}
-            accessibilityState={{ selected: state.held, busy: phase === 'working' || phase === 'saying' }} accessibilityActions={[{ name: 'activate' }]}
+        <Pressable accessibilityRole="button" accessibilityLabel={state.tapped ? `${label}. Activate to turn the microphone off` : state.held ? `Microphone open. Activate to say it in ${language}` : label}
+            accessibilityState={{ selected: state.held, busy: phase === 'working' || phase === 'saying' || phase === 'waiting' }} accessibilityActions={[{ name: 'activate' }]}
             onAccessibilityAction={() => onHold(!state.held)}
             onPressIn={() => onHold(true)} onPressOut={() => onHold(false)}
             // A thumb drifts while someone talks; leaving the button's edge must not cut the reply.
-            pressRetentionOffset={DRIFT} style={[styles.button, state.held && styles.down]}>
+            pressRetentionOffset={DRIFT} style={[styles.button, heard && styles.down]}>
             {phase === 'working' ? <ActivityIndicator color={color} /> : <Ionicons name={ICONS[phase]} size={theme.typography.sizes.speech} color={color} />}
-            <Text style={[styles.label, state.held && styles.labelDown]}>{label}</Text>
+            <Text style={[styles.label, heard && styles.labelDown]}>{label}</Text>
         </Pressable>
         {!!note && <Text style={styles.note} accessibilityLiveRegion="polite">{note}</Text>}
     </View>;
@@ -44,10 +45,11 @@ export function ReplyButton({ state, language, blocked, onHold }: {
 
 const DRIFT = 120;
 
-const ICONS = { open: 'mic', held: 'mic', saying: 'volume-high', resting: 'mic-outline' } as const;
+const ICONS = { open: 'mic', held: 'mic', waiting: 'volume-high', saying: 'volume-high', resting: 'mic-outline' } as const;
 
 const labels = (language: string): Record<ReplyPhase, string> => ({
     open: 'Microphone open, speak now',
+    waiting: `Saying it in ${language}, then you can go on`,
     held: `Release to say it in ${language}`,
     working: 'Getting your words…',
     saying: `Saying it in ${language}…`,

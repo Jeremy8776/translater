@@ -6,11 +6,11 @@ import java.util.Arrays;
  * The audio of one hold of Listen's reply button, taken out of the room audio by its press and release.
  *
  * The press and its release are the only boundaries here: a slow first word or a pause for thought cannot cut a reply
- * held with a finger. For one opened by a tap, ReplyEnd decides when to let go. The press reaches the capture thread up to one read
+ * held with a finger. One opened by a tap is cut into replies while it stays down (cut). The press reaches the capture thread up to one read
  * late, so the read before it is kept as well, and TAIL after the release covers audio still in the buffer.
  *
  * Invariants: hold() may be called from any thread, take() only from the capture thread; every hold(true) ends
- * in exactly one finished press, even a tap shorter than one read, so the caller always gets an answer; no more
+ * in exactly one finished press (besides any cut from it), even a tap shorter than one read, so the caller always gets an answer; no more
  * than LONGEST is kept, and the chunks past it still belong to the press. Pure Java so it runs on the host.
  */
 final class ReplyHold {
@@ -86,6 +86,19 @@ final class ReplyHold {
 
     /** A copy of the open press so far. */
     float[] soFar() { return Arrays.copyOf(kept, length); }
+
+    /**
+     * End the open press here and carry on in a new one, which starts with the last samples of this one. Null when none
+     * is down. The new press was not asked for, so it is not announced by began(), and one release still ends it.
+     */
+    Press cut(int overlap, long nowMs) {
+        if (!taking || !down) return null;
+        Press press = new Press(Arrays.copyOf(kept, length), nowMs - length * 1000L / RATE, nowMs);
+        int left = Math.min(overlap, length);
+        System.arraycopy(kept, length - left, kept, 0, left);
+        length = left;
+        return press;
+    }
 
     /** The press that ended with the last chunk, once; null when none did. */
     Press finished() {

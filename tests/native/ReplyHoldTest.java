@@ -70,6 +70,21 @@ public final class ReplyHoldTest {
         timed.hold(false); read(timed, 5);
         check(!timed.passed(ReplyHold.RATE, READ), "not after the release");
 
+        // An open microphone is cut into replies; each keeps a little of the one before, and one release ends the last.
+        ReplyHold open = new ReplyHold();
+        check(open.cut(READ, 0) == null, "nothing to cut");
+        open.hold(true);
+        for (int index = 0; index < 10; index++) read(open, 6);
+        check(open.began(), "begun by the wearer");
+        check(open.cut(READ, 0).samples.length == READ * 10, "all of the first reply");
+        check(!open.began() && open.finished() == null && open.busy(), "still open");
+        for (int index = 0; index < 3; index++) read(open, 7);
+        check(open.soFar().length == READ * 4 && open.soFar()[0] == open.soFar()[READ - 1], "the next, after what was kept");
+        open.hold(false);
+        check(open.cut(READ, 0) == null, "let go: the release ends it");
+        read(open, 8); read(open, 8);
+        check(open.finished() != null && !open.busy(), "and it ends once");
+
         // A forgotten button keeps a minute, and still holds the room back until it is let go.
         button.hold(true);
         for (int index = 0; index < 700; index++) check(read(button, 15), "still theirs");

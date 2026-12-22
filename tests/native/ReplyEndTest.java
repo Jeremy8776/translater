@@ -9,7 +9,7 @@ public final class ReplyEndTest {
     private static void check(boolean held, String what) { if (!held) throw new AssertionError(what); }
 
     /** A detector that calls anything louder than a hush speech, near or far, as Silero does, and digital silence too. */
-    private static ReplyEnd open() { return new ReplyEnd(window -> Math.abs(window[0]) > HUSH || window[0] == 0); }
+    private static ReplyEnd open() { return new ReplyEnd(window -> Math.abs(window[0]) > HUSH || window[0] == 0, 0); }
 
     /** Say something this loud, in 100 ms reads; returns the ms into it of the wanted decision, or -1, failing on any other. */
     private static int hear(ReplyEnd reply, float loud, int ms, int wanted) {
@@ -45,6 +45,22 @@ public final class ReplyEndTest {
         check(hear(thinking, HUSH, 1000, ReplyEnd.DONE) > 0, "then it ends");
         hear(thinking, WEARER, 300, ReplyEnd.NOTHING);
         check(!thinking.over(), "a word after the end is not to be dropped");
+
+        // The next reply into the same microphone knows the wearer's level, so talk 20 dB below does not start one.
+        ReplyEnd next = new ReplyEnd(window -> Math.abs(window[0]) > HUSH, thinking.loudest());
+        hear(next, ROOM, 3000, ReplyEnd.NOTHING);
+        check(!next.spoken() && next.loudest() == thinking.loudest(), "the family is not the wearer");
+        hear(next, WEARER, 1000, ReplyEnd.NOTHING);
+        check(hear(next, ROOM, 1000, ReplyEnd.DONE) > 0, "who is still heard");
+
+        // What came before the wearer is left out, but for a second in case their first word was missed.
+        ReplyEnd after = new ReplyEnd(window -> Math.abs(window[0]) > HUSH, thinking.loudest());
+        hear(after, ROOM, 5000, ReplyEnd.NOTHING);
+        check(after.own(new float[80000]).length == 80000, "all of it while nobody is known to have spoken");
+        hear(after, WEARER, 2000, ReplyEnd.NOTHING);
+        int own = after.own(new float[112000]).length;
+        check(own >= 47000 && own <= 49000, "kept " + own + " samples of a 2 s reply");
+        check(after.own(new float[1600]).length == 1600, "never more than there is");
 
         // The family carries on after the wearer stops, 20 dB below.
         ReplyEnd table = open();

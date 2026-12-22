@@ -214,7 +214,7 @@ public final class SherpaRecognizerModule extends ReactContextBaseJavaModule imp
             promise.resolve(true);
             resolved = true;
             // After listening has begun, so the reply's own model never delays Start.
-            if (sentences != null && !replyLanguage.isEmpty()) activeReply = reply = new ReplyRecognizer(sentenceDirectory, replyLanguage,
+            if (sentences != null && !replyLanguage.isEmpty()) activeReply = reply = new ReplyRecognizer(sentenceDirectory, replyLanguage, listen,
                 testInput != null ? null : ReplyHeadphones.open(context, PhoneMicrophone.source(processing), action -> emitControl(token, id, action)),
                 new ReplyRecognizer.Listener() {
                     @Override public void onReply(String text, long from, long to, float pitchHz, int voicedFrames) { emitReply(token, id, text, from, to, pitchHz, voicedFrames); }

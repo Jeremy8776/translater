@@ -2,6 +2,11 @@
 
 Usage (from the app folder, the venv with sherpa_onnx):
   .local/venv-tts/Scripts/python.exe scripts/reply-words-bench.py .local/recordings-reply/*.wav
+  ... scripts/reply-words-bench.py --open .local/recordings/session-*-speech.wav .local/recordings-reply/*.wav
+
+--open is for a microphone that stays open: it cuts the replies and the family's recorded talk (paths outside recordings-reply)
+at each pause, as the phone would, and counts what would be said aloud with and without the language check
+(ReplyEar.in). It also puts 6 s of family talk, 18 dB lower, in front of each reply, with and without ReplyEnd.own().
 
 Plays each saved reply, then 8 s stretches of the same recordings where nobody replied and the phone was silent,
 through the rule in native/recognition/ReplyEnd.java and ReplyRecognizer.read(), copied here as run(). Each is played
@@ -64,7 +69,52 @@ def run(samples: np.ndarray, heard: list[tuple[bool, float]]) -> tuple[str, floa
     return "still open", len(samples) / RATE, []
 
 
+def lines(samples: np.ndarray) -> list[np.ndarray]:
+    found, rule, start = [], end_bench.Rule(0.6, 15), 0
+    for index, frame in enumerate(end_bench.frames(samples)):
+        if rule.hear(*frame):
+            found.append(samples[start * STEP:(index + 1) * STEP])
+            rule, start = end_bench.Rule(0.6, 15), max(0, index - 9)
+    return found
+
+
+def open_microphone(paths: list[str]) -> None:
+    language = sherpa_onnx.OfflineRecognizer.from_sense_voice(
+        str(PACK / "model.int8.onnx"), tokens=str(PACK / "tokens.txt"), num_threads=4, language="auto", use_itn=True)
+
+    def chinese(samples: np.ndarray) -> bool:
+        stream = language.create_stream()
+        stream.accept_waveform(RATE, samples[-12 * RATE:])
+        language.decode_stream(stream)
+        return stream.result.lang == "<|zh|>"
+
+    def own(samples: np.ndarray, reply: np.ndarray) -> np.ndarray:
+        rule = end_bench.Rule(0.6, 15)
+        first = next((index for index, frame in enumerate(end_bench.frames(reply)) if rule.hear(*frame) or rule.said), 0)
+        return samples[-(len(reply) - first * STEP + RATE):]
+
+    level = lambda samples: max(float(np.sqrt(np.mean(samples ** 2))), 1e-6)
+    hush = np.random.default_rng(1).normal(0, 3e-4, RATE).astype(np.float32)
+    family = [line for path in paths if "recordings-reply" not in path for line in lines(end_bench.channels(path)[:600 * RATE, 0])]
+    wearer = [line for path in paths if "recordings-reply" in path for reply in end_bench.replies(path)
+              for line in lines(np.concatenate([reply[:12 * RATE], hush]))]
+    for name, group in (("wearer", wearer), ("family", family)):
+        said = [line for line in group if words(line)]
+        print(f"{name}: {len(group)} lines, {len(said)} have words, {sum(not chinese(line) for line in said)} also pass the language check")
+    talk = [line for line in family if len(line) > 1.5 * RATE]
+    whole = trimmed = 0
+    for index, reply in enumerate(wearer if talk else []):
+        before = np.concatenate([talk[(index * 3 + more) % len(talk)] for more in range(3)])[-6 * RATE:]
+        both = np.concatenate([before * level(reply) / level(before) * 10 ** (-18 / 20), reply]).astype(np.float32)
+        whole += chinese(both)
+        trimmed += chinese(own(both, reply))
+    print(f"family talk before the reply: refused {whole} of {len(wearer)} whole, {trimmed} from 1 s before the wearer")
+
+
 def main() -> None:
+    if sys.argv[1] == "--open":
+        open_microphone([path for pattern in sys.argv[2:] for path in sorted(glob.glob(pattern))])
+        return
     paths = [path for pattern in sys.argv[1:] for path in sorted(glob.glob(pattern))]
     rng = np.random.default_rng(1)
     for name, deaf in (("detector as on the phone", False), ("detector hears nothing", True)):

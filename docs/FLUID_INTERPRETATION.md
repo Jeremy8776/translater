@@ -1672,8 +1672,8 @@ pack or an offline voice for the other language, Listen runs as before and the s
 
 ### Replying through the headphones, 22 December 2026
 
-With headphones connected in Listen, a tap starts a reply. Since the third build it finishes by itself when the wearer
-stops speaking (below); a second tap finishes it sooner. **A tapped reply on Bluetooth
+With headphones connected in Listen, a tap opens the microphone for replies. Since the sixth build it stays open until the
+next tap, and each pause sends one line (below); builds three to five closed it at the first pause. **A tapped reply on Bluetooth
 headphones is heard by the phone's microphone**, for the reasons measured below. The button on the screen, and wired or
 USB headsets, use the headphones' microphone. The room is always heard by the phone's own.
 
@@ -1754,7 +1754,7 @@ sentences, where the louder copy hears a short sound in the gap. The cost is mor
 with no reply open, 8 s stretches with some "speech" in them went from 12 to 23 of 121 at 10 dB and 31 at 15 dB. A noise
 just after the tap can therefore end a reply early (fifth build, next).
 
-**The words overrule the detector, fifth build, not run on a phone.** Jeremy: if the recogniser could read the failed
+**The words overrule the detector, fifth build (`d2c426f`), used on the S24 22/12/2026 13:43.** Jeremy: if the recogniser could read the failed
 reply, it was not too quiet. The detector should not have the last word, in either direction.
 
 - While the detector has heard nobody, the reply is decoded once a second. The same two or more words twice running end
@@ -1773,6 +1773,32 @@ reply, it was not too quiet. The detector should not have the last word, in eith
 | The same, detector fooled for the first second | 99 closed as silent, 7 ended early, 5 of those with words |
 
 The bench takes decoding as instant. On the phone it adds up to about 0.4 s to an ending found by the words.
+Three tapped replies in the phone log each ended by themselves and were said.
+
+**The microphone stays open, sixth build, not run on a phone.** Jeremy: "it should stay open till i decide to turn off
+the mic". One tap opens it, the next tap or the button closes it, and nothing else does. The rules above no longer close
+the microphone; they cut one reply from the next, and what was "closed as silent" is now only let go of.
+
+- Each pause of 0.6 s sends one line. Playback is held while the wearer talks and runs in the pauses.
+- While the phone says a reply, the open microphone is given silence, until 0.4 s after the last audio. Words said then
+  are lost. The button is hollow and reads "Saying it in Chinese, then you can go on".
+- The family is not translated while it is open: there is one microphone, and it is the wearer's until they close it.
+- An open microphone hears the family too. SenseVoice fixed to English makes stray words of Chinese, so a second copy
+  of the model, free to pick the language, refuses a line in the other person's language. That is another 240 MB model
+  in memory, not yet measured on the phone. A language option for each decode exists in sherpa-onnx 2.0.2 but had no effect.
+- What came before the wearer is cut off, except 1 s, or the family's talk in front decides the language.
+- Level still counts: speech 15 dB below the wearer's last reply is not taken for theirs.
+
+`scripts/reply-words-bench.py --open`, replies from 22/12/2026 and family talk from September:
+
+| Case | Result |
+| --- | --- |
+| The wearer's 26 lines | 26 have words, 26 pass the language check |
+| 130 lines of family Chinese | 77 give words, 0 pass the language check |
+| 6 s of family talk 18 dB below, then the wearer | whole: 13 of 26 refused; from 1 s before the wearer: 0 of 26 |
+
+Not covered: the wearer and someone else talking at the same time, and other people speaking English, which is said aloud
+as if it were the wearer's.
 
 In Listen, a line wholly in the wearer's own language is now shown as heard and is neither translated nor played. A
 name inside Chinese is unaffected. Languages sharing an alphabet cannot be told apart this way and are unchanged.
@@ -1810,16 +1836,17 @@ recorded, so a second cause is not ruled out. It now reads "Microphone open, spe
   stays open on the phone's microphone and the screen says so.
 - Play, pause, play/pause and the wired button all mean "tap". Next and previous are left alone. A second signal within
   0.7 s is the same tap.
-- A tapped reply ends by itself, as above. One beep in the headphones: speak now. Two beeps: their microphone did not open and the phone is being used.
-- Nothing said for 8 s closes a tapped reply. Any reply closes at 58 s. Both limits count audio in native code.
+- A tapped microphone stays open, as above. One beep in the headphones: speak now. Two beeps: their microphone did not open and the phone is being used.
+- A tapped microphone has no time limit. A reply held with a finger closes at 58 s, counted in native code.
 
 **Limits.**
 
-- A pause of more than about 0.6 s ends a tapped reply. What is said after it is not heard as part of it. For a longer
-  thought, hold the button.
+- A pause of more than about 0.6 s ends a line. What is said after it is a new line, translated separately. For a
+  longer thought, hold the button.
 - If another app starts playing after Listen last spoke, that app gets the taps until Listen speaks again. Listen does
   not pause it.
-- Headphones that send "pause" when taken out of the ear can start or finish a reply. The 8 s limit bounds a false start.
+- Headphones that send "pause" when taken out of the ear can open or close the microphone. Since the sixth build
+  nothing closes a false start but the wearer, and the family is not translated until then.
 - Headphones whose taps are set to something else, such as an assistant, never send a tap to the app.
 - The change from one microphone to the other can repeat or drop a fraction of a syllable.
 - Bluetooth LE headphones use a different call control. Whether a tap closes their link is not known.
@@ -1827,7 +1854,7 @@ recorded, so a second cause is not ruled out. It now reads "Microphone open, spe
 - Hearing aids and headphones without a microphone reply through the phone's.
 
 **To read on the phone** (`adb logcat -s TranslaterTiming ReactNativeJS`): `headphone button`, `reply control: spoken`,
-`reply press … decoded in the pause, ended by itself`, `reply button shows`, and
+`reply press … decoded in the pause, microphone still open`, `reply left out: said in the other language`, `reply button shows`, and
 `reply headphone microphone type 7: link X ms, first sound Y ms later, used Z ms`. Type 7 is Bluetooth. `used` near the
 length of the reply means the headphones really heard it. `Room microphone ended, reopening` under `TranslaterAudio`
 means the two recordings did not live together.

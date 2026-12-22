@@ -81,6 +81,7 @@ final class PcmPlayer {
                 float gain = duck(count, wav.rate);
                 // The reference is scaled like the output, so the canceller's model of the echo path stays valid.
                 if (gain < 1f) for (int index = 0; index < count; index++) mono[index] = (short) (mono[index] * gain);
+                if (reference || recorded) com.translater.recognition.RoomActivity.phoneSpeaks();
                 if (reference) EchoCanceller.render(mono, wav.rate, presentNanos(stamp, offset, wav.rate));
                 else if (recorded) EchoCanceller.record(mono, wav.rate, presentNanos(stamp, offset, wav.rate));
                 failed = !write(wav.samples, offset * wav.channels, count * wav.channels);
@@ -99,7 +100,10 @@ final class PcmPlayer {
                 long began = System.currentTimeMillis();
                 long remaining = Math.max(0, frames * 1000L / wav.rate - (began - playing));
                 long deadline = began + Math.min(3000, remaining + DRAIN_MARGIN_MS);
-                while (!stopped && (track.getPlaybackHeadPosition() & 0xffffffffL) < frames && System.currentTimeMillis() < deadline) Thread.sleep(20);
+                while (!stopped && (track.getPlaybackHeadPosition() & 0xffffffffL) < frames && System.currentTimeMillis() < deadline) {
+                    if (reference || recorded) com.translater.recognition.RoomActivity.phoneSpeaks();
+                    Thread.sleep(20);
+                }
                 android.util.Log.i("TranslaterTiming", "playback drain " + (System.currentTimeMillis() - began) + " ms, "
                     + remaining + " ms remaining by clock, head " + (track.getPlaybackHeadPosition() & 0xffffffffL) + " of " + frames);
             }

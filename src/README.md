@@ -47,8 +47,8 @@ plan](../docs/IMPROVEMENT_PLAN.md).
 - Replying inside Listen: `services/replyControl.ts` is the life of a reply, held or tapped, `replyTurns.ts` translates
   and speaks each press beside Listen's session, and `replyEcho.ts` removes the phone's spoken reply from what
   Listen hears. `lineTranslation.ts` is the one guarded translation call both use. Natively, `ReplyHold.java` takes
-  the press out of the room audio, `ReplyRecognizer.java` recognises it, and `ReplyEnd.java` decides when a tapped one is
-  over, with `ReplyWords.java` telling real words from those made up for silence. `components/ReplyButton.tsx` is the button.
+  the press out of the room audio, `ReplyRecognizer.java` recognises it, and `ReplyEnd.java` decides where to cut the replies
+  of a microphone left open by a tap. `ReplyEar.java` holds its models; `ReplyWords.java` tells real words from those made up for silence. `components/ReplyButton.tsx` is the button.
   Headphones add their microphone and their tap: `ReplyHeadphones.java` joins `HeadsetMicrophone.java` (the call link and
   recording, with `HeadsetQueue.java` choosing headphone or phone audio per chunk) and `TapControls.java` (media buttons).
 - `services/recognitionService.ts` is the bridge to the native sherpa-onnx recogniser in

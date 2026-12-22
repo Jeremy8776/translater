@@ -23,8 +23,11 @@ function draw(state) {
 
 test('the button says the microphone is open, and is filled, only while it is', () => {
     const open = draw({ held: true, tapped: true });
-    assert.match(open.text, /^\(mic\) Microphone open, speak now Stop speaking and it is said in Chinese\./);
+    assert.match(open.text, /^\(mic\) Microphone open, speak now Each time you pause, it is said in Chinese\. Tap to turn the microphone off\./);
     assert.equal(open.filled, true);
+    const waiting = draw({ held: true, tapped: true, deaf: true });
+    assert.match(waiting.text, /^\(volume-high\) Saying it in Chinese, then you can go on/);
+    assert.equal(waiting.filled, false, 'open, but it does not hear the wearer now');
     assert.deepEqual(draw({ held: true }), { text: '(mic) Release to say it in Chinese', filled: true });
     assert.deepEqual(draw({ working: true }), { text: '(busy) Getting your words…', filled: false });
     assert.deepEqual(draw({ saying: true }), { text: '(volume-high) Saying it in Chinese…', filled: false });

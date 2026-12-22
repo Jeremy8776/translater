@@ -1,12 +1,5 @@
 package com.translater.recognition;
 
-import com.k2fsa.sherpa.onnx.OfflineModelConfig;
-import com.k2fsa.sherpa.onnx.OfflineRecognizer;
-import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig;
-import com.k2fsa.sherpa.onnx.OfflineSenseVoiceModelConfig;
-import com.k2fsa.sherpa.onnx.SileroVadModelConfig;
-import com.k2fsa.sherpa.onnx.Vad;
-import com.k2fsa.sherpa.onnx.VadModelConfig;
 import java.io.File;
 import java.util.Arrays;
 import java.util.concurrent.ExecutorService;
@@ -24,69 +17,68 @@ import java.util.concurrent.atomic.AtomicReference;
  * installed. It is loaded after listening has begun, so Start is no slower.
  *
  * With headphones connected their microphone hears the reply and their tap controls it (ReplyHeadphones); each chunk
- * they cannot supply stays the phone's own. A reply opened by their tap finishes by itself when the wearer stops
- * speaking (ReplyEnd); one held with a finger never does. That and the time limits run here, on the audio, because
- * JavaScript timers stop when the app is not in front. JavaScript is told, and lets the press go as for a tap.
+ * they cannot supply stays the phone's own.
  *
- * The words of a tapped reply are decoded as soon as a pause may be its end, so most of the silence that proves the
- * end is not waited for twice. If the wearer goes on, that decode is thrown away. The words also overrule the voice
- * detector, which has missed a clear reply and can take a noise for one (read).
+ * A press held with a finger is one reply. One opened by a tap stays open until the wearer closes it, and is cut into
+ * a reply at each pause (ReplyEnd). That runs here, on the audio, because JavaScript timers stop when the app is not in
+ * front. The words are decoded as soon as a pause may be an end, so most of the silence that proves it is not waited
+ * for twice, and they overrule the voice detector, which has missed a clear reply and can take a noise for one (read).
+ * While the phone says a reply aloud the open microphone is deaf, or it would hear the phone.
  *
  * Threading: take() runs on the capture thread and never waits for a decode; loading, listening for the end, decoding
- * and release run on one worker thread, in order. The listener is called on that thread once per press, with "" when nothing was said.
+ * and release run on one worker thread, in order. The listener is called on that thread: once for each press let go,
+ * with "" when nothing was said, and once for each reply cut from an open one.
  */
 final class ReplyRecognizer implements AutoCloseable {
     interface Listener {
         void onReply(String text, long fromMs, long toMs, float pitchHz, int voicedFrames);
         /**
-         * "spoken": a tapped reply is over, because the wearer has stopped. "silent": one was opened and nothing said.
-         * "longest": the reply is as long as one can be.
+         * For a tapped press, which stays open. "speaking": the wearer has begun. "spoken": they have paused, and the
+         * reply is on its way. "quiet": what had begun was not them, or nothing has been said for a while.
+         * "deaf" and "hearing": the phone has begun, or stopped, talking over the open microphone.
+         * For one held with a finger, "longest": it is as long as one can be.
          */
         void onControl(String action);
     }
 
-    /**
-     * 12 dB more for the detector's copy, never for the recogniser or the level. Silero heard nothing in "Can you hear
-     * me?" said at -48 dBFS on the S24 (22/12/2026), which SenseVoice could read; from 7 dB up it heard every saved reply.
-     */
-    private static final float DETECTOR_GAIN = 4f;
-
     private static final String LOG = "TranslaterTiming";
-    /** One voice, so longer than the room's window, but long audio is still cut, at a quiet moment. */
-    private static final int WINDOW = ReplyHold.RATE * 12;
-
     /** Just under what ReplyHold keeps, so nothing said is cut without a sign. */
     private static final int LONGEST = ReplyHold.RATE * 58;
+    /** What a cut leaves for the next reply, in case its first sound came before the cut. Shorter than any end's silence. */
+    private static final int OVERLAP = ReplyHold.RATE * 3 / 10;
 
     private final ReplyHold button = new ReplyHold();
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final Listener listener;
+    private final String other;
     /** Null when headphones play no part, as with a test recording. */
     private final ReplyHeadphones headphones;
     /** Run when the headphones can play again after the open press. */
     private final AtomicReference<Runnable> released = new AtomicReference<>();
     private volatile boolean closed;
-    /** The open reply's end, when it is to be found; null for one held with a finger. Set by the capture thread. */
+    /** The reply being spoken into a press opened by a tap; null for one held with a finger. Set by the capture thread. */
     private volatile ReplyEnd ending;
-    /** The worker saw a pause, or has heard nobody, and wants the reply so far, which only the capture thread may copy. */
+    /** What the worker asks of the capture thread, which alone may touch the audio: a copy, a cut, or to start afresh. */
     private volatile ReplyEnd wanted;
-    private OfflineRecognizer recognizer;
-    private Vad detector;
+    private volatile ReplyEnd cut;
+    private volatile ReplyEnd dropped;
+    /** The phone was speaking during the last chunk. Capture thread. */
+    private boolean deafened;
+    private ReplyEar ear;
     /** What the last pause was decoded to; null once the wearer has gone on. Worker thread. */
-    private Heard early;
+    private ReplyEar.Heard early;
     /** The words found when the detector last heard nobody, to see whether they are still changing. Worker thread. */
     private String before = "";
+    /** Whether "speaking" was the last thing said of the reply. Worker thread. */
+    private boolean announced;
 
-    private static final class Heard {
-        final String text;
-        final PitchGender.Estimate pitch;
-        Heard(String text, PitchGender.Estimate pitch) { this.text = text; this.pitch = pitch; }
-    }
-
-    ReplyRecognizer(File sentencePack, String language, ReplyHeadphones headphones, Listener listener) {
+    /** other: the other person's language, never taken for a reply from an open microphone; "" when not known. */
+    ReplyRecognizer(File sentencePack, String language, String other, ReplyHeadphones headphones, Listener listener) {
         this.headphones = headphones;
         this.listener = listener;
-        worker.execute(() -> load(sentencePack, language));
+        this.other = other;
+        worker.execute(() -> ear = new ReplyEar(sentencePack, language));
+        if (headphones != null) worker.execute(() -> { if (!closed) ear.loadLanguages(sentencePack); });
     }
 
     /** ready runs when playback may go on: at once, or after a release once the headphones' call link has closed. */
@@ -104,175 +96,155 @@ final class ReplyRecognizer implements AutoCloseable {
 
     /** Capture thread: whether this chunk, before gain, is the wearer replying. If so it may now hold headphone audio. */
     boolean take(float[] chunk, int count) {
-        ReplyEnd open = ending;
         boolean worn = headphones != null && button.busy() && headphones.take(chunk, count);
-        // The tail is for a word still on its way when the button is let go. After a proven silence there is none.
-        if (open != null && open.over()) button.tail(0);
-        else if (worn) button.tail(ReplyHold.HEADSET_TAIL);
-        else if (open != null) button.tail(ReplyHold.TAIL);
+        if (worn) button.tail(ReplyHold.HEADSET_TAIL);
+        boolean deaf = ending != null && RoomActivity.phoneSpeaking();
+        if (deaf) {
+            // Someone still speaking has their words so far kept; the phone's voice must not join them.
+            if (!deafened) {
+                if (ending.spoken()) listener.onControl("spoken");
+                cut(ending.spoken(), 0);
+                listener.onControl("deaf");
+            }
+            Arrays.fill(chunk, 0, count, 0f);
+        }
         boolean theirs = button.take(chunk, count, System.currentTimeMillis());
         ReplyHold.Press press = button.finished();
         boolean began = button.began();
-        // The chunk that ends one press can begin the next, and then belongs to the next.
-        if (open != null && !began) listen(open, chunk, count);
         if (press != null) {
+            ReplyEnd open = ending;
+            if (open != null && !began && !deaf) listen(open, chunk, count);
             if (headphones != null) headphones.end(() -> settle(null));
             ending = null;
-            worker.execute(() -> answer(press, open));
+            worker.execute(() -> answer(press, open, true));
         }
-        if (began && headphones != null && headphones.begin()) {
-            ReplyEnd next = new ReplyEnd(this::speaking);
-            ending = next;
-            worker.execute(() -> { early = null; before = ""; if (detector != null) detector.reset(); });
-            listen(next, chunk, count);
-        }
-        if (button.passed(LONGEST, count)) listener.onControl("longest");
+        if (began && headphones != null && headphones.begin()) begin(0);
+        if (ending != null && !deaf) follow(chunk, count);
+        else if (ending == null && button.passed(LONGEST, count)) listener.onControl("longest");
+        if (deafened && !deaf && ending != null) listener.onControl("hearing");
+        deafened = deaf && ending != null;
         return theirs;
+    }
+
+    /** Capture thread: an open press's next chunk, after whatever the worker has asked for. */
+    private void follow(float[] chunk, int count) {
+        ReplyEnd open = ending;
+        if (deafened) cut(false, 0);
+        else if (dropped == open && !open.spoken()) cut(false, OVERLAP);
+        else if (cut == open && open.over()) cut(true, OVERLAP);
+        // Nobody pauses for this long only when others talk too; what was said is not lost.
+        else if (button.passed(LONGEST, count)) cut(true, OVERLAP);
+        listen(ending, chunk, count);
+    }
+
+    /** Capture thread: end the reply being spoken, keep it or not, and go on listening for the next. */
+    private void cut(boolean keep, int overlap) {
+        ReplyEnd open = ending;
+        ReplyHold.Press press = button.cut(overlap, System.currentTimeMillis());
+        if (press == null) return;
+        if (keep) worker.execute(() -> answer(press, open, false));
+        begin(open.loudest());
+    }
+
+    private void begin(float loudness) {
+        ending = new ReplyEnd(window -> ear.speaking(window), loudness);
+        worker.execute(() -> { early = null; before = ""; announced = false; if (ear != null) ear.restart(); });
     }
 
     /** Capture thread: pass a tapped reply's audio on, and a copy of all of it when one is wanted. */
     private void listen(ReplyEnd reply, float[] chunk, int count) {
         float[] heard = Arrays.copyOf(chunk, count);
-        worker.execute(() -> follow(reply, heard));
+        worker.execute(() -> hear(reply, heard));
         if (wanted != reply) return;
         wanted = null;
         float[] soFar = button.soFar();
         worker.execute(() -> { if (!closed) read(reply, soFar); });
     }
 
+    private void hear(ReplyEnd reply, float[] chunk) {
+        if (closed || ear == null || !ear.follows()) return;
+        int decided = reply.hear(chunk, chunk.length);
+        if (!reply.paused()) early = null;
+        // What is decided about a reply already cut or let go must not touch the one after it.
+        if (ending != reply) return;
+        if (reply.spoken() && !reply.paused()) announce(true, "speaking");
+        if (decided == ReplyEnd.PAUSED || decided == ReplyEnd.UNSURE) wanted = reply;
+        if (decided == ReplyEnd.DONE) finish(reply);
+        if (decided == ReplyEnd.SILENT) {
+            dropped = reply;
+            listener.onControl("quiet");
+        }
+    }
+
     /** Settle by the words what the detector could not: a pause with none is noise, and a finished sentence is a reply. */
-    private void read(ReplyEnd reply, float[] soFar) {
+    private void read(ReplyEnd reply, float[] all) {
         if (!reply.paused() && reply.spoken()) return;
-        Heard heard = words(soFar);
+        float[] soFar = reply.own(all);
+        ReplyEar.Heard heard = ear.words(soFar);
         int count = heard == null ? 0 : ReplyWords.count(heard.text);
         if (reply.paused()) {
+            boolean another = count > 0 && another(soFar);
             // A decode that failed says nothing about the audio.
-            if (heard != null && count == 0) reply.nothing();
-            else early = heard;
+            if (heard != null && (count == 0 || another)) {
+                reply.nothing();
+                // Other people's words must not open the wearer's next line.
+                if (another && ending == reply) dropped = reply;
+                if (ending == reply) announce(false, "quiet");
+            } else early = heard;
             return;
         }
         String now = count < 2 ? "" : ReplyWords.plain(heard.text);
         boolean settled = !now.isEmpty() && now.equals(before);
+        if (settled && another(soFar)) {
+            if (ending == reply) dropped = reply;
+            return;
+        }
         before = now;
-        if (!settled) { reply.answered(count >= 2); return; }
+        if (!settled) { reply.answered(!now.isEmpty()); return; }
         early = heard;
         reply.accept();
         android.util.Log.i(LOG, "reply found by its words, the detector heard nobody");
-        if (ending == reply) finish();
+        if (ending == reply) finish(reply);
     }
 
-    private void finish() {
-        headphones.finished();
+    private boolean another(float[] samples) {
+        boolean another = ear.in(other, samples);
+        if (another) android.util.Log.i(LOG, "reply left out: said in the other language");
+        return another;
+    }
+
+    private void finish(ReplyEnd reply) {
+        cut = reply;
+        announced = false;
         listener.onControl("spoken");
     }
 
-    private void follow(ReplyEnd reply, float[] chunk) {
-        if (closed || detector == null) return;
-        int decided = reply.hear(chunk, chunk.length);
-        if (!reply.paused()) early = null;
-        // A decision about a press already let go must not close the one after it.
-        if (ending != reply) return;
-        if (decided == ReplyEnd.PAUSED || decided == ReplyEnd.UNSURE) wanted = reply;
-        if (decided == ReplyEnd.DONE) finish();
-        if (decided == ReplyEnd.SILENT) listener.onControl("silent");
+    private void announce(boolean speaking, String action) {
+        if (announced == speaking) return;
+        announced = speaking;
+        listener.onControl(action);
     }
 
-    private boolean speaking(float[] window) {
-        float[] louder = new float[window.length];
-        for (int index = 0; index < window.length; index++) louder[index] = Math.max(-1f, Math.min(1f, window[index] * DETECTOR_GAIN));
-        detector.acceptWaveform(louder);
-        boolean speaking = detector.isSpeechDetected();
-        while (!detector.empty()) detector.pop();
-        return speaking;
-    }
-
-    private void load(File directory, String language) {
+    /** Turn a press into its words. One let go is always answered; one cut from an open press only when it has some. */
+    private void answer(ReplyHold.Press press, ReplyEnd ended, boolean released) {
+        if (closed || ear == null) return;
         long began = android.os.SystemClock.elapsedRealtime();
-        try {
-            OfflineSenseVoiceModelConfig senseVoice = new OfflineSenseVoiceModelConfig();
-            senseVoice.setModel(new File(directory, "model.int8.onnx").getPath());
-            senseVoice.setLanguage(language);
-            senseVoice.setUseInverseTextNormalization(true);
-            OfflineModelConfig model = new OfflineModelConfig();
-            model.setSenseVoice(senseVoice);
-            model.setTokens(new File(directory, "tokens.txt").getPath());
-            model.setNumThreads(2);
-            model.setProvider("cpu");
-            OfflineRecognizerConfig config = new OfflineRecognizerConfig();
-            config.setModelConfig(model);
-            config.setDecodingMethod("greedy_search");
-            recognizer = new OfflineRecognizer(null, config);
-            SileroVadModelConfig silero = new SileroVadModelConfig();
-            silero.setModel(new File(directory, "silero_vad.onnx").getPath());
-            silero.setThreshold(0.5f);
-            silero.setMinSilenceDuration(0.1f);
-            silero.setMinSpeechDuration(0.1f);
-            silero.setWindowSize(512);
-            silero.setMaxSpeechDuration(60f);
-            VadModelConfig vad = new VadModelConfig();
-            vad.setSileroVadModelConfig(silero);
-            vad.setSampleRate(ReplyHold.RATE);
-            vad.setNumThreads(1);
-            vad.setProvider("cpu");
-            detector = new Vad(null, vad);
-            android.util.Log.i(LOG, "reply recogniser (" + language + ") loaded in " + (android.os.SystemClock.elapsedRealtime() - began) + " ms");
-        } catch (RuntimeException | LinkageError error) {
-            android.util.Log.w(LOG, "reply recogniser could not load: " + error.getClass().getSimpleName());
-        }
-    }
-
-    private void answer(ReplyHold.Press press, ReplyEnd ended) {
-        if (closed) return;
-        long began = android.os.SystemClock.elapsedRealtime();
-        Heard ready = ended != null && ended.paused() ? early : null;
+        ReplyEar.Heard ready = ended != null && ended.paused() ? early : null;
         early = null;
-        Heard heard = ready != null ? ready : words(press.samples);
+        float[] samples = ended == null ? press.samples : ended.own(press.samples);
+        ReplyEar.Heard heard = ready != null ? ready : ear.words(samples);
         // Without the detector's word for it, one word is not enough: silence makes those up.
         int count = heard == null ? 0 : ReplyWords.count(heard.text);
-        boolean speech = count > 1 || (count == 1 && (ready != null || (detector != null && speech(press.samples))));
+        boolean speech = count > 1 || (count == 1 && (ready != null || ear.speech(samples)));
+        // A finger on the button says whose words these are; an open microphone does not.
+        if (speech && ended != null && ready == null && another(samples)) speech = false;
         String text = speech ? heard.text : "";
         PitchGender.Estimate pitch = speech ? heard.pitch : null;
         // Durations and sizes only, never words.
         android.util.Log.i(LOG, "reply press " + (press.toMs - press.fromMs) + " ms, " + (speech ? "speech" : "no speech") + ", "
             + text.length() + " chars, took " + (android.os.SystemClock.elapsedRealtime() - began) + " ms"
-            + (ready != null ? ", decoded in the pause" : "") + (ended != null && ended.over() ? ", ended by itself" : ""));
-        listener.onReply(text, press.fromMs, press.toMs, pitch == null ? 0 : pitch.medianHz, pitch == null ? 0 : pitch.voicedFrames);
-    }
-
-    /** The words in this audio, which silence can make up (ReplyWords), or null when it could not be decoded. Leaves the detector alone: it may be mid-reply. */
-    private Heard words(float[] samples) {
-        try {
-            if (recognizer == null) return null;
-            // Four seconds are plenty for a pitch, and judging a long reply whole would delay it.
-            return new Heard(decode(samples), PitchGender.estimate(Arrays.copyOf(samples, Math.min(samples.length, ReplyHold.RATE * 4)), ReplyHold.RATE));
-        } catch (RuntimeException error) {
-            android.util.Log.w(LOG, "reply decode failed: " + error.getClass().getSimpleName());
-            return null;
-        }
-    }
-
-    /** Whether the detector hears anyone in a whole press. */
-    private boolean speech(float[] samples) {
-        detector.reset();
-        boolean heard = false;
-        for (int from = 0; from + 512 <= samples.length && !heard; from += 512) heard = speaking(Arrays.copyOfRange(samples, from, from + 512));
-        return heard;
-    }
-
-    private String decode(float[] samples) {
-        StringBuilder text = new StringBuilder();
-        int from = 0;
-        while (from < samples.length) {
-            int end = samples.length;
-            if (end - from > WINDOW) {
-                int search = from + WINDOW - DecodeWindow.LOOK_BACK;
-                end = search + DecodeWindow.quietest(Arrays.copyOfRange(samples, search, from + WINDOW));
-            }
-            String piece = OnceDecoder.decode(recognizer, Arrays.copyOfRange(samples, from, end)).getText();
-            if (piece != null && !piece.trim().isEmpty()) text.append(text.length() > 0 ? " " : "").append(piece.trim());
-            from = end;
-        }
-        return text.toString();
+            + (ready != null ? ", decoded in the pause" : "") + (released ? "" : ", microphone still open"));
+        if (released || speech) listener.onReply(text, press.fromMs, press.toMs, pitch == null ? 0 : pitch.medianHz, pitch == null ? 0 : pitch.voicedFrames);
     }
 
     /** Ends with the capture: a press still waiting is dropped, as Stop drops any speech not yet committed. */
@@ -280,12 +252,7 @@ final class ReplyRecognizer implements AutoCloseable {
         closed = true;
         if (headphones != null) headphones.close();
         settle(null);
-        worker.execute(() -> {
-            if (recognizer != null) recognizer.release();
-            if (detector != null) detector.release();
-            recognizer = null;
-            detector = null;
-        });
+        worker.execute(() -> { if (ear != null) ear.close(); });
         worker.shutdown();
         try { worker.awaitTermination(5, TimeUnit.SECONDS); } catch (InterruptedException error) { Thread.currentThread().interrupt(); }
     }
