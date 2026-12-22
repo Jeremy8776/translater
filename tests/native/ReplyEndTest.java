@@ -18,6 +18,8 @@ public final class ReplyEndTest {
             float[] chunk = new float[1600];
             java.util.Arrays.fill(chunk, loud);
             int decided = reply.hear(chunk, chunk.length);
+            // A recogniser that finds nothing, as on every tap where nothing is said.
+            if (decided == ReplyEnd.UNSURE && wanted != ReplyEnd.UNSURE) { reply.answered(false); continue; }
             if (decided == wanted && wanted != ReplyEnd.NOTHING) { check(at < 0, "decided once"); at = passed; }
             else check(decided == ReplyEnd.NOTHING || (wanted == ReplyEnd.DONE && decided == ReplyEnd.PAUSED && at < 0), "unexpected decision " + decided);
         }
@@ -58,8 +60,32 @@ public final class ReplyEndTest {
         // Nothing said, by a hush or by digital silence, which Silero takes for speech: given up at 8 s, once.
         for (float nothing : new float[] { HUSH, 0 }) {
             int gone = hear(open(), nothing, 20000, ReplyEnd.SILENT);
-            check(gone >= 8000 && gone <= 8200, "gave up after " + gone + " ms");
+            check(gone >= 8000 && gone <= 8300, "gave up after " + gone + " ms");
         }
+
+        // The detector is deaf to this voice: the recogniser is asked each second, and a sentence keeps the reply open.
+        ReplyEnd deaf = open();
+        int asked = 0;
+        for (int tenth = 0; tenth < 120; tenth++) {
+            float[] chunk = new float[1600];
+            java.util.Arrays.fill(chunk, HUSH);
+            int decided = deaf.hear(chunk, chunk.length);
+            check(decided != ReplyEnd.SILENT, "not given up on while words are coming");
+            if (decided == ReplyEnd.UNSURE) { asked++; deaf.answered(true); }
+        }
+        check(asked >= 11 && asked <= 12, "asked " + asked + " times in 12 s");
+        deaf.accept();
+        check(deaf.paused() && deaf.over(), "ended on its words");
+        hear(deaf, HUSH, 10000, ReplyEnd.NOTHING);
+
+        // A noise the detector took for speech: no words in it, so the wearer still has their turn.
+        ReplyEnd noise = open();
+        hear(noise, WEARER, 400, ReplyEnd.NOTHING);
+        check(hear(noise, HUSH, 400, ReplyEnd.PAUSED) > 0, "looked like a pause");
+        noise.nothing();
+        hear(noise, HUSH, 2000, ReplyEnd.NOTHING);
+        hear(noise, WEARER / 4, 1000, ReplyEnd.NOTHING);
+        check(hear(noise, HUSH, 1000, ReplyEnd.DONE) > 0, "then ends after real speech, however loud the noise was");
 
         // A cough is not a reply, and a first word at the last moment is not given up on.
         ReplyEnd late = open();

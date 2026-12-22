@@ -248,6 +248,7 @@ adb install -r android/app/build/outputs/apk/release/app-release.apk
 | `scripts/rolling-recognition.py` | Desktop replay of the phone's recogniser: `--language`, `--silence`, `--max-utterance`, `--fire-red-asr`, `--finish-only`, `--realtime` to charge phone-speed decodes |
 | `scripts/reply-press-bench.py` | Which recogniser hears a held reply best, with other people talking behind it |
 | `scripts/reply-end-bench.py` | How short a silence can finish a tapped reply without cutting it off, alone and over other people's talk |
+| `scripts/reply-words-bench.py` | How a tapped reply ends when the recognised words can overrule the voice detector |
 | `scripts/reply-echo-bench.py`, `.mjs` | How much of the phone's own spoken reply gets back into Listen, on saved four-channel recordings |
 | `scripts/score-conversation.py` | Error per scripted line window |
 | `scripts/score-latency.py` | Error in conversation order, and when each line finished after it was spoken |

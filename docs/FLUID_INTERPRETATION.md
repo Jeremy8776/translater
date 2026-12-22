@@ -1747,12 +1747,32 @@ not that good". The log and the recording show two faults and one part that work
   turned two of the three lines into Chinese and they were played in his headphones. The voice match scored him 0.32 and
   0.38, "someone else".
 
-**Fixes, fourth build, not run on a phone.** The detector for replies hears a copy 12 dB louder; the recogniser and the
+**Fixes, fourth build (`4e18b66`), installed 22/12/2026, not tested.** The detector for replies hears a copy 12 dB louder; the recogniser and the
 level rule do not. At 5 dB the failed reply was still missed, from 7 dB all 24 saved replies were heard. With 12 dB, 0.6 s
 still ends a reply 0.67 / 1.21 s after the last word. The bench counts one cut: the reply with a 2.7 s gap between its two
 sentences, where the louder copy hears a short sound in the gap. The cost is more false speech: in 16 minutes of a room
 with no reply open, 8 s stretches with some "speech" in them went from 12 to 23 of 121 at 10 dB and 31 at 15 dB. A noise
-just after the tap can therefore end a reply early.
+just after the tap can therefore end a reply early (fifth build, next).
+
+**The words overrule the detector, fifth build, not run on a phone.** Jeremy: if the recogniser could read the failed
+reply, it was not too quiet. The detector should not have the last word, in either direction.
+
+- While the detector has heard nobody, the reply is decoded once a second. The same two or more words twice running end
+  it. It is closed as silent only when a decode at 8 s or later finds no sentence, so at about 8.3 s.
+- When a pause holds no real words, the sound before it is forgotten and the reply stays open.
+- SenseVoice makes words up for silence: "I." in 105 of 121 empty 8 s stretches, "." in 6, "The." in 5. One of those
+  alone counts as nothing (`ReplyWords.java`). A single real word ("Okay") still needs the detector.
+
+`scripts/reply-words-bench.py`, on the 24 saved replies and on 9 s stretches of the same recordings with no reply open:
+
+| Case | Result |
+| --- | --- |
+| Replies, detector as on the phone | 24 of 24 ended with words, 0.61 / 1.17 s after the last one (median / 90%) |
+| Replies, detector hearing nothing at all | 22 ended by their words, 1.23 / 2.49 s after the last one; 2 lost, both short |
+| 106 stretches with no speech detected | 104 closed as silent, 2 ended with words, one of them probably really said |
+| The same, detector fooled for the first second | 99 closed as silent, 7 ended early, 5 of those with words |
+
+The bench takes decoding as instant. On the phone it adds up to about 0.4 s to an ending found by the words.
 
 In Listen, a line wholly in the wearer's own language is now shown as heard and is neither translated nor played. A
 name inside Chinese is unaffected. Languages sharing an alphabet cannot be told apart this way and are unchanged.
