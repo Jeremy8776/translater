@@ -1775,7 +1775,7 @@ reply, it was not too quiet. The detector should not have the last word, in eith
 The bench takes decoding as instant. On the phone it adds up to about 0.4 s to an ending found by the words.
 Three tapped replies in the phone log each ended by themselves and were said.
 
-**The microphone stays open, sixth build, not run on a phone.** Jeremy: "it should stay open till i decide to turn off
+**The microphone stays open, sixth build, measured below.** Jeremy: "it should stay open till i decide to turn off
 the mic". One tap opens it, the next tap or the button closes it, and nothing else does. The rules above no longer close
 the microphone; they cut one reply from the next, and what was "closed as silent" is now only let go of.
 
@@ -1785,7 +1785,7 @@ the microphone; they cut one reply from the next, and what was "closed as silent
 - The family is not translated while it is open: there is one microphone, and it is the wearer's until they close it.
 - An open microphone hears the family too. SenseVoice fixed to English makes stray words of Chinese, so a second copy
   of the model, free to pick the language, refuses a line in the other person's language. That is another 240 MB model
-  in memory, not yet measured on the phone. A language option for each decode exists in sherpa-onnx 2.0.2 but had no effect.
+  in memory; the whole app was measured with it, below. A language option for each decode exists in sherpa-onnx 2.0.2 but had no effect.
 - What came before the wearer is cut off, except 1 s, or the family's talk in front decides the language.
 - Level still counts: speech 15 dB below the wearer's last reply is not taken for theirs.
 
@@ -1802,6 +1802,32 @@ as if it were the wearer's.
 
 In Listen, a line wholly in the wearer's own language is now shown as heard and is neither translated nor played. A
 name inside Chinese is unaffected. Languages sharing an alphabet cannot be told apart this way and are unchanged.
+
+**The sixth build on the S24, 22/12/2026 14:11 to 14:13**, soundcore P30i, seven lines said and played:
+
+| Measured | Result |
+| --- | --- |
+| Taps | 5 of 5 opened or closed the microphone |
+| Open with nobody replying | stayed open for 38 s, 30 s of it with the app not in front |
+| From the end of a line being decided (0.6 s of quiet) to the first Chinese | 0.7 to 1.2 s |
+| Language check model | loaded in 1.2 s, after listening began |
+| Memory, whole app | 2.8 GB, peak 2.88 GB |
+| Detector heard nobody, the words ended the line | 2 of 7 |
+
+Not tested: Chinese spoken by someone else while it is open.
+
+**Playback held while the wearer talks is the longest wait.** One line had its Chinese ready 1.3 s after it ended, but he
+had gone on talking, so it was held for 6.3 s. The next line, 7 s without a pause, was only translated at its end, then
+waited 2.2 s more behind the first. Jeremy: "it should start translating as i speak no? rather than waiting on a pause?"
+
+**Why it cannot simply talk over him.** In that recording his voice is about -38 dBFS at the phone's microphone, the room
+-45 and the phone's own Chinese -22 to -24. The phone is about 15 dB louder than he is. Hearing him well needs him about 10 dB above
+the rest (the table of 20 and 10 dB above), so about 25 dB must be removed while both talk. Lowering playback to 35%
+gives 9. The canceller has never been shown to give the rest on the S24. The saved playback channel cannot settle it: its 10 ms
+frames are laid down with gaps and overlaps of about 10 samples, which spoils a fit (1 to 2 dB removed at best).
+
+The headphones' microphone is the other way to hear him, being at his ear and not beside the speaker. Its level against the phone's
+voice is not measured. It needs the call link, and whether a tap arrives while that is up is still not known.
 
 **The button.** In code, a tapped reply already filled the button and read "Tap to say it in Chinese", which does not say
 that the microphone is open. Jeremy's words were that it "doesn't reflect anything"; what the screen really drew was not
