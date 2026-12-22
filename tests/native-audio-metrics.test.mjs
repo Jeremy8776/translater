@@ -29,6 +29,7 @@ for (const [area, name, description, ...needs] of [
     ['recognition', 'InputGain','native input gain raises distant speech without amplifying room noise or clipping close speech'],
     ['recognition', 'PitchGender', 'native pitch judges male and female voiced signals and refuses silence, noise and clips too short to hear'],
     ['recognition', 'SessionRecorder', 'native session recorder writes a valid stereo WAV with raw and processed channels and timed events'],
+    ['recognition', 'KeptLogFile', 'native kept log survives kills and gaps without losing or repeating a line, and never deletes one'],
     ['recognition', 'WavSource', 'native test input reads 16 kHz PCM channel 0, skips extra chunks and rejects other formats'],
     ['recognition', 'ModelInstaller', 'native model installer resumes, verifies and never exposes a corrupt, partial or cancelled file'],
     ['recognition', 'VerifiedStamp', 'native start skips model hashing only while every checked file is exactly as it was when it passed'],

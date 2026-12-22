@@ -45,6 +45,26 @@ public final class SessionRecorderTest {
             check(lines.get(1).equals("100\tpartial\tcan you hear me"), "partial line: " + lines.get(1));
             check(lines.get(2).equals("150\tfinal\tcan you hear me"), "final line: " + lines.get(2));
 
+            // Swiping the app away never reaches close(): the results so far and all but the last seconds of sound must be readable.
+            SessionRecorder killed = new SessionRecorder(directory, "killed");
+            float[] whole = new float[16000];
+            for (int count = 0; count < 11; count++) killed.frame(whole, whole, null, null, 16000);
+            killed.event("final", "still here");
+            byte[] cut = Files.readAllBytes(new File(directory, "killed.wav").toPath());
+            check(ByteBuffer.wrap(cut).order(ByteOrder.LITTLE_ENDIAN).getInt(40) == 160000 * 8, "header is current to ten seconds");
+            check(cut.length == 44 + 176000 * 8, "sound after the header rewrite is appended, not written over: " + cut.length);
+            check(Files.readAllLines(new File(directory, "killed.events.tsv").toPath()).get(1).equals("11000\tfinal\tstill here"), "events reach the file at once");
+            killed.close();
+
+            SessionRecorder silent = new SessionRecorder(directory, "silent", false);
+            silent.frame(raw, processed, null, null, 1600);
+            silent.event("final", "words only");
+            silent.close();
+            check(!new File(directory, "silent.wav").exists(), "low storage keeps no sound");
+            check(Files.readAllLines(new File(directory, "silent.events.tsv").toPath()).get(1).equals("100\tfinal\twords only"), "results keep audio time without sound");
+            check(SessionRecorder.hasRoom(6_000_000_000L) && !SessionRecorder.hasRoom(SessionRecorder.RESERVE + 1), "half an hour must fit above the reserve");
+            check(SessionRecorder.seconds(128000) == 1.0, "seconds from bytes");
+
             // A session now runs until it is stopped, so capture rolls to a fresh file when this one
             // fills rather than silently keeping only the first half hour of a long sitting.
             SessionRecorder rolling = new SessionRecorder(directory, "capped");

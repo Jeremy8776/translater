@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { StyleSheet, Switch, Text, View } from 'react-native';
 import { DEFAULT_MICROPHONE_PROCESSING, MICROPHONE_PROCESSING, MicrophoneProcessing } from '../config/microphone';
+import { KeptLog } from '../services/keptLog';
 import { PreferencesService } from '../services/preferencesService';
 import { useAppTheme } from '../theme/ThemeContext';
 import { AppTheme } from '../theme/theme';
@@ -23,10 +24,12 @@ export function MicrophoneProcessingChoice() {
     const styles = createStyles(theme);
     const [choice, setChoice] = useState<MicrophoneProcessing>(DEFAULT_MICROPHONE_PROCESSING);
     const [record, setRecord] = useState(false);
+    const [kept, setKept] = useState('');
     useEffect(() => {
         let active = true;
         void PreferencesService.getMicrophoneProcessing().then(value => { if (active) setChoice(value); });
         void PreferencesService.getRecordSessions().then(value => { if (active) setRecord(value); });
+        void KeptLog.summary().then(value => { if (active) setKept(value); });
         return () => { active = false; };
     }, []);
     const next = () => {
@@ -41,10 +44,11 @@ export function MicrophoneProcessingChoice() {
         <View style={styles.row}>
             <View style={styles.textGroup}>
                 <Text style={styles.body}>Save audio for replay testing</Text>
-                <Text style={styles.hint}>Kept on this phone for USB replay. Nothing is uploaded.</Text>
+                <Text style={styles.hint}>Sound, words and a timing log stay on this phone until copied over USB. Nothing is uploaded or expires.</Text>
+                {!!kept && <Text style={styles.hint}>{kept}</Text>}
             </View>
             <Switch accessibilityLabel="Save audio for replay testing" value={record}
-                onValueChange={value => { setRecord(value); void PreferencesService.setRecordSessions(value); }}
+                onValueChange={value => { setRecord(value); void PreferencesService.setRecordSessions(value); void KeptLog.keep(value); }}
                 trackColor={{ true: theme.colors.accent, false: theme.colors.border }} />
         </View>
     </View>;

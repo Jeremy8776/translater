@@ -15,6 +15,7 @@ public final class TranslatorSpeechPackage implements ReactPackage {
             new com.translater.recognition.SherpaRecognizerModule(context),
             new com.translater.recognition.RecognitionInstallerModule(context),
             new com.translater.recognition.SpeakerEmbeddingModule(context),
+            new com.translater.recognition.KeptLogModule(context),
             new com.translater.translation.MlKitTranslatorModule(context),
             new com.translater.translate.LlmTranslatorModule(context),
             new KeyboardLanguageModule(context),

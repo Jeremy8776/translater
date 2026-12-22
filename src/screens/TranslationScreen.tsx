@@ -15,6 +15,8 @@ import { createStyles } from './translationStyles';
 import { DEFAULT_SILENCE_WINDOW_MS } from '../services/sttService';
 import { warmLlm } from '../services/engines/llmEngine';
 import { setKeyboardLanguage } from '../services/keyboardLanguage';
+import { KeptLog } from '../services/keptLog';
+import { PreferencesService } from '../services/preferencesService';
 
 type Mode = 'listen' | 'face' | 'type';
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
@@ -123,6 +125,8 @@ export default function TranslationScreen() {
     const [from, to] = typeAsYou ? [left, right] : [right, left];
     const input = useRef<TextInput>(null);
     // Flipping the chip to Chinese asks the keyboard for its Chinese layout; focusing applies it the first time.
+    // From launch, not from Start: the log also says how the app last ended.
+    useEffect(() => { void PreferencesService.getRecordSessions().then(KeptLog.keep); }, []);
     useEffect(() => { setKeyboardLanguage(input.current, from.keyboard); }, [from.keyboard]);
     // One field: the direction as a small chip, the text, then clear (only with nothing typed) or send.
     const typing = <View style={styles.composer}>

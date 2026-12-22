@@ -195,7 +195,7 @@ Peak app memory with the listening pack and Hy-MT2 loaded is about 3.9 GB.
 | 🔒 **Speech stays on the phone** | Recognition, translation and speech all run on the device. The app has no account, no analytics and no server of its own. |
 | 📥 **The network is used for downloads only** | The offline packs from Hugging Face and GitHub, and the ML Kit language packs from Google. Google's ML Kit collects its own usage data ([ML Kit terms](https://developers.google.com/ml-kit/terms)). |
 | ☁️ **Cloud voices are off by default** | With the switch on in Settings and the phone online, translated text is sent to Google to be spoken. |
-| 🎙️ **Replay recording is off by default** | With it on (Settings, Developer tools), microphone audio is saved in the app's own folder on the phone. Tell the people you record. |
+| 🎙️ **Replay recording is off by default** | With it on (Settings, Developer tools), microphone audio, the words recognised and a timing log are saved in the app's own folder on the phone, and stay there until you remove them. Tell the people you record. |
 | 📱 **Kept on the phone** | The last conversation's transcript, your settings, and your voiceprint if you teach the app your voice. Clear conversation and Forget remove them. Uninstalling removes all. |
 
 Third-party models and licences are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). To report

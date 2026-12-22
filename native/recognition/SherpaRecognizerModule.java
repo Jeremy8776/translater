@@ -388,7 +388,9 @@ public final class SherpaRecognizerModule extends ReactContextBaseJavaModule imp
     /** Start a replay recording, or return null: recording can never stop recognition. */
     private SessionRecorder openTape(File recordings, String processing) {
         try {
-            SessionRecorder tape = new SessionRecorder(recordings, "session-" + System.currentTimeMillis() + "-" + processing);
+            boolean room = SessionRecorder.hasRoom(recordings.getUsableSpace());
+            if (!room) android.util.Log.w("TranslaterAudio", "Storage low: keeping results without sound");
+            SessionRecorder tape = new SessionRecorder(recordings, "session-" + System.currentTimeMillis() + "-" + processing, room);
             activeTape = tape;
             SessionRecorder.setActive(tape);
             return tape;
