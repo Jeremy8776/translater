@@ -44,6 +44,12 @@ final class ReplyRecognizer implements AutoCloseable {
         void onControl(String action);
     }
 
+    /**
+     * 12 dB more for the detector's copy, never for the recogniser or the level. Silero heard nothing in "Can you hear
+     * me?" said at -48 dBFS on the S24 (22/12/2026), which SenseVoice could read; from 7 dB up it heard every saved reply.
+     */
+    private static final float DETECTOR_GAIN = 4f;
+
     private static final String LOG = "TranslaterTiming";
     /** One voice, so longer than the room's window, but long audio is still cut, at a quiet moment. */
     private static final int WINDOW = ReplyHold.RATE * 12;
@@ -146,7 +152,9 @@ final class ReplyRecognizer implements AutoCloseable {
     }
 
     private boolean speaking(float[] window) {
-        detector.acceptWaveform(window);
+        float[] louder = new float[window.length];
+        for (int index = 0; index < window.length; index++) louder[index] = Math.max(-1f, Math.min(1f, window[index] * DETECTOR_GAIN));
+        detector.acceptWaveform(louder);
         boolean speaking = detector.isSpeechDetected();
         while (!detector.empty()) detector.pop();
         return speaking;
@@ -219,11 +227,7 @@ final class ReplyRecognizer implements AutoCloseable {
     private boolean speech(float[] samples) {
         detector.reset();
         boolean heard = false;
-        for (int from = 0; from + 512 <= samples.length && !heard; from += 512) {
-            detector.acceptWaveform(Arrays.copyOfRange(samples, from, from + 512));
-            heard = detector.isSpeechDetected();
-        }
-        while (!detector.empty()) detector.pop();
+        for (int from = 0; from + 512 <= samples.length && !heard; from += 512) heard = speaking(Arrays.copyOfRange(samples, from, from + 512));
         return heard;
     }
 

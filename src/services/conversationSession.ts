@@ -2,7 +2,7 @@ import { CommitPolicy, PhraseCommitter, Hypothesis } from './phraseCommitter';
 import { EchoRejector } from './echoRejector';
 import { EngineRegistry } from './translationEngine';
 import { destinationFor, OutputQueue, SpeechJob } from './outputRouter';
-import { isNoisePhrase, resolveDirection, splitByLanguage } from './languageDetection';
+import { isNoisePhrase, resolveDirection, splitByLanguage, whollyIn } from './languageDetection';
 import { TranslationQueue } from './translationQueue';
 import { cleanRecognized, joinSegments, segment } from './textSegments';
 import { contextLines, translateLine } from './lineTranslation';
@@ -325,8 +325,16 @@ export class ConversationSession {
         // shortcut: the wearer's line is still translated and shown, only never spoken, so a wrong voice
         // match costs nothing but silence for one line. Upgrade to skipping the translation once the
         // match threshold has been measured on real sessions; until then it costs translator time.
-        if (this.config.listenOnly && entry.isSelf === true) return;
+        if (this.config.listenOnly && (entry.isSelf === true || this.understood(entry))) return;
         this.enqueue(entry, entry.translated);
+    }
+
+    /**
+     * Listening one way, a line already in the wearer's language: usually the wearer, whom the voice match missed.
+     * The translator was told it was Chinese and turned "you can't confess" into Chinese, in their own ear (S24, 22/12/2026).
+     */
+    private understood(entry: ConversationEntry): boolean {
+        return this.config.listenOnly === true && whollyIn(entry.original, this.config.selfLanguage, this.config.otherLanguage);
     }
 
     /** Language first, speaker as the fallback. Routing still follows the speaker. */
@@ -340,8 +348,8 @@ export class ConversationSession {
         // A line that grew while it waited is translated once, as its latest version, not once per piece.
         if (this.versions.get(entry.id) !== entry.original) return;
         try {
-            const engine = this.deps.engines.select(this.config.preferOffline);
-            const { text, ranOn } = await translateLine({ engine, now: this.deps.now, signal: this.abort.signal, report: this.deps.report }, entry, this.earlierEntries(entry));
+            const { text, ranOn } = this.understood(entry) ? { text: entry.original, ranOn: false } : await translateLine(
+                { engine: this.deps.engines.select(this.config.preferOffline), now: this.deps.now, signal: this.abort.signal, report: this.deps.report }, entry, this.earlierEntries(entry));
             if (this.stopped || this.versions.get(entry.id) !== entry.original) return;
             if (ranOn) {
                 // Still running on without context: saying it aloud would put words in the wearer's mouth.
@@ -371,7 +379,7 @@ export class ConversationSession {
     private earlierEntries(entry: ConversationEntry): ConversationEntry[] {
         const all = [...this.entries.values()];
         const index = all.findIndex(other => other.id === entry.id);
-        return contextLines(index === -1 ? all : all.slice(0, index), entry.from);
+        return contextLines((index === -1 ? all : all.slice(0, index)).filter(other => !this.understood(other)), entry.from);
     }
 
     /** Preserve phrase order while output waits for the currently speaking phrase. */

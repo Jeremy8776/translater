@@ -1735,6 +1735,28 @@ and 58 s is still the longest. A reply held with a finger never ends by itself. 
 (`ReplyEnd.java`), so it does not need the screen on. A tap within 0.7 s after the end is ignored, because it was meant
 to finish that reply and would open another.
 
+**The third build (`0fe518c`) on the S24, 22/12/2026 13:01.** Two tapped replies, and Jeremy: "it got confused and its
+not that good". The log and the recording show two faults and one part that works.
+
+- The first tap failed. "Can you hear me?" was said at about -48 dBFS over a -55 dBFS room. SenseVoice reads it from the
+  recording, but Silero heard no speech, so the reply closed as silent after 8 s. Every reply saved before was detected,
+  so the bench had not shown this.
+- The second tap worked: ended by itself, words decoded in the pause, first Chinese about 1.3 s after the reply closed.
+  The button showed open, working, saying, resting, each within 15 ms of the event.
+- English said in the room afterwards ("microphone test", "you can't confess") was taken as Chinese. The translator
+  turned two of the three lines into Chinese and they were played in his headphones. The voice match scored him 0.32 and
+  0.38, "someone else".
+
+**Fixes, fourth build, not run on a phone.** The detector for replies hears a copy 12 dB louder; the recogniser and the
+level rule do not. At 5 dB the failed reply was still missed, from 7 dB all 24 saved replies were heard. With 12 dB, 0.6 s
+still ends a reply 0.67 / 1.21 s after the last word. The bench counts one cut: the reply with a 2.7 s gap between its two
+sentences, where the louder copy hears a short sound in the gap. The cost is more false speech: in 16 minutes of a room
+with no reply open, 8 s stretches with some "speech" in them went from 12 to 23 of 121 at 10 dB and 31 at 15 dB. A noise
+just after the tap can therefore end a reply early.
+
+In Listen, a line wholly in the wearer's own language is now shown as heard and is neither translated nor played. A
+name inside Chinese is unaffected. Languages sharing an alphabet cannot be told apart this way and are unchanged.
+
 **The button.** In code, a tapped reply already filled the button and read "Tap to say it in Chinese", which does not say
 that the microphone is open. Jeremy's words were that it "doesn't reflect anything"; what the screen really drew was not
 recorded, so a second cause is not ruled out. It now reads "Microphone open, speak now" (filled), "Getting your words…",

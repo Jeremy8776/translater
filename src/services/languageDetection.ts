@@ -94,6 +94,12 @@ export function resolveDirection(
         : { from: otherLanguage, to: selfLanguage, source: 'speaker' };
 }
 
+/** Whether every word is in this language and none in the other; false when their alphabets cannot tell them apart. */
+export function whollyIn(text: string, language: string, other: string): boolean {
+    const pair = [language, other];
+    return detectLanguage(text, pair) === language && segment(text).every(unit => detectLanguage(unit, pair) !== other);
+}
+
 export interface LanguageRun { text: string; language: string | null; }
 
 /** A run shorter than this is a borrowed word or a stray token, not a change of speaker. */

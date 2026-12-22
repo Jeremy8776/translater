@@ -42,7 +42,7 @@ function OneWay(props: Props & { heard: string; reader: string }) {
                 ? <Text style={wearer(entry) ? styles.original : index === heard.length - 1 && !liveOriginal ? styles.latest : styles.earlier}>{entry.translated}</Text>
                 // A failed line stays: hiding it would hide that someone spoke.
                 : <Text style={styles.pending}>{entry.status === 'failed' ? 'Not translated' : 'Translating…'}</Text>}
-            <Text style={styles.original}>{wearer(entry) ? `Your voice, not played · ${entry.original}` : entry.original}</Text>
+            <Text style={styles.original}>{wearer(entry) ? `Your voice, not played · ${entry.original}` : entry.status === 'complete' && entry.translated === entry.original ? 'Already in your language, not played' : entry.original}</Text>
         </View>)}
         {!!liveOriginal && <View style={styles.line} accessibilityLiveRegion="polite">
             <Text style={styles.forming}>{forming(props.live, props.reader)}</Text>

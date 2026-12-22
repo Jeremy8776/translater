@@ -476,6 +476,19 @@ test('listening one way, the wearer\'s own line is shown but never played into t
     assert.equal(h.spoken.length, 0);
 });
 
+test('listening one way, a line already in the wearer\'s language is shown as heard, not translated or played', async () => {
+    const asked = [];
+    const engine = { id: 'fake', offline: true, isReady: () => true, translate: async request => { asked.push(request); return { text: 'ok', from: request.from, to: request.to, engine: 'fake' }; } };
+    const h = harness({ engine, config: { listenOnly: true }, identify: () => null });
+    h.session.observe({ text: "YOU CAN'T CONFESS", isFinal: true, at: 900, segmentId: 1 });
+    await settle();
+    assert.deepEqual([h.entries.at(-1).translated, h.entries.at(-1).status], ["YOU CAN'T CONFESS", 'complete']);
+    assert.equal(asked.length + h.spoken.length, 0);
+    h.session.observe({ text: '他叫Daniel', isFinal: true, at: 1900, segmentId: 2 });
+    await settle();
+    assert.deepEqual([asked.length, h.spoken.length, [...asked[0].context].length], [1, 1, 0], 'a name inside Chinese is still Chinese');
+});
+
 test('listening one way, anyone who is not confidently the wearer is still played', async () => {
     const h = harness({ config: { listenOnly: true }, identify: () => null });
     h.session.observe({ text: '路上中不中', isFinal: true, at: 900, segmentId: 4 });

@@ -49,6 +49,7 @@ def replies(path: str) -> list[np.ndarray]:
 
 
 HOLD = 0.1
+GAIN = 0.0
 
 
 def detector() -> sherpa_onnx.VoiceActivityDetector:
@@ -66,7 +67,7 @@ def frames(samples: np.ndarray) -> list[tuple[bool, float]]:
     vad, out = detector(), []
     for start in range(0, len(samples) - STEP + 1, STEP):
         window = samples[start:start + STEP]
-        vad.accept_waveform(window)
+        vad.accept_waveform(np.clip(window * 10 ** (GAIN / 20), -1, 1).astype(np.float32))
         out.append((vad.is_speech_detected(), float(np.mean(window ** 2))))
         while not vad.empty():
             vad.pop()
@@ -122,9 +123,18 @@ def main() -> None:
     parser.add_argument("--gates", default="10,15,20,100")
     parser.add_argument("--behind", default="5,10,15,20", help="dB the room is below the wearer")
     parser.add_argument("--hold", type=float, default=HOLD, help="silence Silero itself waits for, s")
+    parser.add_argument("--gain", type=float, default=12, help="dB added for the detector only, as the phone does")
+    parser.add_argument("--detect", action="store_true", help="only list how much of each reply the detector calls speech")
     args = parser.parse_args()
+    globals()["GAIN"] = args.gain
     globals()["HOLD"] = args.hold
     found = [reply for pattern in args.wavs for path in sorted(glob.glob(pattern)) for reply in replies(path)]
+    if args.detect:
+        for reply in found:
+            heard = [speech for speech, _ in frames(reply)]
+            print(f"{len(reply) / RATE:5.1f} s, speech {sum(heard) * STEP / RATE:5.2f} s, first at {heard.index(True) * STEP / RATE if any(heard) else -1:5.2f} s, "
+                  f"level {10 * np.log10(np.mean(reply ** 2) + 1e-12):.0f} dBFS")
+        return
     known = [(reply, truth(reply)) for reply in found]
     known = [(reply, spans) for reply, spans in known if sum(b - a + 1 for a, b in spans) * STEP >= 0.25 * RATE]
     pauses = sorted(round((b[0] - a[1] - 1) * STEP / RATE, 2) for _, spans in known for a, b in zip(spans, spans[1:]))
