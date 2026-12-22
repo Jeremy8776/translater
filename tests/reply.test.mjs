@@ -137,6 +137,44 @@ test('the earlier reply is context for the next, and the family\'s Chinese is no
     assert.deepEqual([...t.requests.at(-1).context], ['I like noodles.']);
 });
 
+test('what is said before a pause is translated at once, and used only if it was all of it', async () => {
+    const t = table();
+    t.replies.draft('We are leaving'); await settle();
+    assert.equal(t.entries.length + t.jobs.length, 0, 'nothing is shown or said for a pause');
+    await t.reply('We are leaving at six.');
+    assert.deepEqual(t.requests.map(request => request.text), ['We are leaving', 'We are leaving at six.']);
+    t.replies.draft('Bring a coat.'); t.replies.draft('Bring a coat.');
+    await t.reply('Bring a coat.');
+    assert.equal(t.requests.length, 3, 'the same words are not translated twice');
+    assert.deepEqual([...t.requests.at(-1).context], ['We are leaving at six.'], 'nor without their context');
+    assert.equal(t.entries.at(-1).translated, '[CHINESE] Bring a coat.');
+    t.replies.draft('Um.'); await settle();
+    assert.equal(t.requests.length, 3);
+});
+
+test('a draft that fails is translated again', async () => {
+    const say = { 'Pass the salt please.': new Error('busy') };
+    const t = table({ say });
+    t.replies.draft('Pass the salt please.'); await settle();
+    assert.deepEqual(t.errors, [], 'nobody is told about a draft');
+    delete say['Pass the salt please.'];
+    await t.reply('Pass the salt please.');
+    assert.equal(t.entries.at(-1).status, 'complete');
+});
+
+test('phrases follow each other in one voice: the next is made ready, the rest join and hurry a little', async () => {
+    const t = table({ speak: () => new Promise(() => undefined) });
+    await t.reply('One of them is here.', { voicePitchHz: 110, voicedFrames: 200 });
+    // Too short to judge, then judged wrongly.
+    await t.reply('The other is not.', { voicePitchHz: 0, voicedFrames: 3 });
+    assert.equal(t.jobs.length, 2, 'its voice is made while the first is being said');
+    await t.reply('We could wait here.', { voicePitchHz: 190, voicedFrames: 60 });
+    await t.reply('Or go on alone.');
+    assert.equal(t.jobs.length, 2, 'the rest wait, so that they can join');
+    assert.deepEqual(t.jobs.map(job => job.gender), ['male', 'male']);
+    assert.ok(t.jobs[1].rate > t.jobs[0].rate && t.jobs[1].rate <= 1.3);
+});
+
 test('ending Listen ends replies with it', async () => {
     const t = table();
     t.listening.stop();
@@ -160,10 +198,10 @@ function button(able = true, release = async () => able) {
 test('a press pauses the phone, a release resumes it, and the answer ends the wait', async () => {
     const b = button();
     b.control.hold(true); b.control.hold(true); await settle();
-    assert.deepEqual(b.calls, [['playback', true], ['reply', true]], 'a repeated press is one press');
+    assert.deepEqual(b.calls, [['playback', 'all'], ['reply', true]], 'a repeated press is one press');
     assert.deepEqual(b.state(), { held: true, working: false, saying: false, tapped: false, deaf: false, note: '' });
     b.control.hold(false); await settle();
-    assert.deepEqual(b.calls.slice(2), [['reply', false], ['playback', false]]);
+    assert.deepEqual(b.calls.slice(2), [['reply', false], ['playback', 'none']]);
     assert.deepEqual(b.state(), { held: false, working: true, saying: false, tapped: false, deaf: false, note: '' });
     b.control.answered(true);
     assert.deepEqual(b.state(), { held: false, working: false, saying: false, tapped: false, deaf: false, note: '' });
@@ -185,7 +223,7 @@ test('a stuck press ends by itself and a lost answer is given up on', async () =
     const b = button();
     b.control.hold(true); await settle();
     b.fire(LONGEST_PRESS_MS); await settle();
-    assert.deepEqual(b.calls.at(-1), ['playback', false]);
+    assert.deepEqual(b.calls.at(-1), ['playback', 'none']);
     assert.match(b.state().note, /longest reply/);
     b.fire(ANSWER_MS);
     assert.equal(b.state().working, false);
@@ -195,11 +233,11 @@ test('a stuck press ends by itself and a lost answer is given up on', async () =
 test('ending while held, or a recogniser that cannot hear replies, never leaves the phone paused', async () => {
     const ended = button();
     ended.control.hold(true); ended.control.reset(); await settle();
-    assert.deepEqual(ended.calls.at(-1), ['playback', false]);
+    assert.deepEqual(ended.calls.at(-1), ['playback', 'none']);
     assert.equal(ended.live(), 0);
     const deaf = button(false);
     deaf.control.hold(true); await settle();
-    assert.deepEqual(deaf.calls.at(-1), ['playback', false]);
+    assert.deepEqual(deaf.calls.at(-1), ['playback', 'none']);
     assert.equal(deaf.state().held, false);
     assert.match(deaf.state().note, /Not ready/);
 });
@@ -211,7 +249,7 @@ test('one headphone tap opens the microphone until the next, and the phone talks
     b.control.act('tap'); await settle();
     assert.equal(b.live(), 0, 'no time limit');
     b.control.act('speaking'); b.control.act('spoken'); b.control.act('speaking'); b.control.act('quiet'); await settle();
-    assert.deepEqual(b.calls, [['playback', true], ['reply', true], ['playback', false], ['playback', true], ['playback', false]]);
+    assert.deepEqual(b.calls, [['playback', 'all'], ['reply', true], ['playback', 'none'], ['playback', 'all'], ['playback', 'none']]);
     b.control.answered(true); b.control.act('longest');
     assert.equal(b.state().held, true, 'nothing but the wearer closes it');
     b.control.act('tap'); await settle();
@@ -225,7 +263,7 @@ test('one headphone tap opens the microphone until the next, and the phone talks
 test('turning the microphone off part way through a sentence says so when no words come', async () => {
     const b = button();
     b.control.act('tap'); b.control.act('speaking'); b.control.act('tap'); await settle();
-    assert.deepEqual(b.calls.at(-1), ['playback', false]);
+    assert.deepEqual(b.calls.at(-1), ['playback', 'none']);
     b.control.answered(false);
     assert.match(b.state().note, /Nothing heard/);
 });
@@ -267,16 +305,34 @@ test('replies count as being said from the first word heard until the last is sp
 test('one headphone tap starts a reply and the next finishes it', async () => {
     const b = button();
     b.control.act('tap'); await settle();
-    assert.deepEqual(b.calls, [['playback', true], ['reply', true]]);
+    assert.deepEqual(b.calls, [['playback', 'all'], ['reply', true]]);
     assert.deepEqual([b.state().held, b.state().tapped], [true, true]);
     b.control.act('headphones');
-    assert.match(b.state().note, /through your headphones/);
+    assert.match(b.state().note, /through your headphones\. Tap here/);
     b.control.act('tap'); await settle();
-    assert.deepEqual(b.calls.slice(2), [['reply', false], ['playback', false]]);
+    assert.deepEqual(b.calls.slice(2), [['playback', 'headphones'], ['reply', false], ['playback', 'none']]);
     assert.deepEqual(b.state(), { held: false, working: true, saying: false, tapped: false, deaf: false, note: '' });
     b.control.answered(true);
     b.control.act('tap');
     assert.equal(b.state().held, true, 'and a third starts another');
+});
+
+test('heard through the headphones, the wearer talks on while the phone says what they said', async () => {
+    const { replyPhase } = sourceLoader()('src/services/replyControl.ts');
+    const b = button();
+    b.control.act('tap'); b.control.act('speaking'); b.control.act('headphones');
+    b.control.answered(true); b.control.saying(true); b.control.act('spoken'); b.control.act('speaking'); await settle();
+    assert.deepEqual(b.calls, [['playback', 'all'], ['reply', true], ['playback', 'headphones']], 'replies are never held again');
+    assert.equal(replyPhase(b.state()), 'open', 'and the button does not change');
+    b.control.hold(true); b.control.hold(false); await settle();
+    assert.deepEqual(b.calls.slice(3), [['reply', false], ['playback', 'none']], 'the button on the screen closes it');
+    // The next starts on the phone's microphone again, until the link is up.
+    b.control.act('tap'); await settle();
+    assert.deepEqual(b.calls.at(-2), ['playback', 'all']);
+    // A finger on the button still silences the phone, whichever microphone hears it.
+    const held = button();
+    held.control.hold(true); held.control.act('headphones'); await settle();
+    assert.deepEqual(held.calls, [['playback', 'all'], ['reply', true]]);
 });
 
 test('headphones closing their microphone link finish a tapped reply and never start one', async () => {
@@ -304,10 +360,11 @@ test('losing the headphone microphone keeps the reply open and says so', async (
         b.control.act('tap'); b.control.act('headphones'); b.control.act(action); await settle();
         assert.equal(b.state().held, true, action);
         assert.match(b.state().note, /phone's microphone/);
-        assert.deepEqual(b.calls.filter(([, value]) => value === false), [], 'nothing was ended');
+        assert.deepEqual(b.calls.filter(([, value]) => value === false || value === 'none'), [], 'nothing was ended');
+        assert.deepEqual(b.calls.at(-1), ['playback', 'all'], 'and the phone waits for a pause again');
         // The tap has gone with the headphones; the button on the screen finishes it.
         b.control.hold(true); b.control.hold(false); await settle();
-        assert.deepEqual(b.calls.at(-1), ['playback', false]);
+        assert.deepEqual(b.calls.at(-1), ['playback', 'none']);
         b.control.answered(true);
         assert.equal(b.state().working, false);
     }
@@ -333,7 +390,7 @@ test('playback waits for the headphones to be free, and not over the next reply'
     b.control.act('tap'); waits[0].resolve(true); await settle();
     assert.deepEqual(b.calls.at(-1), ['reply', true], 'the next reply keeps it paused');
     b.control.act('tap'); waits[1].reject(new Error('bridge')); await settle();
-    assert.deepEqual(b.calls.at(-1), ['playback', false], 'a failed call never leaves it paused');
+    assert.deepEqual(b.calls.at(-1), ['playback', 'none'], 'a failed call never leaves it paused');
 });
 
 test('the screen names the one thing missing for replies', () => {

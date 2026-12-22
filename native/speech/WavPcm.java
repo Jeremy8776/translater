@@ -35,6 +35,20 @@ final class WavPcm {
         return buffer.array();
     }
 
+    /** Quieter than this, -50 dBFS, is a voice engine's silence. */
+    private static final int SILENCE = 100;
+
+    /** The same speech without the silence around it, but for a breath: 40 ms before and 120 ms after. All of it when it is all silence. */
+    WavPcm trimmed() {
+        int first = 0, last = samples.length - 1;
+        while (first <= last && Math.abs(samples[first]) < SILENCE) first++;
+        while (last > first && Math.abs(samples[last]) < SILENCE) last--;
+        if (first > last) return this;
+        int frames = samples.length / channels;
+        int from = Math.max(0, first / channels - rate / 25), to = Math.min(frames, last / channels + 1 + rate * 3 / 25);
+        return new WavPcm(rate, channels, java.util.Arrays.copyOfRange(samples, from * channels, to * channels));
+    }
+
     static WavPcm parse(byte[] bytes) {
         if (bytes == null || bytes.length < 12) return null;
         ByteBuffer buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);

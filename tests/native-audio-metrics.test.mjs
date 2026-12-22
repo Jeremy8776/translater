@@ -19,6 +19,8 @@ for (const [area, name, description, ...needs] of [
     ['recognition', 'RollingCommit','native rolling recognition releases stable words once, as whole clauses, across a moving window'],
     ['recognition', 'ReplyHold', 'native reply button takes its press out of the room audio whole, and answers every press once'],
     ['recognition', 'ReplyEnd', 'native tapped reply ends soon after the wearer stops, never before they speak, whoever else is talking', 'ReplyHold'],
+    ['recognition', 'ReplyPhrases', 'native open microphone sends finished phrases while the wearer is still talking', 'ReplyHold', 'RollingCommit', 'DecodeWindow'],
+    ['recognition', 'ReplyLevels', 'native reply levels tell the wearer from the phone at each microphone', 'ReplyEnd', 'ReplyHold'],
     ['recognition', 'ReplyWords', 'native reply words are told from the ones the recogniser makes up for silence'],
     ['recognition', 'HeadsetQueue', 'native reply uses headphone audio when it is real and the phone whenever it is late, silent or gone', 'ReplyHold'],
     ['recognition', 'HeadsetMicPolicy', 'native reply microphone belongs to the headphones being worn, and only Bluetooth needs a call link'],

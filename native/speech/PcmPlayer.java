@@ -26,18 +26,30 @@ final class PcmPlayer {
     /** Sounds in the room without being echo reference (a Listen reply): still written to a replay recording. */
     private final boolean recorded;
     private volatile boolean stopped;
-    /** While true every line stops where it is and carries on from there: the wearer is holding to reply. */
-    private static volatile boolean held;
+    /**
+     * Which lines stop where they are and carry on from there while the wearer replies. ALL: they cannot speak and
+     * listen at once. HEADPHONES: their microphone is open, so the link that carries it has silenced music playback, but
+     * what the phone says to the room goes on.
+     */
+    static final String ALL = "all", HEADPHONES = "headphones";
+    private static volatile String held = "";
 
     private PcmPlayer(AudioTrack track, boolean reference, boolean recorded) { this.track = track; this.reference = reference; this.recorded = recorded; }
 
-    /** Pause or resume all playback, including lines that start meanwhile. Any thread. */
-    static void hold(boolean value) { held = value; }
+    /** ALL, HEADPHONES, or anything else to let every line play; it covers lines that start meanwhile. Any thread. */
+    static void hold(String value) { held = value; }
+
+    /** Whether any line may be waiting for the wearer. */
+    static boolean holding() { return ALL.equals(held) || HEADPHONES.equals(held); }
+
+    private boolean held() { return ALL.equals(held) || (HEADPHONES.equals(held) && !recorded); }
 
     /** Null when the file is not 16-bit PCM mono or stereo. */
     static PcmPlayer start(File file, AudioDeviceInfo device, boolean reference, boolean recorded, Done done) throws IOException {
         WavPcm wav = WavPcm.parse(Files.readAllBytes(file.toPath()));
         if (wav == null) return null;
+        // Replies follow each other as one speaker would; the engines' silence around each would stand between them.
+        if (recorded) wav = wav.trimmed();
         int mask = wav.channels == 2 ? AudioFormat.CHANNEL_OUT_STEREO : AudioFormat.CHANNEL_OUT_MONO;
         int minimum = AudioTrack.getMinBufferSize(wav.rate, mask, AudioFormat.ENCODING_PCM_16BIT);
         AudioTrack track = new AudioTrack.Builder()
@@ -49,8 +61,9 @@ final class PcmPlayer {
             .setBufferSizeInBytes(Math.max(minimum, wav.rate / 10 * 2 * wav.channels))
             .build();
         if (device != null) track.setPreferredDevice(device);
+        WavPcm line = wav;
         PcmPlayer player = new PcmPlayer(track, reference, recorded);
-        new Thread(() -> player.run(wav, done), "TranslaterPlayback").start();
+        new Thread(() -> player.run(line, done), "TranslaterPlayback").start();
         return player;
     }
 
@@ -120,10 +133,10 @@ final class PcmPlayer {
 
     /** Stay paused while the wearer holds to reply; returns the ms spent, which are not playing time. */
     private long waitWhileHeld() throws InterruptedException {
-        if (!held || stopped) return 0;
+        if (!held() || stopped) return 0;
         long began = System.currentTimeMillis();
         track.pause();
-        while (held && !stopped) Thread.sleep(10);
+        while (held() && !stopped) Thread.sleep(10);
         if (!stopped) track.play();
         return System.currentTimeMillis() - began;
     }

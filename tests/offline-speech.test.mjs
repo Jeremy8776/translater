@@ -100,7 +100,7 @@ test('neural voices are listed only by a build that has them', async () => {
 
 test('playback can be held and let go, and an older build without it is left alone', async () => {
     const held = [];
-    await fixture({ holdPlayback: async value => { held.push(value); } }).service.holdPlayback(true);
-    assert.deepEqual(held, [true]);
-    await fixture().service.holdPlayback(true);
+    await fixture({ holdPlayback: async value => { held.push(value); } }).service.holdPlayback('headphones');
+    assert.deepEqual(held, ['headphones']);
+    await fixture().service.holdPlayback('headphones');
 });

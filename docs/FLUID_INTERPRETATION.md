@@ -1673,9 +1673,10 @@ pack or an offline voice for the other language, Listen runs as before and the s
 ### Replying through the headphones, 22 December 2026
 
 With headphones connected in Listen, a tap opens the microphone for replies. Since the sixth build it stays open until the
-next tap, and each pause sends one line (below); builds three to five closed it at the first pause. **A tapped reply on Bluetooth
-headphones is heard by the phone's microphone**, for the reasons measured below. The button on the screen, and wired or
-USB headsets, use the headphones' microphone. The room is always heard by the phone's own.
+next tap; builds three to five closed it at the first pause. In the seventh build, not yet tried on a phone, a tapped
+reply on Bluetooth headphones starts on the phone's microphone and moves to theirs when the call link is up, finished phrases leave while the
+wearer is still talking, and the phone says them meanwhile ("The phone talks along", below). Builds two to six kept a tapped reply on the phone's
+microphone, for the reasons measured here. The room is always heard by the phone's own.
 
 **Measured on the S24 with soundcore P30i, 22/12/2026**, on the first build (`25d1537`), where a tap opened the
 headphones' microphone:
@@ -1686,7 +1687,7 @@ headphones' microphone:
   up, so that reply ran to its 58 s limit. Whether they were tapped then is not known.
 - The beep played at 3% of full level, for 0.04 s, and was probably never heard.
 
-Jeremy wants the tap to be instant, both ways. So a tap no longer opens the Bluetooth link: the phone's microphone is
+Jeremy wants the tap to be instant, both ways. So in the second build a tap no longer opened the Bluetooth link: the phone's microphone is
 already recording, music mode stays up and later taps should arrive as buttons. The cost is that the phone must be near
 enough to hear the wearer. The beep is louder, 0.2 s long, and comes at once.
 
@@ -1829,6 +1830,60 @@ frames are laid down with gaps and overlaps of about 10 samples, which spoils a 
 The headphones' microphone is the other way to hear him, being at his ear and not beside the speaker. Its level against the phone's
 voice is not measured. It needs the call link, and whether a tap arrives while that is up is still not known.
 
+**The phone talks along, seventh build, not yet tried on a phone.** Built from Jeremy's "it should start translating as i
+speak":
+
+- A tap beeps at once and the phone's microphone hears the first words. The call link is opened 0.7 s later, so that it
+  does not cut off the beep. The headphones' microphone takes over between words, or at once if the phone is speaking.
+- From then on replies play while he talks, and he is heard while they play. Only lines for the headphones wait, because
+  music playback is suspended while the link is up. A chunk the headphones do not deliver while the phone is speaking is
+  silence, never the phone's microphone.
+- If their microphone does not open, or is lost, everything works as in the sixth build, except that phrases are still
+  translated early.
+- A finished phrase leaves while he is talking (`native/recognition/ReplyPhrases.java`). The line so far is decoded every 0.7 s. It is
+  cut at a full stop, or at a comma with 6 words before it, when a word has followed and the three words before the mark were
+  heard at the same moment in the decode before. The audio is cut at the quietest moment between the two words.
+- Translation starts at the 0.3 s pause that already starts the decode. It is used only if the words of the finished reply are exactly
+  the same. The voice is not made early.
+- The next phrase's voice is made while one is being said. Further ones are joined into one utterance. The pace rises from 1.1 to at
+  most 1.3. The engines' silence around each is cut to 40 ms before and 120 ms after. One voice is kept, chosen by all
+  that has been heard of him.
+
+`RollingCommit.java` was not reused whole. It needs two decodes to agree from the first word of the line, and the first
+words of his lines changed with almost every decode, so nothing left early. Its word splitting is shared.
+
+`scripts/reply-phrase-bench.py cut`, 22/12/2026. "Changed" is against one decode of the whole line, "error" against the known
+words. "Run-on" is his saved replies end to end with every silence cut to 0.2 s.
+
+| Speech | Commas | Words | First phrase before the old rule | Longest from first word to sent |
+| --- | --- | --- | --- | --- |
+| His 26 replies | 4 or 6 words | 0% changed, 1 line split | too short to split | |
+| Run-on, 6 lines | none | 6.1% changed | 0.4 s | |
+| Run-on, 6 lines | 4 words | 9.2% changed | 3.2 s | |
+| Run-on, 6 lines | **6 words** | 8.2% changed | 1.8 s | |
+| Synthetic, 12 lines | none | 16.1% error | 4.6 s | 9.1 s |
+| Synthetic, 12 lines | 4 words | 16.1% error | 6.2 s | 5.4 s |
+| Synthetic, 12 lines | **6 words** | 15.8% error | 5.8 s | 6.4 s |
+
+The synthetic lines had 15.8% error decoded whole, so cutting added none. A phrase was sent 1.2 to 2.1 s after its last word,
+decoding taken as instant. No gain came from asking for the mark twice, sending at each 0.3 s pause,
+silence or earlier audio in front of each decode, or decoding every 0.5 or 1 s.
+
+Translations were read side by side for commas after 4 words: phrases were about as good as whole lines, with a few stiff
+fragments, and the errors came from recognition. One misheard word ("touch" for "told"), at a join nobody would say, gave a
+rude line. The 6-word setting makes fewer, longer phrases; its translations were not read separately. Not in the bench: a line
+with no mark for 9 s is cut at its widest gap between words.
+
+Two things only the phone can answer, and what is logged for them:
+
+- **His level against the phone's in the headphones' microphone.** `reply levels` at close gives dBFS at 10, 50 and 90% of the
+  reads, for each microphone, for him, for the phone talking and for nobody. He needs to be about 10 dB above. While the phone talks he may be talking
+  too, so the 10% figure is the phone alone. If he is not, phrases go back to pauses and the rest stays.
+- **What a tap does while the link is up.** Expected: `closed by the headphones`, which closes the microphone. The button on the screen always does.
+
+A saved recording now carries the headphones' microphone on channel 2 while it is in use, so the first can be measured on the
+desktop too.
+
 **The button.** In code, a tapped reply already filled the button and read "Tap to say it in Chinese", which does not say
 that the microphone is open. Jeremy's words were that it "doesn't reflect anything"; what the screen really drew was not
 recorded, so a second cause is not ruled out. It now reads "Microphone open, speak now" (filled), "Getting your words…",
@@ -1851,7 +1906,7 @@ recorded, so a second cause is not ruled out. It now reads "Microphone open, spe
 
 **What was built from that.**
 
-- Playback was already paused during a reply, so losing music quality costs no translation. It carries on once the
+- Lines for the headphones are paused during a reply, so losing music quality costs no translation. It carries on once the
   link has closed, 2.5 s after the release at the latest.
 - The phone's microphone records the whole reply as well. Each 0.1 s uses headphone audio when there is some and the
   phone's when there is not. So the link's opening delay should not lose the first words, and unplugging should not
@@ -1867,7 +1922,7 @@ recorded, so a second cause is not ruled out. It now reads "Microphone open, spe
 
 **Limits.**
 
-- A pause of more than about 0.6 s ends a line. What is said after it is a new line, translated separately. For a
+- A pause of more than about 0.6 s ends a line, and a finished phrase ends one without a pause. What is said after it is a new line, translated separately. For a
   longer thought, hold the button.
 - If another app starts playing after Listen last spoke, that app gets the taps until Listen speaks again. Listen does
   not pause it.
@@ -1876,10 +1931,11 @@ recorded, so a second cause is not ruled out. It now reads "Microphone open, spe
 - Headphones whose taps are set to something else, such as an assistant, never send a tap to the app.
 - The change from one microphone to the other can repeat or drop a fraction of a syllable.
 - Bluetooth LE headphones use a different call control. Whether a tap closes their link is not known.
-- A saved recording keeps the phone's microphone only, not the headphones'.
+- While the phone talks over him and his own words are mixed with its Chinese, the language check may refuse a line of his. Not measured.
+- The family is still not translated while the microphone is open, and headphone lines wait until it is closed.
 - Hearing aids and headphones without a microphone reply through the phone's.
 
-**To read on the phone** (`adb logcat -s TranslaterTiming ReactNativeJS`): `headphone button`, `reply control: spoken`,
+**To read on the phone** (`adb logcat -s TranslaterTiming ReactNativeJS`): `reply phrase … still talking`, `reply translated in the pause`, `reply levels`, `headphone button`, `reply control: spoken`,
 `reply press … decoded in the pause, microphone still open`, `reply left out: said in the other language`, `reply button shows`, and
 `reply headphone microphone type 7: link X ms, first sound Y ms later, used Z ms`. Type 7 is Bluetooth. `used` near the
 length of the reply means the headphones really heard it. `Room microphone ended, reopening` under `TranslaterAudio`

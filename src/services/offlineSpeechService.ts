@@ -1,5 +1,6 @@
 import { NativeModules, Platform } from 'react-native';
 import { getLanguage } from '../config/languages';
+import type { PlaybackHold } from './replyControl';
 
 /** Hands-free playback uses a dedicated bridge because Expo omits voice network metadata. */
 export class OfflineSpeechService {
@@ -85,8 +86,8 @@ export class OfflineSpeechService {
         });
     }
 
-    /** Pause everything the phone is saying, or carry on from the same place; does nothing on older builds. */
-    static async holdPlayback(held: boolean): Promise<void> {
+    /** Pause all the phone is saying, or only what is in the headphones, or carry on from the same place; does nothing on older builds. */
+    static async holdPlayback(held: PlaybackHold): Promise<void> {
         if (this.available() && typeof NativeModules.OfflineSpeech.holdPlayback === 'function') await NativeModules.OfflineSpeech.holdPlayback(held);
     }
 

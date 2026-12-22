@@ -249,6 +249,7 @@ adb install -r android/app/build/outputs/apk/release/app-release.apk
 | `scripts/reply-press-bench.py` | Which recogniser hears a held reply best, with other people talking behind it |
 | `scripts/reply-end-bench.py` | How short a silence can finish a tapped reply without cutting it off, alone and over other people's talk |
 | `scripts/reply-words-bench.py` | How a tapped reply ends when the recognised words can overrule the voice detector; with `--open`, whether an open microphone tells the wearer from the family |
+| `scripts/reply-phrase-bench.py` | Whether finished phrases can leave an open microphone while the wearer is still talking, and whether they translate as well as whole lines |
 | `scripts/reply-echo-bench.py`, `.mjs` | How much of the phone's own spoken reply gets back into Listen, on saved four-channel recordings |
 | `scripts/score-conversation.py` | Error per scripted line window |
 | `scripts/score-latency.py` | Error in conversation order, and when each line finished after it was spoken |

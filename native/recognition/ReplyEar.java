@@ -3,6 +3,7 @@ package com.translater.recognition;
 import com.k2fsa.sherpa.onnx.OfflineModelConfig;
 import com.k2fsa.sherpa.onnx.OfflineRecognizer;
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig;
+import com.k2fsa.sherpa.onnx.OfflineRecognizerResult;
 import com.k2fsa.sherpa.onnx.OfflineSenseVoiceModelConfig;
 import com.k2fsa.sherpa.onnx.SileroVadModelConfig;
 import com.k2fsa.sherpa.onnx.Vad;
@@ -126,12 +127,29 @@ final class ReplyEar implements AutoCloseable {
     Heard words(float[] samples) {
         try {
             if (recognizer == null) return null;
-            // Four seconds are plenty for a pitch, and judging a long reply whole would delay it.
-            return new Heard(decode(samples), PitchGender.estimate(Arrays.copyOf(samples, Math.min(samples.length, ReplyHold.RATE * 4)), ReplyHold.RATE));
+            return new Heard(decode(samples), pitch(samples));
         } catch (RuntimeException error) {
             android.util.Log.w(LOG, "reply decode failed: " + error.getClass().getSimpleName());
             return null;
         }
+    }
+
+    /**
+     * One decode with the time of every word, for finding a finished phrase in a line still being spoken; null when it
+     * failed. Only the first WINDOW is read: a phrase is always found before that much has been said.
+     */
+    OfflineRecognizerResult timed(float[] samples) {
+        try {
+            return recognizer == null ? null : OnceDecoder.decode(recognizer, Arrays.copyOf(samples, Math.min(samples.length, WINDOW)));
+        } catch (RuntimeException error) {
+            android.util.Log.w(LOG, "reply decode failed: " + error.getClass().getSimpleName());
+            return null;
+        }
+    }
+
+    /** Four seconds are plenty for a pitch, and judging a long reply whole would delay it. */
+    static PitchGender.Estimate pitch(float[] samples) {
+        return PitchGender.estimate(Arrays.copyOf(samples, Math.min(samples.length, ReplyHold.RATE * 4)), ReplyHold.RATE);
     }
 
     /** Whether the detector hears anyone in a whole press. */

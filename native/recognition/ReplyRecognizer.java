@@ -23,7 +23,11 @@ import java.util.concurrent.atomic.AtomicReference;
  * a reply at each pause (ReplyEnd). That runs here, on the audio, because JavaScript timers stop when the app is not in
  * front. The words are decoded as soon as a pause may be an end, so most of the silence that proves it is not waited
  * for twice, and they overrule the voice detector, which has missed a clear reply and can take a noise for one (read).
- * While the phone says a reply aloud the open microphone is deaf, or it would hear the phone.
+ * A phrase that is finished leaves while they are still talking (ReplyPhrases): the worker finds it, the capture thread
+ * cuts its audio off the front, and the same reply goes on with the rest.
+ *
+ * The phone says one reply aloud while the wearer speaks the next. The headphones' microphone hears them over it; the
+ * phone's does not, so without the headphones' the open microphone is deaf until the phone has finished.
  *
  * Threading: take() runs on the capture thread and never waits for a decode; loading, listening for the end, decoding
  * and release run on one worker thread, in order. The listener is called on that thread: once for each press let go,
@@ -32,6 +36,8 @@ import java.util.concurrent.atomic.AtomicReference;
 final class ReplyRecognizer implements AutoCloseable {
     interface Listener {
         void onReply(String text, long fromMs, long toMs, float pitchHz, int voicedFrames);
+        /** The wearer has paused after these words. The next reply is most likely exactly them, so work on it can start. */
+        void onDraft(String text);
         /**
          * For a tapped press, which stays open. "speaking": the wearer has begun. "spoken": they have paused, and the
          * reply is on its way. "quiet": what had begun was not them, or nothing has been said for a while.
@@ -62,8 +68,17 @@ final class ReplyRecognizer implements AutoCloseable {
     private volatile ReplyEnd wanted;
     private volatile ReplyEnd cut;
     private volatile ReplyEnd dropped;
-    /** The phone was speaking during the last chunk. Capture thread. */
+    /** A finished phrase the worker has found, until the capture thread has cut its audio off the reply. */
+    private volatile Sent sent;
+    /** Phrases found, and phrases cut off or given up: while they differ, a copy of the audio still holds one already sent. */
+    private volatile int found;
+    private int settled;
+    /** The phone was speaking during the last chunk, unheard by the headphones' microphone. Capture thread. */
     private boolean deafened;
+    /** The microphone the last chunk came from, and a copy of it when that was the headphones'. Capture thread. */
+    private int source;
+    private float[] worn;
+    private ReplyLevels levels = new ReplyLevels();
     private ReplyEar ear;
     /** What the last pause was decoded to; null once the wearer has gone on. Worker thread. */
     private ReplyEar.Heard early;
@@ -71,6 +86,18 @@ final class ReplyRecognizer implements AutoCloseable {
     private String before = "";
     /** Whether "speaking" was the last thing said of the reply. Worker thread. */
     private boolean announced;
+    private final ReplyPhrases phrases = new ReplyPhrases();
+    /** Samples heard since the last look for a phrase. Worker thread. */
+    private int since;
+
+    private static final class Sent {
+        final ReplyEnd reply;
+        final ReplyPhrases.Phrase phrase;
+        /** Where the phrase ends in the open press. */
+        final int at;
+        final PitchGender.Estimate pitch;
+        Sent(ReplyEnd reply, ReplyPhrases.Phrase phrase, int at, PitchGender.Estimate pitch) { this.reply = reply; this.phrase = phrase; this.at = at; this.pitch = pitch; }
+    }
 
     /** other: the other person's language, never taken for a reply from an open microphone; "" when not known. */
     ReplyRecognizer(File sentencePack, String language, String other, ReplyHeadphones headphones, Listener listener) {
@@ -96,9 +123,18 @@ final class ReplyRecognizer implements AutoCloseable {
 
     /** Capture thread: whether this chunk, before gain, is the wearer replying. If so it may now hold headphone audio. */
     boolean take(float[] chunk, int count) {
-        boolean worn = headphones != null && button.busy() && headphones.take(chunk, count);
-        if (worn) button.tail(ReplyHold.HEADSET_TAIL);
-        boolean deaf = ending != null && RoomActivity.phoneSpeaking();
+        boolean open = ending != null, phone = RoomActivity.phoneSpeaking();
+        int who = phone ? ReplyLevels.PHONE : open && ending.talking() ? ReplyLevels.WEARER : ReplyLevels.NOBODY;
+        if (open) levels.add(ReplyEnd.PHONE, who, chunk, count);
+        // Their audio is late, so in an open microphone it does not take over in the middle of a word, unless the phone speaks.
+        boolean taken = headphones != null && button.busy() && headphones.take(chunk, count, !open || phone || !ending.talking());
+        source = taken ? ReplyEnd.HEADPHONES : ReplyEnd.PHONE;
+        worn = taken ? Arrays.copyOf(chunk, count) : null;
+        if (taken) button.tail(ReplyHold.HEADSET_TAIL);
+        if (taken && open) levels.add(ReplyEnd.HEADPHONES, who, chunk, count);
+        boolean deaf = open && phone && !taken && !headphones.live();
+        // Theirs, but late: a gap is better than the phone hearing itself.
+        if (open && phone && !taken && !deaf) Arrays.fill(chunk, 0, count, 0f);
         if (deaf) {
             // Someone still speaking has their words so far kept; the phone's voice must not join them.
             if (!deafened) {
@@ -112,13 +148,16 @@ final class ReplyRecognizer implements AutoCloseable {
         ReplyHold.Press press = button.finished();
         boolean began = button.began();
         if (press != null) {
-            ReplyEnd open = ending;
-            if (open != null && !began && !deaf) listen(open, chunk, count);
+            ReplyEnd last = ending;
+            forget();
+            if (last != null && !began && !deaf) listen(last, chunk, count);
             if (headphones != null) headphones.end(() -> settle(null));
             ending = null;
-            worker.execute(() -> answer(press, open, true));
+            worker.execute(() -> answer(press, last, true));
+            if (last != null) android.util.Log.i(LOG, "reply levels, 10/50/90%: " + levels.summary());
+            levels = new ReplyLevels();
         }
-        if (began && headphones != null && headphones.begin()) begin(0);
+        if (began && headphones != null && headphones.begin()) begin(new float[2]);
         if (ending != null && !deaf) follow(chunk, count);
         else if (ending == null && button.passed(LONGEST, count)) listener.onControl("longest");
         if (deafened && !deaf && ending != null) listener.onControl("hearing");
@@ -126,9 +165,13 @@ final class ReplyRecognizer implements AutoCloseable {
         return theirs;
     }
 
+    /** Capture thread: what the headphones' microphone gave for the last chunk, for the recording; null when nothing. */
+    float[] headphoneAudio() { return worn; }
+
     /** Capture thread: an open press's next chunk, after whatever the worker has asked for. */
     private void follow(float[] chunk, int count) {
         ReplyEnd open = ending;
+        send(open);
         if (deafened) cut(false, 0);
         else if (dropped == open && !open.spoken()) cut(false, OVERLAP);
         else if (cut == open && open.over()) cut(true, OVERLAP);
@@ -137,38 +180,68 @@ final class ReplyRecognizer implements AutoCloseable {
         listen(ending, chunk, count);
     }
 
+    /** Capture thread: let a finished phrase go, and go on with the audio after it. */
+    private void send(ReplyEnd open) {
+        Sent ready = sent;
+        if (ready == null) return;
+        ReplyHold.Press press = ready.reply == open ? button.cutAt(ready.at, System.currentTimeMillis()) : null;
+        forget();
+        if (press == null) return;
+        worker.execute(() -> {
+            if (closed) return;
+            // Durations and sizes only, never words.
+            android.util.Log.i(LOG, "reply phrase " + (press.toMs - press.fromMs) + " ms, " + ready.phrase.text.length() + " chars, sent "
+                + (System.currentTimeMillis() - press.toMs) + " ms after it was said, still talking");
+            listener.onReply(ready.phrase.text, press.fromMs, press.toMs, ready.pitch.medianHz, ready.pitch.voicedFrames);
+        });
+    }
+
+    /** Capture thread: a phrase found is cut off now or not at all; not at all, its audio is answered with the rest. */
+    private void forget() {
+        if (sent == null) return;
+        sent = null;
+        settled++;
+    }
+
     /** Capture thread: end the reply being spoken, keep it or not, and go on listening for the next. */
     private void cut(boolean keep, int overlap) {
         ReplyEnd open = ending;
         ReplyHold.Press press = button.cut(overlap, System.currentTimeMillis());
         if (press == null) return;
+        forget();
         if (keep) worker.execute(() -> answer(press, open, false));
         begin(open.loudest());
     }
 
-    private void begin(float loudness) {
+    private void begin(float[] loudness) {
         ending = new ReplyEnd(window -> ear.speaking(window), loudness);
-        worker.execute(() -> { early = null; before = ""; announced = false; if (ear != null) ear.restart(); });
+        worker.execute(() -> { early = null; before = ""; announced = false; since = 0; phrases.restart(); if (ear != null) ear.restart(); });
     }
 
     /** Capture thread: pass a tapped reply's audio on, and a copy of all of it when one is wanted. */
     private void listen(ReplyEnd reply, float[] chunk, int count) {
         float[] heard = Arrays.copyOf(chunk, count);
-        worker.execute(() -> hear(reply, heard));
-        if (wanted != reply) return;
+        int from = source;
+        worker.execute(() -> hear(reply, heard, from));
+        if (wanted != reply || sent != null) return;
         wanted = null;
         float[] soFar = button.soFar();
-        worker.execute(() -> { if (!closed) read(reply, soFar); });
+        int gone = settled;
+        // A phrase found since this copy was made is still in it, and would be sent twice.
+        worker.execute(() -> { if (closed) return; if (gone == found) read(reply, soFar); else wanted = reply; });
     }
 
-    private void hear(ReplyEnd reply, float[] chunk) {
+    private void hear(ReplyEnd reply, float[] chunk, int microphone) {
         if (closed || ear == null || !ear.follows()) return;
-        int decided = reply.hear(chunk, chunk.length);
+        int decided = reply.hear(chunk, chunk.length, microphone);
         if (!reply.paused()) early = null;
         // What is decided about a reply already cut or let go must not touch the one after it.
         if (ending != reply) return;
         if (reply.spoken() && !reply.paused()) announce(true, "speaking");
-        if (decided == ReplyEnd.PAUSED || decided == ReplyEnd.UNSURE) wanted = reply;
+        since += chunk.length;
+        boolean look = reply.spoken() && !reply.paused() && since >= ReplyPhrases.STEP && sent == null;
+        if (look) since = 0;
+        if (look || decided == ReplyEnd.PAUSED || decided == ReplyEnd.UNSURE) wanted = reply;
         if (decided == ReplyEnd.DONE) finish(reply);
         if (decided == ReplyEnd.SILENT) {
             dropped = reply;
@@ -178,8 +251,8 @@ final class ReplyRecognizer implements AutoCloseable {
 
     /** Settle by the words what the detector could not: a pause with none is noise, and a finished sentence is a reply. */
     private void read(ReplyEnd reply, float[] all) {
-        if (!reply.paused() && reply.spoken()) return;
         float[] soFar = reply.own(all);
+        if (!reply.paused() && reply.spoken()) { phrase(reply, soFar, all.length - soFar.length); return; }
         ReplyEar.Heard heard = ear.words(soFar);
         int count = heard == null ? 0 : ReplyWords.count(heard.text);
         if (reply.paused()) {
@@ -190,7 +263,10 @@ final class ReplyRecognizer implements AutoCloseable {
                 // Other people's words must not open the wearer's next line.
                 if (another && ending == reply) dropped = reply;
                 if (ending == reply) announce(false, "quiet");
-            } else early = heard;
+            } else {
+                early = heard;
+                if (heard != null && ending == reply) listener.onDraft(heard.text);
+            }
             return;
         }
         String now = count < 2 ? "" : ReplyWords.plain(heard.text);
@@ -205,6 +281,19 @@ final class ReplyRecognizer implements AutoCloseable {
         reply.accept();
         android.util.Log.i(LOG, "reply found by its words, the detector heard nobody");
         if (ending == reply) finish(reply);
+    }
+
+    /** Look for a phrase that is finished though the wearer is not. before: samples of the press that came before these. */
+    private void phrase(ReplyEnd reply, float[] soFar, int before) {
+        if (soFar.length < ReplyPhrases.LEAST || ending != reply) return;
+        com.k2fsa.sherpa.onnx.OfflineRecognizerResult line = ear.timed(soFar);
+        ReplyPhrases.Phrase phrase = line == null ? null : phrases.next(line.getTokens(), line.getTimestamps(), soFar);
+        if (phrase == null || phrase.at <= 0 || ReplyWords.count(phrase.text) < 2) return;
+        float[] said = Arrays.copyOf(soFar, phrase.at);
+        // Not theirs, or too short to tell: it stays, and the pause decides.
+        if (another(said) || ending != reply) return;
+        found++;
+        sent = new Sent(reply, phrase, before + phrase.at, ReplyEar.pitch(said));
     }
 
     private boolean another(float[] samples) {

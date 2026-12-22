@@ -326,6 +326,26 @@ test('the speech backlog warning clears after queued playback catches up', async
 // version of both modules split on whitespace, which made them inert for Chinese while
 // every English test still passed.
 
+test('a queue that prepares ahead has one utterance playing and one ready, then joins the rest in turn', async () => {
+    const { OutputQueue } = load()('src/services/outputRouter.ts');
+    const spoken = [], ends = [];
+    const queue = new OutputQueue(job => { spoken.push([job.text, Number(job.rate.toFixed(1))]); return new Promise(resolve => ends.push(resolve)); },
+        { maxDepth: Infinity, ahead: true, maxRate: 1.3, onBacklog: () => {} });
+    const say = (text, gender = 'male') => queue.enqueue({ id: text, text, language: 'CHINESE', destination: 'reply', gender });
+    say('a'); say('b'); say('c'); say('d'); say('e');
+    assert.deepEqual(spoken, [['a', 1.1], ['b', 1.2]]);
+    assert.equal(queue.depth, 5);
+    ends.shift()(); await new Promise(resolve => setTimeout(resolve, 0));
+    assert.deepEqual(spoken.at(-1), ['c d e', 1.3], 'no faster than it is allowed');
+    say('f', 'female');
+    ends.shift()(); await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(spoken.length, 3, 'another voice could overtake, so it waits until the last has ended');
+    ends.shift()(); await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(spoken.at(-1)[0], 'f');
+    ends.shift()(); await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(queue.depth, 0);
+});
+
 test('Chinese commits incrementally rather than emitting nothing', () => {
     const { PhraseCommitter } = load()('src/services/phraseCommitter.ts');
     const spoken = [];

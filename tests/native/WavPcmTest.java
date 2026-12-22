@@ -40,6 +40,14 @@ public final class WavPcmTest {
         check(WavPcm.parse("not a wav file at all".getBytes(StandardCharsets.US_ASCII)) == null, "non-WAV rejected");
         check(WavPcm.parse(new byte[4]) == null, "truncated file rejected");
 
+        short[] padded = new short[48000];
+        for (int index = 16000; index < 32000; index++) padded[index] = 5000;
+        WavPcm line = WavPcm.parse(wav(1, 1, 16000, 16, padded, false, padded.length * 2)).trimmed();
+        check(line.samples.length == 640 + 16000 + 1920 && line.samples[639] == 0 && line.samples[640] == 5000, "only a breath of silence is kept around the speech");
+        WavPcm pair = WavPcm.parse(wav(1, 2, 16000, 16, padded, false, padded.length * 2)).trimmed();
+        check(pair.samples.length == 2 * (640 + 8000 + 1920) && pair.samples[1279] == 0 && pair.samples[1280] == 5000, "whole frames in stereo");
+        check(WavPcm.parse(wav(1, 1, 16000, 16, new short[500], false, 1000)).trimmed().samples.length == 500, "silence is left as it is");
+
         WavPcm written = WavPcm.parse(WavPcm.encode(new float[] { 0f, 0.25f, -0.25f, 2f, -2f }, 16000));
         check(written != null && written.rate == 16000 && written.channels == 1 && written.samples.length == 5, "an encoded voice reads back");
         check(written.samples[1] == 8192 && written.samples[2] == -8192, "encoded samples keep their level");

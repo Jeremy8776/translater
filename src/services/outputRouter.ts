@@ -16,6 +16,13 @@ export interface OutputOptions {
     maxDepth: number;
     onBacklog: (depth: number) => void;
     onError?: (error: Error) => void;
+    /**
+     * Hand over the next utterance while one is still being spoken, so its voice is made in time to follow without a
+     * gap; the native side plays them in turn. Whatever comes after that waits here, where it can still merge.
+     */
+    ahead?: boolean;
+    /** The fastest pace, when not MAX_RATE. */
+    maxRate?: number;
 }
 
 /**
@@ -35,7 +42,10 @@ export function speechRate(waiting: number): number {
     return Math.min(MAX_RATE, BASE_RATE + 0.1 * Math.max(0, waiting));
 }
 
-interface Lane { waiting: SpeechJob[]; speaking: number; running: boolean }
+/** speaking counts phrases handed over, running the utterances they became; last is the newest of those. */
+interface Lane { waiting: SpeechJob[]; speaking: number; running: number; last?: SpeechJob }
+
+const sameVoice = (one: SpeechJob, other: SpeechJob) => one.language === other.language && one.gender === other.gender;
 
 /**
  * Serialises synthesis per listener so two translations never overlap in one ear, and reports a
@@ -68,10 +78,10 @@ export class OutputQueue {
     enqueue(job: SpeechJob): boolean {
         if (this.cancelled) return false;
         let lane = this.lanes.get(job.destination);
-        if (!lane) { lane = { waiting: [], speaking: 0, running: false }; this.lanes.set(job.destination, lane); }
+        if (!lane) { lane = { waiting: [], speaking: 0, running: 0 }; this.lanes.set(job.destination, lane); }
         lane.waiting.push(job);
         this.reportBacklog();
-        void this.drain(lane);
+        this.drain(lane);
         return true;
     }
 
@@ -82,32 +92,36 @@ export class OutputQueue {
         this.options.onBacklog(0);
     }
 
-    private async drain(lane: Lane): Promise<void> {
-        if (lane.running) return;
-        lane.running = true;
+    private drain(lane: Lane): void {
+        while (lane.waiting.length && !this.cancelled) {
+            const first = lane.waiting[0];
+            // Two voices can come from two engines, and the quicker one would speak first.
+            if (lane.running && !(this.options.ahead && lane.running < 2 && sameVoice(first, lane.last!))) return;
+            const merged = [lane.waiting.shift()!];
+            // Only lines in the same voice merge, so one utterance never changes voice midway.
+            while (lane.waiting.length && sameVoice(lane.waiting[0], first)) merged.push(lane.waiting.shift()!);
+            const behind = lane.speaking + merged.length - 1 + lane.waiting.length;
+            void this.say(lane, {
+                ...first,
+                text: merged.map(item => item.text.trim()).filter(Boolean).join(' '),
+                rate: Math.min(this.options.maxRate ?? MAX_RATE, speechRate(behind)),
+            }, merged.length);
+        }
+    }
+
+    private async say(lane: Lane, job: SpeechJob, phrases: number): Promise<void> {
+        lane.speaking += phrases;
+        lane.running++;
+        lane.last = job;
         try {
-            while (lane.waiting.length && !this.cancelled) {
-                const first = lane.waiting.shift()!;
-                const merged = [first];
-                // Only lines in the same voice merge, so one utterance never changes voice midway.
-                while (lane.waiting.length && lane.waiting[0].language === first.language && lane.waiting[0].gender === first.gender) merged.push(lane.waiting.shift()!);
-                lane.speaking = merged.length;
-                const job: SpeechJob = {
-                    ...first,
-                    text: merged.map(item => item.text.trim()).filter(Boolean).join(' '),
-                    rate: speechRate(merged.length - 1 + lane.waiting.length),
-                };
-                try {
-                    await this.speak(job);
-                } catch (error) {
-                    if (!this.cancelled) this.options.onError?.(error instanceof Error ? error : new Error(String(error)));
-                } finally {
-                    lane.speaking = 0;
-                    if (!this.cancelled) this.reportBacklog();
-                }
-            }
+            await this.speak(job);
+        } catch (error) {
+            if (!this.cancelled) this.options.onError?.(error instanceof Error ? error : new Error(String(error)));
         } finally {
-            lane.running = false;
+            lane.speaking = Math.max(0, lane.speaking - phrases);
+            lane.running--;
+            if (!this.cancelled) this.reportBacklog();
+            this.drain(lane);
         }
     }
 

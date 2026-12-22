@@ -15,8 +15,8 @@ import java.nio.charset.StandardCharsets;
  * Opt-in local recording for the replay bench: exactly what recognition received.
  *
  * Writes a 16 kHz 16-bit 4-channel WAV: 0 is the microphone before InputGain, 1 is the signal the
- * recognizer decoded, 2 is the second microphone when capture is stereo (silence otherwise), and 3 is
- * the app's own playback at the time it sounded (ReferenceTrack). Channels 0 and 1 kept their places
+ * recognizer decoded, 2 is the second microphone when capture is stereo (silence otherwise), or the
+ * headphones' microphone while a reply is heard through it, and 3 is the app's own playback at the time it sounded (ReferenceTrack). Channels 0 and 1 kept their places
  * from the older stereo files, so the replay scripts read both formats. A tab-separated events file
  * carries audio-time stamps for levels and recognizer results. Files stay in the app's external files
  * directory until pulled and deleted over adb; nothing is uploaded.

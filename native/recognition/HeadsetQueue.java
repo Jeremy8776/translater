@@ -9,7 +9,10 @@ package com.translater.recognition;
  *
  * A Bluetooth recording returns digital silence until its link carries sound, and for good if the phone mutes it.
  * Audio counts only from the first real sample, and stops counting after QUIET of nothing. A shorter run of zeros is a
- * headset that gates noise between words. push() and take() run on different threads. Pure Java so it runs on the host.
+ * headset that gates noise between words.
+ *
+ * Headphone audio arrives later than the phone's, so changing over in the middle of a word would repeat part of it. The
+ * caller says when it may begin; until then only the newest is kept. push() and take() run on different threads. Pure Java so it runs on the host.
  */
 final class HeadsetQueue {
     /** Kept back when starting, so an uneven link does not switch microphones on every late block. */
@@ -42,10 +45,15 @@ final class HeadsetQueue {
         }
     }
 
-    /** Replace this chunk with headphone audio; false leaves the phone's audio in it untouched. */
-    synchronized boolean take(float[] chunk, int count) {
+    /** Replace this chunk with headphone audio; false leaves the phone's audio in it untouched. begin: it may take over from the phone now. */
+    synchronized boolean take(float[] chunk, int count, boolean begin) {
         if (closed || !live) return false;
-        if (!flowing && size >= count + RESERVE) flowing = true;
+        if (!flowing && size >= count + RESERVE) {
+            int stale = size - count - RESERVE;
+            from = (from + stale) % LONGEST;
+            size -= stale;
+            flowing = begin;
+        }
         if (flowing && size < count) flowing = false;
         if (!flowing) return false;
         for (int index = 0; index < count; index++) chunk[index] = ring[(from + index) % LONGEST];

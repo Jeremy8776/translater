@@ -20,6 +20,7 @@ interface Options {
     onActivity?: (speaking: boolean) => void;
     /** The wearer's reply, recognised apart from the room; never passed to the session as something heard. */
     onReply?: RecognitionCallbacks['reply'];
+    onReplyDraft?: RecognitionCallbacks['replyDraft'];
     /** Headphone taps, reply time limits, and the microphone a reply is heard by. */
     onReplyControl?: RecognitionCallbacks['replyControl'];
     /**
@@ -117,6 +118,7 @@ export class ConversationCapture {
                 metrics: value => { if (current()) this.options.onMetrics(value); },
                 activity: speaking => { if (current()) this.options.onActivity?.(speaking); },
                 reply: value => { if (current()) this.options.onReply?.(value); },
+                replyDraft: text => { if (current()) this.options.onReplyDraft?.(text); },
                 replyControl: action => { if (current()) this.options.onReplyControl?.(action); },
                 // Stop on the listening notification ends the whole conversation, exactly like Stop on screen.
                 stopRequested: () => { if (current()) void this.stop(); },

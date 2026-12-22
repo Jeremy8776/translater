@@ -304,6 +304,7 @@ export function useConversation(options: ConversationOptions) {
             if (mounted.current) setHearing(text);
         },
         onReply: value => replyControl.answered(repliesRef.current?.hear(value) ?? false),
+        onReplyDraft: text => repliesRef.current?.draft(text),
         onReplyControl: action => { const open = replyControl.held; replyControl.act(action); if (!open && replyControl.held) hideHalfHeard(); },
         onStarting: value => { if (mounted.current) setStarting(value); },
         report: timingLog,

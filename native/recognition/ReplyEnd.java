@@ -17,14 +17,21 @@ package com.translater.recognition;
  * nobody, UNSURE asks once a second for the words so far, and accept() ends the reply on them. When a pause holds no
  * real words, nothing() forgets the noise that looked like speech.
  *
+ * The phone's microphone and the headphones' hear the wearer at different levels, so each has its own loudest speech and
+ * is judged against that alone.
+ *
  * Invariants: DONE never comes before SPOKEN of detected speech; SILENT comes at most once, never after they have
  * spoken and only when the recogniser, asked at GIVE_UP or later, has found no sentence either; speech after PAUSED or
- * DONE takes either back. One thread, except over(), spoken() and loudest(), which any thread may read.
+ * DONE takes either back. One thread, except over(), spoken(), talking() and loudest(), which any thread may read.
  * Pure Java so it runs on the host.
  */
 final class ReplyEnd {
     /** The voice detector: whether someone is speaking in this window of WINDOW samples. */
     interface Voice { boolean speaking(float[] window); }
+
+    /** Which microphone some audio came from. */
+    static final int PHONE = 0;
+    static final int HEADPHONES = 1;
 
     static final int NOTHING = 0;
     /** A pause that may be the end: worth decoding now, so the words are ready if it is. */
@@ -53,12 +60,14 @@ final class ReplyEnd {
     private final float[] window = new float[WINDOW];
     private int filled;
     private float level;
-    /** The wearer's level in their last reply; 0 when there was none. */
-    private final float expected;
-    private volatile float loudest;
+    /** By microphone: the wearer's level in their last reply, 0 when there was none, and the loudest speech in this one. */
+    private final float[] expected;
+    private final float[] loudest = new float[2];
+    private int source;
     private int heard;
     private volatile int spoken;
     private int quiet;
+    private volatile boolean talking;
     /** Samples heard when the wearer first spoke. */
     private int from;
     private boolean paused;
@@ -68,14 +77,17 @@ final class ReplyEnd {
     private int asked;
     private boolean empty;
 
-    ReplyEnd(Voice voice, float expected) {
+    /** expected: what loudest() gave for the reply before, or two zeros. */
+    ReplyEnd(Voice voice, float[] expected) {
         this.voice = voice;
         this.expected = expected;
     }
 
     /** Hear the reply's next samples. Returns the furthest thing they decided, each reported once. */
-    int hear(float[] chunk, int count) {
+    int hear(float[] chunk, int count, int microphone) {
         int decided = NOTHING;
+        // Not carried over: the louder microphone's last syllable would count as the quieter one's loudest.
+        if (microphone != source) { source = microphone; level = 0; }
         for (int index = 0; index < count; index++) {
             window[filled++] = chunk[index];
             if (filled < WINDOW) continue;
@@ -90,6 +102,9 @@ final class ReplyEnd {
     /** Whether the wearer has spoken and paused, and has said nothing since. */
     boolean paused() { return paused; }
 
+    /** Whether they are speaking now, as of the last window heard. */
+    boolean talking() { return talking; }
+
     /** Whether the detector has heard enough of the wearer to find the end by itself. */
     boolean spoken() { return spoken >= SPOKEN; }
 
@@ -103,8 +118,13 @@ final class ReplyEnd {
         return keep >= samples.length ? samples : java.util.Arrays.copyOfRange(samples, samples.length - keep, samples.length);
     }
 
-    /** Mean square of the loudest speech in this reply, or in the one before when there was none, for the next to expect. */
-    float loudest() { return spoken() && loudest > 0 ? loudest : expected; }
+    /** By microphone: mean square of the loudest speech in this reply, or in the one before when there was none, for the next to expect. */
+    float[] loudest() {
+        boolean any = spoken();
+        float[] out = new float[2];
+        for (int from = 0; from < 2; from++) out[from] = any && loudest[from] > 0 ? loudest[from] : expected[from];
+        return out;
+    }
 
     /** The answer to UNSURE: whether there is a sentence so far, still changing. */
     void answered(boolean sentence) { empty = !sentence && asked >= GIVE_UP; }
@@ -119,7 +139,7 @@ final class ReplyEnd {
     /** What sounded like speech held no words. */
     void nothing() {
         spoken = 0;
-        loudest = 0;
+        java.util.Arrays.fill(loudest, 0);
         paused = false;
         over = false;
     }
@@ -133,8 +153,9 @@ final class ReplyEnd {
         level += (power / WINDOW - level) * NEWEST;
         heard += WINDOW;
         boolean speaking = voice.speaking(window);
-        if (speaking && level > loudest) loudest = level;
-        if (speaking && level > Math.max(FLOOR, Math.max(expected, loudest) * BELOW)) {
+        if (speaking && level > loudest[source]) loudest[source] = level;
+        talking = speaking && level > Math.max(FLOOR, Math.max(expected[source], loudest[source]) * BELOW);
+        if (talking) {
             if (spoken == 0) from = heard - WINDOW;
             spoken += WINDOW;
             quiet = 0;

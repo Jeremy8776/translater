@@ -14,10 +14,12 @@ public final class HeadsetQueueTest {
     }
 
     /** What the reply hears in one 100 ms read while the phone's microphone hears 0.5. */
-    private static float read(HeadsetQueue queue) {
+    private static float read(HeadsetQueue queue) { return read(queue, true); }
+
+    private static float read(HeadsetQueue queue, boolean begin) {
         float[] chunk = new float[READ];
         java.util.Arrays.fill(chunk, 0.5f);
-        boolean taken = queue.take(chunk, READ);
+        boolean taken = queue.take(chunk, READ, begin);
         for (float sample : chunk) check(sample == chunk[0], "one microphone per read");
         check(taken == (chunk[0] != 0.5f), "a refused read is left as the phone's");
         return chunk[0];
@@ -47,6 +49,14 @@ public final class HeadsetQueueTest {
         check(!queue.live() && read(queue) == 0.5f, "two seconds of nothing is");
         push(queue, 10, 1000);
         check(queue.live() && read(queue) == headset, "sound brings it back, without the stale silence");
+
+        // Mid-word the phone keeps the reply, and what the headphones heard meanwhile is not heard again later.
+        HeadsetQueue waiting = new HeadsetQueue();
+        for (int index = 0; index < 10; index++) { push(waiting, 5, 1000); check(read(waiting, false) == 0.5f, "not in the middle of a word"); }
+        push(waiting, 10, 2000);
+        check(read(waiting) == 2000 / 32768.0f, "then from the newest");
+        push(waiting, 5, 2000);
+        check(read(waiting, false) == 2000 / 32768.0f, "and once begun it goes on");
 
         // Stalled reader: bounded, and the newest audio wins.
         HeadsetQueue stalled = new HeadsetQueue();

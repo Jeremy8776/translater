@@ -239,7 +239,8 @@ public final class OfflineSpeechModule extends ReactContextBaseJavaModule {
     private Utterance begin(String id, Promise promise, String destination, String said) {
         Utterance utterance = new Utterance(id, promise, destination, said);
         active.put(id, utterance);
-        utterance.timeout = () -> finish(id, true);
+        // An open microphone can hold a headphone line for minutes; that is not a line that got stuck.
+        utterance.timeout = () -> { if (PcmPlayer.holding()) main.postDelayed(utterance.timeout, 120000); else finish(id, true); };
         main.postDelayed(utterance.timeout, 120000);
         return utterance;
     }
@@ -441,15 +442,15 @@ public final class OfflineSpeechModule extends ReactContextBaseJavaModule {
         }
     }
 
-    /** Pause every line where it is, and carry on from there: the wearer is holding to reply (PcmPlayer.hold). */
+    /** Pause "all" lines or those in the "headphones" where they are, or carry on from there with "none": the wearer is replying (PcmPlayer.hold). */
     // shortcut: a line on the MediaPlayer path (a WAV that is not 16-bit PCM) is not paused; none has been seen on the S24.
-    @ReactMethod public void holdPlayback(boolean held, Promise promise) { PcmPlayer.hold(held); promise.resolve(null); }
+    @ReactMethod public void holdPlayback(String held, Promise promise) { PcmPlayer.hold(held); promise.resolve(null); }
 
     /** Stop is also a barrier for requests still waiting for the Android engine to bind. */
     @ReactMethod public void stop(Promise promise) {
         main.post(() -> {
             generation++;
-            PcmPlayer.hold(false);
+            PcmPlayer.hold("none");
             finishAll();
             if (engine != null && ready) engine.stop();
             promise.resolve(null);

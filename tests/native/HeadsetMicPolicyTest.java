@@ -23,11 +23,6 @@ public final class HeadsetMicPolicyTest {
         expect(HeadsetMicPolicy.NONE, 2, 7);
         check(HeadsetMicPolicy.needsLink(7) && HeadsetMicPolicy.needsLink(26), "Bluetooth needs a call link");
         check(!HeadsetMicPolicy.needsLink(3) && !HeadsetMicPolicy.needsLink(22), "a plug does not");
-        int[] bluetooth = { 1, 2, 7, 8 };
-        check(HeadsetMicPolicy.forReply(bluetooth, false) == 7, "the screen button uses the Bluetooth microphone");
-        check(HeadsetMicPolicy.forReply(bluetooth, true) == HeadsetMicPolicy.NONE, "a tap never opens a call link");
-        check(HeadsetMicPolicy.forReply(new int[] { 2, 26 }, true) == HeadsetMicPolicy.NONE, "nor for LE");
-        check(HeadsetMicPolicy.forReply(new int[] { 2, 3 }, true) == 3, "a wired microphone opens at once, so a tap keeps it");
         check(HeadsetMicPolicy.worn(new int[] { 2, 4 }) && !HeadsetMicPolicy.worn(new int[] { 1, 2, 7 }), "worn");
     }
 }

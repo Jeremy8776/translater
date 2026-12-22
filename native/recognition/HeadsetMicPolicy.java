@@ -33,16 +33,6 @@ final class HeadsetMicPolicy {
         return NONE;
     }
 
-    /**
-     * The microphone for one reply. A tapped reply never opens a Bluetooth link: on the S24 with soundcore P30i
-     * (22/12/2026) the link took 1.2 to 1.7 s, and no tap reached the phone while it was up, so the reply could not be
-     * finished by a tap. The phone's microphone is already recording, so it starts at once and taps keep arriving.
-     */
-    static int forReply(int[] outputs, boolean tapped) {
-        int mic = micFor(outputs);
-        return tapped && needsLink(mic) ? NONE : mic;
-    }
-
     /** Whether any headphones are connected, with a microphone or without. */
     static boolean worn(int[] outputs) {
         for (int[] pair : WORN) for (int output : outputs) if (output == pair[0]) return true;

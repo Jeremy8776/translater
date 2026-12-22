@@ -9,7 +9,7 @@ public final class ReplyEndTest {
     private static void check(boolean held, String what) { if (!held) throw new AssertionError(what); }
 
     /** A detector that calls anything louder than a hush speech, near or far, as Silero does, and digital silence too. */
-    private static ReplyEnd open() { return new ReplyEnd(window -> Math.abs(window[0]) > HUSH || window[0] == 0, 0); }
+    private static ReplyEnd open() { return new ReplyEnd(window -> Math.abs(window[0]) > HUSH || window[0] == 0, new float[2]); }
 
     /** Say something this loud, in 100 ms reads; returns the ms into it of the wanted decision, or -1, failing on any other. */
     private static int hear(ReplyEnd reply, float loud, int ms, int wanted) {
@@ -17,7 +17,7 @@ public final class ReplyEndTest {
         for (int passed = 100; passed <= ms; passed += 100) {
             float[] chunk = new float[1600];
             java.util.Arrays.fill(chunk, loud);
-            int decided = reply.hear(chunk, chunk.length);
+            int decided = reply.hear(chunk, chunk.length, ReplyEnd.PHONE);
             // A recogniser that finds nothing, as on every tap where nothing is said.
             if (decided == ReplyEnd.UNSURE && wanted != ReplyEnd.UNSURE) { reply.answered(false); continue; }
             if (decided == wanted && wanted != ReplyEnd.NOTHING) { check(at < 0, "decided once"); at = passed; }
@@ -49,9 +49,16 @@ public final class ReplyEndTest {
         // The next reply into the same microphone knows the wearer's level, so talk 20 dB below does not start one.
         ReplyEnd next = new ReplyEnd(window -> Math.abs(window[0]) > HUSH, thinking.loudest());
         hear(next, ROOM, 3000, ReplyEnd.NOTHING);
-        check(!next.spoken() && next.loudest() == thinking.loudest(), "the family is not the wearer");
+        check(!next.spoken() && java.util.Arrays.equals(next.loudest(), thinking.loudest()), "the family is not the wearer");
         hear(next, WEARER, 1000, ReplyEnd.NOTHING);
         check(hear(next, ROOM, 1000, ReplyEnd.DONE) > 0, "who is still heard");
+
+        // The headphones' microphone hears the wearer 20 dB lower than the phone's did: still the wearer.
+        float[] quieter = new float[24000];
+        java.util.Arrays.fill(quieter, ROOM);
+        ReplyEnd moved = new ReplyEnd(window -> Math.abs(window[0]) > HUSH, thinking.loudest());
+        check(moved.hear(quieter, quieter.length, ReplyEnd.HEADPHONES) == ReplyEnd.NOTHING && moved.spoken() && moved.talking(), "judged against its own microphone");
+        check(moved.loudest()[ReplyEnd.PHONE] == thinking.loudest()[ReplyEnd.PHONE] && moved.loudest()[ReplyEnd.HEADPHONES] > 0, "and each is remembered");
 
         // What came before the wearer is left out, but for a second in case their first word was missed.
         ReplyEnd after = new ReplyEnd(window -> Math.abs(window[0]) > HUSH, thinking.loudest());
@@ -85,7 +92,7 @@ public final class ReplyEndTest {
         for (int tenth = 0; tenth < 120; tenth++) {
             float[] chunk = new float[1600];
             java.util.Arrays.fill(chunk, HUSH);
-            int decided = deaf.hear(chunk, chunk.length);
+            int decided = deaf.hear(chunk, chunk.length, ReplyEnd.PHONE);
             check(decided != ReplyEnd.SILENT, "not given up on while words are coming");
             if (decided == ReplyEnd.UNSURE) { asked++; deaf.answered(true); }
         }

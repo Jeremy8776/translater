@@ -184,12 +184,14 @@ test('a held reply reaches its own handler, never the session, and only from the
     const controller = new ConversationCapture({
         capture: { start: async (seconds, callbacks) => { runs.push(callbacks); return true; }, stop: async () => {} },
         createSession: async () => ({ observe: value => observed.push(value.text), stop() {} }),
-        stopOutput: async () => {}, onListening() {}, onError() {}, onMetrics() {}, onReply: value => replies.push(value.text),
+        stopOutput: async () => {}, onListening() {}, onError() {}, onMetrics() {}, onReply: value => replies.push(value.text), onReplyDraft: text => replies.push(`draft ${text}`),
     });
     await controller.start();
+    runs[0].replyDraft('on our');
     runs[0].reply({ text: 'on our way', spokenFrom: 1, spokenTo: 2 });
     await controller.stop();
+    runs[0].replyDraft('stale');
     runs[0].reply({ text: 'stale', spokenFrom: 3, spokenTo: 4 });
-    assert.deepEqual(replies, ['on our way']);
+    assert.deepEqual(replies, ['draft on our', 'on our way']);
     assert.deepEqual(observed, []);
 });

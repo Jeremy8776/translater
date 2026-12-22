@@ -23,7 +23,7 @@ function draw(state) {
 
 test('the button says the microphone is open, and is filled, only while it is', () => {
     const open = draw({ held: true, tapped: true });
-    assert.match(open.text, /^\(mic\) Microphone open, speak now Each time you pause, it is said in Chinese\. Tap to turn the microphone off\./);
+    assert.match(open.text, /^\(mic\) Microphone open, speak now It is said in Chinese as you go\. Tap to turn the microphone off\./);
     assert.equal(open.filled, true);
     const waiting = draw({ held: true, tapped: true, deaf: true });
     assert.match(waiting.text, /^\(volume-high\) Saying it in Chinese, then you can go on/);

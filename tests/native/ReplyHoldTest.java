@@ -85,6 +85,16 @@ public final class ReplyHoldTest {
         read(open, 8); read(open, 8);
         check(open.finished() != null && !open.busy(), "and it ends once");
 
+        // A finished phrase leaves from the front; everything after it stays, and so do the times.
+        ReplyHold talking = new ReplyHold();
+        talking.hold(true);
+        for (int index = 1; index <= 10; index++) read(talking, index);
+        check(talking.cutAt(0, now) == null && talking.cutAt(READ * 11, now) == null, "only inside what was heard");
+        ReplyHold.Press phrase = talking.cutAt(READ * 4, now);
+        check(phrase.samples.length == READ * 4 && phrase.samples[READ * 4 - 1] == 4, "the phrase");
+        check(phrase.toMs == now - 600 && phrase.fromMs == now - 1000, "when it was said, not when it was cut");
+        check(talking.soFar().length == READ * 6 && talking.soFar()[0] == 5 && talking.busy(), "the rest goes on");
+
         // A forgotten button keeps a minute, and still holds the room back until it is let go.
         button.hold(true);
         for (int index = 0; index < 700; index++) check(read(button, 15), "still theirs");

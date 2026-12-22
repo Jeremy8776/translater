@@ -30,7 +30,7 @@ final class RollingCommit {
     private static final String CLAUSE_MARKS = "，。？！；,.?!;";
     private static final String SENTENCE_MARKS = "。？！.?!";
 
-    private static final class Word {
+    static final class Word {
         String key;
         String text;
         final float start;

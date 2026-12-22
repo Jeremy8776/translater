@@ -25,9 +25,9 @@ export interface RecognitionMetrics {
 /**
  * What native reports about an open reply. tap: the headphones were tapped; finish: they closed their microphone
  * link, which is how a tap arrives while it is open; longest: the native time limit of one held with a
- * finger. A tapped one stays open: speaking: the wearer has begun; spoken: they have paused, so what they said is on its
- * way; quiet: it was not them, or nothing has been said for a while; deaf and hearing: the phone has begun, or stopped,
- * talking over the open microphone, which hears nothing meanwhile. headphones, phone and lost: which microphone hears the reply, and why it is not the headphones.
+ * finger. A tapped one stays open: speaking: the wearer has begun; spoken: they have paused, so the last of what they said
+ * is on its way; quiet: it was not them, or nothing has been said for a while; deaf and hearing: the phone has begun, or stopped,
+ * talking over the phone's own microphone, which hears nothing meanwhile. headphones, phone and lost: which microphone hears the reply, and why it is not the headphones.
  */
 export type ReplyAction = 'tap' | 'finish' | 'speaking' | 'spoken' | 'quiet' | 'deaf' | 'hearing' | 'longest' | 'headphones' | 'phone' | 'lost';
 export interface RecognitionCallbacks {
@@ -39,6 +39,8 @@ export interface RecognitionCallbacks {
     activity?: (speaking: boolean) => void;
     /** The wearer's reply button was let go and its words are ready; see prepareReply. */
     reply?: (value: HeardReply) => void;
+    /** What the wearer said before a pause that may be the end of their reply. */
+    replyDraft?: (text: string) => void;
     replyControl?: (action: ReplyAction) => void;
     end: (error?: string) => void;
     /** Stop was pressed on the listening notification; the owner of the session stops it. */
@@ -121,6 +123,7 @@ export class RecognitionService {
             events.addListener('recognitionMetrics', value => { if (current(value)) callbacks.metrics(value); }),
             events.addListener('recognitionActivity', value => { if (current(value)) callbacks.activity?.(Boolean(value.speaking)); }),
             events.addListener('recognitionReply', value => { if (current(value)) callbacks.reply?.(value); }),
+            events.addListener('recognitionReplyDraft', value => { if (current(value)) callbacks.replyDraft?.(value.text); }),
             events.addListener('recognitionReplyControl', value => { if (current(value)) callbacks.replyControl?.(value.action); }),
             events.addListener('recognitionStopped', value => { if (current(value)) { void this.stop(); callbacks.end(); } }),
             events.addListener('recognitionStopRequested', value => { if (current(value)) callbacks.stopRequested?.(); }),

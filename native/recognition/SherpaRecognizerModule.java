@@ -218,6 +218,7 @@ public final class SherpaRecognizerModule extends ReactContextBaseJavaModule imp
                 testInput != null ? null : ReplyHeadphones.open(context, PhoneMicrophone.source(processing), action -> emitControl(token, id, action)),
                 new ReplyRecognizer.Listener() {
                     @Override public void onReply(String text, long from, long to, float pitchHz, int voicedFrames) { emitReply(token, id, text, from, to, pitchHz, voicedFrames); }
+                    @Override public void onDraft(String text) { emit(token, id, "recognitionReplyDraft", RecognitionEvents.reply(text, 0, 0, 0, 0)); }
                     @Override public void onControl(String action) { emitControl(token, id, action); }
                 });
             short[] input = new short[1600];
@@ -273,7 +274,7 @@ public final class SherpaRecognizerModule extends ReactContextBaseJavaModule imp
                 boolean replying = reply != null && reply.take(ungained, count);
                 if (replying) { java.util.Arrays.fill(ungained, 0f); java.util.Arrays.fill(pcm, 0f); }
                 else level.process(pcm, count);
-                if (tape != null) tape.frame(raw, pcm, microphone == null ? null : microphone.second(), playback.fill(capturedNanos, count), count);
+                if (tape != null) tape.frame(raw, pcm, microphone == null ? null : replying && reply.headphoneAudio() != null ? reply.headphoneAudio() : microphone.second(), playback.fill(capturedNanos, count), count);
                 // A recording is capped at half an hour. An unbounded run used to be cut into ten-minute
                 // native runs, each with its own file, so rolling over keeps a long sitting fully covered.
                 if (tape != null && tape.full()) { closeTape(tape); tape = openTape(recordings, processing); }

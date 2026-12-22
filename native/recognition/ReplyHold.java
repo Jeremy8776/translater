@@ -92,11 +92,17 @@ final class ReplyHold {
      * is down. The new press was not asked for, so it is not announced by began(), and one release still ends it.
      */
     Press cut(int overlap, long nowMs) {
+        return split(length, length - Math.min(overlap, length), nowMs);
+    }
+
+    /** As cut, but at this many samples from the start of the open press: everything after them belongs to the next. */
+    Press cutAt(int at, long nowMs) { return at <= 0 || at > length ? null : split(at, at, nowMs); }
+
+    private Press split(int end, int next, long nowMs) {
         if (!taking || !down) return null;
-        Press press = new Press(Arrays.copyOf(kept, length), nowMs - length * 1000L / RATE, nowMs);
-        int left = Math.min(overlap, length);
-        System.arraycopy(kept, length - left, kept, 0, left);
-        length = left;
+        Press press = new Press(Arrays.copyOf(kept, end), nowMs - length * 1000L / RATE, nowMs - (length - end) * 1000L / RATE);
+        System.arraycopy(kept, next, kept, 0, length - next);
+        length -= next;
         return press;
     }
 

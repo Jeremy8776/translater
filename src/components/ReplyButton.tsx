@@ -27,7 +27,7 @@ export function ReplyButton({ state, language, blocked, onHold }: {
     const heard = phase === 'open' || phase === 'held';
     const color = heard ? theme.colors.onAccent : theme.colors.accent;
     // Said only when there is nothing more pressing to say.
-    const note = state.note || (phase === 'open' || phase === 'waiting' ? `Each time you pause, it is said in ${language}. Tap to turn the microphone off.` : '');
+    const note = state.note || (phase === 'open' || phase === 'waiting' ? `It is said in ${language} as you go. Tap to turn the microphone off.` : '');
     return <View style={styles.root}>
         {/* Press and hold; a screen reader's activate toggles instead, since it cannot hold. */}
         <Pressable accessibilityRole="button" accessibilityLabel={state.tapped ? `${label}. Activate to turn the microphone off` : state.held ? `Microphone open. Activate to say it in ${language}` : label}

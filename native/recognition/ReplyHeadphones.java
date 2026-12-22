@@ -56,7 +56,11 @@ final class ReplyHeadphones implements AutoCloseable {
         return byTap;
     }
 
-    boolean take(float[] chunk, int count) { return microphone.take(chunk, count); }
+    /** Replace this chunk with what their microphone heard, when there is any; begin: it may take over from the phone now. */
+    boolean take(float[] chunk, int count, boolean begin) { return microphone.take(chunk, count, begin); }
+
+    /** Whether their microphone is giving sound. */
+    boolean live() { return microphone.live(); }
 
     void end(Runnable closed) { open = false; controls.replying(false); microphone.end(closed); }
 
