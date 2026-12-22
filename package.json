@@ -46,6 +46,9 @@
     "typescript-eslint": "^8.53.1"
   },
   "overrides": {
+    "glob@^13.0.0": "^14.0.9",
+    "minimatch@^9.0.0": "^11.0.21",
+    "plist": "^5.2.2",
     "postcss": "^8.5.23"
   }
 }
