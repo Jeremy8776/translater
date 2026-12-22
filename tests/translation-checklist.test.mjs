@@ -47,3 +47,20 @@ test('errors are tallied per direction and kind', () => {
     const totals = tally(new Map(), 'ZH>EN', [{ kind: 'number', pass: false }, { kind: 'number', pass: true }]);
     assert.deepEqual(totals.get('ZH>EN|number'), { checks: 2, errors: 1 });
 });
+
+test('a curly apostrophe matches a pattern typed with a straight one', () => {
+    const checks = parseChecklist("script\tline\tkind\tmust\tnot\tnote\nfamily-zh\t1\tnegation\tdon't\t\tdo not");
+    assert.equal(scoreLine('Don’t eat it all.', 'EN', checks.get('family-zh|1'), [], never)[0].pass, true);
+});
+
+test('every check points at a line that exists', () => {
+    const lengths = new Map();
+    for (const key of parseChecklist(readFileSync('config/translation-checklist.tsv', 'utf8')).keys()) {
+        const [script, line] = key.split('|');
+        if (!lengths.has(script)) {
+            const text = readFileSync(`config/test-conversations/${script}.tsv`, 'utf8');
+            lengths.set(script, text.split(/\r?\n/).filter(Boolean).length - 1);
+        }
+        assert.ok(Number(line) >= 1 && Number(line) <= lengths.get(script), key);
+    }
+});

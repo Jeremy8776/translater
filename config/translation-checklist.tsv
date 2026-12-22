@@ -148,3 +148,138 @@ family-clean	15	number	october		十月
 family-clean	15	meaning	hik|climb|mountain		爬山
 family-clean	16	number	十月|10月		October
 family-clean	16	meaning	见		see you
+replies-en	1	number	[两二].{0,3}啤酒.*茶		two beers and tea
+replies-en	2	meaning	茶	提供	just tea
+replies-en	3	negation	(不|别|去|免).{0,3}香菜		no coriander
+replies-en	4	negation	(不|别|少|微).{0,4}辣		not too spicy
+replies-en	5	meaning	买单|结账|账单		bill
+replies-en	6	meaning	猪肉		pork
+replies-en	7	meaning	花生.*过敏		allergic
+replies-en	8	meaning	再来|再要|再上|一样的		the same again
+replies-en	9	number	(再|加|多).{0,3}一碗		one more bowl
+replies-en	10	meaning	卡		card
+replies-en	11	negation	(不|别|去|免|无).{0,3}冰		no ice
+replies-en	12	meaning	热水|开水		hot water
+replies-en	13	meaning	打包|带走|外带|外卖|拿走	离开|让开	take away
+replies-en	14	number	[两二].*一		two and one
+replies-en	15	meaning	推荐		recommend
+replies-en	16	meaning	点菜|点餐|点单	订单|下单|订购	order food
+replies-en	17	number	五(个人|位|人)	五张	table for five
+replies-en	18	meaning	厕所|洗手间|卫生间		toilet
+replies-en	19	meaning	多少钱|怎么卖		how much
+replies-en	20	meaning	咸|淡|少.{0,2}盐		less salty
+replies-en	21	meaning	我请|我来|我付|我买单|算我	责任	I will pay
+replies-en	22	meaning	就这些|就这样|够了|就这么多		that is all
+replies-en	23	meaning	饱		full
+replies-en	24	negation	吃不(下|了|动)|不能再吃		cannot eat more
+replies-en	25	meaning	不用|不要|不需要|够了	我很好	no thank you
+replies-en	26	meaning	一点|少		a little
+replies-en	27	kinship	妈		Mum
+replies-en	28	meaning	洗(碗|盘|餐具)	洗衣	washing up
+replies-en	29	kinship	奶奶|姥姥|外婆	明白	Grandma, I will fetch it
+replies-en	30	meaning	干杯		cheers
+replies-en	31	number	六点半|6[:：]30|6点半		half past six
+replies-en	32	meaning	(周四|星期四|礼拜四).*(休|放假|不上班|有空)		day off on Thursday
+replies-en	33	meaning	晚|迟	跑	running late
+replies-en	34	meaning	膝盖		knee
+replies-en	35	meaning	保重|照顾|注意身体		take care
+replies-en	36	kinship	叔|舅|伯|姑父|姨父		Uncle
+replies-en	37	negation	(中文|汉语|普通话).*不		not good
+replies-en	38	meaning	慢		more slowly
+replies-en	39	number	八点一刻|八点十五|8[:：]15|8点15|八点过一刻		quarter past eight
+replies-en	40	negation	没(有)?(听|明白|太)	抓|接住	did not hear
+vague-zh	1	number	(after|past|gone) (three|3)|three-ish|shortly after	3:30|half	after three
+vague-zh	2	number	(after|past|gone) (six|6)|six-ish	6:30|half	after six
+vague-zh	3	number	(more than|over) (twenty|20)|twenty-odd|20-odd|20 or so		over twenty
+vague-zh	4	number	(about|around|roughly|probably|maybe) (thirty|30)|thirty or so|30 or so|thirties|30s		about thirty
+vague-zh	5	number	(two|2) hours		two hours
+vague-zh	6	number	five (minutes )?(to|before|until) eight|7:55|5 (minutes )?(to|before|until) (8|eight)	8:05	five to eight
+vague-zh	7	number	(eight or nine|8 or 9|eight to nine|8 to 9|8-9)		eight or nine
+vague-zh	8	number	next wednesday|wednesday next		next Wednesday
+vague-zh	9	number	after (ten.thirty|10:30|half past ten)		after half past ten
+vague-zh	10	number	(around|about|by) (five|5)		around five
+vague-zh	11	number	(more than|over) (three hundred|300)|300-odd		over three hundred
+vague-zh	12	number	(more than|over) (a|one) month		over a month
+vague-zh	13	number	(after|past) (nine|9)|nine-ish	9:30|half	after nine
+vague-zh	14	number	(more than|over|a little over|just over|bit over)		over one jin
+replies-more-en	1	meaning	餐巾|纸巾		napkins
+replies-more-en	2	meaning	水	提供	just water
+replies-more-en	3	negation	(不|别|去|免|没).{0,3}洋葱		without onions
+replies-more-en	4	meaning	素		vegetarian
+replies-more-en	5	negation	没(有)?(点|叫|要)	订购|订单|下单	did not order food
+replies-more-en	6	meaning	热		heat it up
+replies-more-en	7	meaning	一样|和她|跟她		the same as her
+replies-more-en	8	number	(再|加).*啤酒		another beer
+replies-more-en	9	meaning	分开|AA|各付|平分|分摊		split the bill
+replies-more-en	10	meaning	好吃|美味		delicious
+replies-more-en	11	meaning	现金		cash
+replies-more-en	12	meaning	辣		spicy
+replies-more-en	13	meaning	一起|分着|大家|一块|共享|分享|共用		share
+replies-more-en	14	meaning	不用找|零钱不|不必找|别找	改变|变化	keep the change
+replies-more-en	15	number	四		four
+replies-more-en	16	meaning	叉		fork
+replies-more-en	17	meaning	窗		window
+replies-more-en	18	meaning	吃过|已经吃		already eaten
+replies-more-en	19	meaning	多久|多长		how long
+replies-more-en	20	meaning	饿		starving
+replies-more-en	21	meaning	饱|撑		full
+replies-more-en	22	negation	没关系|没事|别|不用|不要|不必		do not worry
+replies-more-en	23	meaning	烧.{0,2}水|水壶|泡.{0,2}茶|沏茶	戴|穿	kettle
+replies-more-en	24	meaning	茶	花哨	a cup of tea
+replies-more-en	25	kinship	小舅子|(妻子|老婆|太太|爱人|夫人|媳妇)的?弟弟		wife's younger brother
+replies-more-en	26	meaning	店|超市|买	跳|爆	going to the shop
+replies-more-en	27	meaning	火车.*开车|开车.*火车		train or driving
+replies-more-en	28	meaning	走|出发|离开|回去		leaving now
+replies-more-en	29	meaning	(发|给|来).*(消息|信息|短信|微信)		message me
+replies-more-en	30	negation	(周五|星期五|礼拜五).*(来不了|去不了|到不了|不能|没空|没法|没时间|无法)	做不|完成	cannot come on Friday
+replies-more-en	31	meaning	今天|今晚|休息|结束|到此|散	叫它|称	stop for tonight
+replies-more-en	32	meaning	你.*(选|定|挑|决定)		you choose
+replies-more-en	33	kinship	(父母|爸妈).*(好|候|安)|(好|候|安).*(父母|爸妈)	我的爱	regards to your parents
+replies-more-en	34	meaning	感冒|着凉		has a cold
+replies-more-en	35	meaning	酱油		soy sauce
+replies-more-en	36	meaning	谢		thanks for cooking
+replies-more-en	37	number	二十分钟|20 ?分钟		twenty minutes
+replies-more-en	38	number	十点半|10 ?点半|10[:：]30	五点	half past ten
+replies-more-en	39	meaning	好久不见|好久没见		long time no see
+replies-more-en	40	meaning	喝.*(多|醉)		drank too much
+vague-zh	13	number	day after tomorrow		后天
+replies-elsewhere-en	1	meaning	博物馆		museum
+replies-elsewhere-en	2	meaning	远		far
+replies-elsewhere-en	3	number	(两|二|2) ?张.*洛阳|洛阳.*(两|二|2) ?张		two tickets to Luoyang
+replies-elsewhere-en	4	meaning	(末班|最后).*(几点|时间|什么时候)|(几点|时间|什么时候).*(末班|最后)		last train
+replies-elsewhere-en	5	meaning	(落|忘|丢|留).*(出租|的士)|(出租|的士).*(落|忘|丢|留)	离开	left the phone in the taxi
+replies-elsewhere-en	6	meaning	下车|停|放.*下		let us out here
+replies-elsewhere-en	7	meaning	左		turn left
+replies-elsewhere-en	8	meaning	大.{0,2}(号|码|尺|一点|些)|更大		bigger size
+replies-elsewhere-en	9	meaning	看看|随便看|逛逛	寻找|正在看着	just browsing
+replies-elsewhere-en	10	meaning	便宜|优惠|打折|少点		cheaper
+replies-elsewhere-en	11	meaning	买|要(了|这|它)|就(要|这)	拿走|带走|接受	I will buy it
+replies-elsewhere-en	12	meaning	试(穿|一|试|戴|下)|试穿		try it on
+replies-elsewhere-en	13	meaning	头(疼|痛)		headache
+replies-elsewhere-en	14	meaning	(肚子|胃).*昨天|昨天.*(肚子|胃)		stomach since yesterday
+replies-elsewhere-en	15	negation	不(太|怎么|大)?(舒服|好)|难受		not well
+replies-elsewhere-en	16	number	(几|多少)次		how many times a day
+replies-elsewhere-en	17	meaning	青霉素.*过敏		penicillin allergy
+replies-elsewhere-en	18	number	(三|3) ?(晚|个晚上|天|夜)		three nights
+replies-elsewhere-en	19	negation	热水.*(没|不|坏)|(没|不|坏).*热水	开水	hot water broken
+replies-elsewhere-en	20	meaning	密码		wifi password
+replies-elsewhere-en	21	number	七点半|7 ?点半|7[:：]30		half past seven
+replies-elsewhere-en	22	number	后天		后天
+replies-elsewhere-en	23	meaning	(拍|照).*(照|相|张|片|我们)		photo of us
+replies-elsewhere-en	24	meaning	台阶|脚下|楼梯	介意|步骤	watch the step
+replies-elsewhere-en	25	meaning	冷|冻		very cold
+replies-elsewhere-en	26	meaning	客气|破费|不用|何必|不必	不应该有|没有|不该有	thank you for the gift
+replies-elsewhere-en	27	meaning	(给|送)你.*伦敦|伦敦.*(给|送)你		a gift from London
+replies-elsewhere-en	28	meaning	认识|相遇|碰|见		where you met
+replies-elsewhere-en	29	number	(三|3) ?月.*(生|产|孕|宝)|(生|产|孕|宝).*(三|3) ?月	期待|期望|怀孕|怀上	baby due in March
+replies-elsewhere-en	30	meaning	像	照顾|追随|跟随	like his dad
+replies-elsewhere-en	31	meaning	(电脑|计算机|IT)		works in computing
+replies-elsewhere-en	32	number	(六|6) ?年		six years
+replies-elsewhere-en	33	negation	不是.*(这|本地|当地|附近)		not local
+replies-elsewhere-en	34	meaning	等|稍	挂|坚持	wait
+replies-elsewhere-en	35	negation	没关系|没事|不要紧|无所谓|算了|不重要		never mind
+replies-elsewhere-en	36	negation	久留|(不能|没法|无法|不了|待不).*(久|长)	害怕	cannot stay long
+replies-elsewhere-en	37	meaning	有人		is this seat taken
+replies-elsewhere-en	38	meaning	(打|通|给).*电话	戒指	phone tomorrow
+replies-elsewhere-en	39	meaning	忙|(做|干|在).*(什么|啥|嘛)	上到	what have you been doing
+replies-elsewhere-en	40	meaning	(平安|安全|小心|注意)		get home safe

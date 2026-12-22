@@ -8,6 +8,7 @@
 //
 // Usage (from the app folder):
 //   node scripts/translation-checklist.mjs prepare checklist
+//   node scripts/translation-checklist.mjs prepare everyday replies-en vague-zh   (ordering, replies, vague numbers)
 //   ./scripts/translator-device-bench.ps1 -Conversation checklist -Prepared -Passes 1 -Backends cpu
 //   ./scripts/translator-device-bench.ps1 -Conversation checklist -Prepared -Passes 1 -Backends hexagon -Model ...
 //   node scripts/translation-checklist.mjs score checklist ROWS.tsv [ROWS.tsv ...] [--failures]
@@ -32,10 +33,10 @@ function run(command, args) {
     if (result.status !== 0) throw new Error(`${command} failed: ${result.stderr || result.error}`);
 }
 
-function prepare(name) {
+function prepare(name, scripts) {
     mkdirSync(FOLDER, { recursive: true });
     const lines = ['script\tline\tfrom\tto\ttext'];
-    for (const script of SCRIPTS) {
+    for (const script of scripts) {
         rows(`config/test-conversations/${script}.tsv`).forEach((row, index) => {
             const from = row.voice.startsWith('zh-') ? 'ZH' : 'EN';
             lines.push([script, index + 1, from, from === 'ZH' ? 'EN' : 'ZH', row.text].join('\t'));
@@ -110,6 +111,6 @@ function score(name, files, showFailures) {
 }
 
 const [command, name, ...rest] = process.argv.slice(2);
-if (command === 'prepare' && name) prepare(name);
+if (command === 'prepare' && name) prepare(name, rest.length ? rest : SCRIPTS);
 else if (command === 'score' && name && rest.some(item => !item.startsWith('--'))) score(name, rest.filter(item => !item.startsWith('--')), rest.includes('--failures'));
-else console.log('usage: node scripts/translation-checklist.mjs prepare NAME | score NAME ROWS.tsv [ROWS.tsv ...] [--failures]');
+else console.log('usage: node scripts/translation-checklist.mjs prepare NAME [SCRIPT ...] | score NAME ROWS.tsv [ROWS.tsv ...] [--failures]');

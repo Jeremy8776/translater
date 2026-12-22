@@ -244,8 +244,10 @@ the level gate already showed that a desktop detection win can lose.
 **Disqualified if** the gain is inside run-to-run noise, or it holds utterances open through turn
 gaps as the level gate did.
 
-A second candidate is FireRedVAD from the FireRedASR2S release. It is not verified as available in
-sherpa-onnx, so it is noted here and not planned.
+**Update, 22 December 2026: test FireRedVAD first, not TEN VAD.** FireRedVAD is Apache 2.0 and 2.3 MB, and sherpa-onnx
+merged support on 10 December, after 2.0.4. TEN VAD's licence bars uses that compete with Agora. The download needs a
+yes. Evenly levelled audio, echo removal, added silence and starting the decode early were measured on the same
+recordings and rejected. Record: [`TRANSLATION_TECH_RESEARCH_2026-12.md`](TRANSLATION_TECH_RESEARCH_2026-12.md).
 
 ---
 
@@ -538,6 +540,11 @@ the same weights requantised to Q8_0 make 7, on the NPU and on the CPU alike. Th
 [`FLUID_INTERPRETATION.md`](FLUID_INTERPRETATION.md), "Translation checklist, first run". Step 2 is
 still open.
 
+**Replies measured, 22 December 2026.** The checklist now also covers 120 everyday English replies and 14 vague Chinese
+times and numbers. Three other prompt wordings were tried for English to Chinese; none beat today's on fresh lines, so
+the prompt is unchanged. VoxNexus-MT-0.6B is the next comparator for step 2, for personal use only. Record:
+[`TRANSLATION_TECH_RESEARCH_2026-12.md`](TRANSLATION_TECH_RESEARCH_2026-12.md).
+
 **Gate.** Fewer checklist errors than Hy-MT2 on the same lines, a median time per clause on the S24 no
 worse than today's, and peak memory that still passes Stage 2's endurance run.
 
@@ -620,8 +627,7 @@ describes.
 Things seen and not looked at. None of them is evidence of anything yet.
 
 - `csukuangfj/sherpa-onnx-rumble-2-flash-int8-2026-12-04`: a new model repository that appeared in
-  December 2026. Nobody has read its card or run it. Unknown language coverage, size and licence.
-- FireRedVAD (see 1d): not verified as available in sherpa-onnx.
+  December 2026. Apache 2.0, about 648 MB. Its card gives no language coverage, and nobody has run it.
 - llama.cpp PR #19357 and PR #22836 (see Stage 2): both open on 8 December 2026.
 - Dolphin-CN-Dialect non-streaming `small.cn` (see 1b): untested.
 

@@ -50,9 +50,11 @@ export function inTargetLanguage(text, to) {
  * Returns one result per check: { kind, pass, note }.
  */
 export function scoreLine(translation, to, checks, earlier, repeatsEarlier, source) {
+    // The model writes "Don’t" as often as "Don't"; the patterns are typed with a straight apostrophe.
+    const plain = translation.replace(/’/g, "'");
     const results = (checks ?? []).map(check => ({
         kind: check.kind,
-        pass: check.must.test(translation) && !(check.not && check.not.test(translation)),
+        pass: check.must.test(plain) && !(check.not && check.not.test(plain)),
         note: check.note,
     }));
     results.push({ kind: 'language', pass: inTargetLanguage(translation, to), note: `in ${to}` });

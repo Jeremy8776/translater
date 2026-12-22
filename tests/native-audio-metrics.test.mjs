@@ -26,6 +26,7 @@ for (const [area, name, description] of [
     ['recognition', 'ModelInstaller', 'native model installer resumes, verifies and never exposes a corrupt, partial or cancelled file'],
     ['recognition', 'VerifiedStamp', 'native start skips model hashing only while every checked file is exactly as it was when it passed'],
     ['recognition', 'EnduranceLog', 'native endurance log reports once a minute, keeps the worst values and words lost audio as time behind'],
+    ['translate', 'TranslationPrompt', 'native translation prompt rewrites dialect, labels context as reference only and refuses other pairs'],
 ]) test(description, context => {
     const extension = process.platform === 'win32' ? '.exe' : '';
     const executable = name => process.env.JAVA_HOME ? join(process.env.JAVA_HOME, 'bin', name + extension) : name;
