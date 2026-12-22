@@ -245,8 +245,9 @@ the level gate already showed that a desktop detection win can lose.
 gaps as the level gate did.
 
 **Update, 22 December 2026: test FireRedVAD first, not TEN VAD.** FireRedVAD is Apache 2.0 and 2.3 MB, and sherpa-onnx
-merged support on 10 December, after 2.0.4. TEN VAD's licence bars uses that compete with Agora. The download needs a
-yes. Evenly levelled audio, echo removal, added silence and starting the decode early were measured on the same
+merged support on 10 December, after 2.0.4. TEN VAD's licence bars uses that compete with Agora.
+**Desktop result: passes.** On 11 room recordings text arrives 0.49 s sooner on average, error is 9.5% against 10.5%
+(inside the noise) and clean speech is unchanged. Next: the sherpa-onnx release that carries it, then the phone. Evenly levelled audio, echo removal, added silence and starting the decode early were measured on the same
 recordings and rejected. Record: [`TRANSLATION_TECH_RESEARCH_2026-12.md`](TRANSLATION_TECH_RESEARCH_2026-12.md).
 
 ---

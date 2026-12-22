@@ -15,10 +15,15 @@ silent piece decoded again behind 0.3 s of silence. Each option changes one thin
 - eager-S: start decoding after S seconds of pause and keep the result if the pause reaches 0.5 s; if speech resumes
   the decode is thrown away. Same words are expected, sooner; the cost is the thrown-away decodes, which hold the one
   decoding thread, including those made in talk that runs on to the window's cut.
+- pause-S: Silero with an S second pause instead of 0.5 s.
+- fire-gtcrn / fire-raw: FireRedVAD instead of Silero, on the denoised copy or on the raw audio, with the app's 0.5
+  threshold, 0.25 s of speech and 0.5 s pause. Needs fire-red-vad-probs.py first; its header has the three commands.
 
 Reported per option: error in conversation order over the whole script (score-latency.py's alignment), lines with no
 word matched, and, with every decode charged at desktop time times --phone-factor on one thread, how long after an
-utterance's last speech its text was ready. Recordings stay under .local/, which git ignores.
+utterance's last speech its text was ready. That last speech is the detector's own opinion, so it cannot compare two
+detectors; the last column can. It takes every script character both this option and the first one got right, and says
+how much later (+) or sooner (-) its text was ready, mean and 90th percentile. Recordings stay under .local/, which git ignores.
 """
 import argparse
 import importlib.util
@@ -72,6 +77,31 @@ def speaking(chunks: list[np.ndarray], pause: float) -> list[bool]:
         while not vad.empty():
             vad.pop()
         out.append(vad.is_speech_detected())
+    return out
+
+
+def fire_speaking(probabilities: np.ndarray, lengths: list[int]) -> list[bool]:
+    """sherpa-onnx's FireRedVadModel::IsSpeech over 10 ms frames, read at the end of each chunk the detector was fed."""
+    begun = quiet = 0
+    on, frame, heard, out = False, 0, 0, []
+    for length in lengths:
+        heard += length
+        while frame < len(probabilities) and frame * 160 + 400 <= heard:
+            value, frame = float(probabilities[frame]), frame + 1
+            at = frame * 160
+            if value > 0.5:
+                quiet = 0
+                begun = begun or at
+                on = on or at - begun >= RATE // 4
+            elif not on:
+                begun = 0
+            elif value > 0.35:
+                quiet = 0
+            else:
+                quiet = quiet or at
+                if at - quiet >= PAUSE * RATE:
+                    on, begun, quiet = False, 0, 0
+        out.append(on)
     return out
 
 
@@ -182,11 +212,11 @@ class Decoder:
 
 
 def run(option: str, wav: Path, samples: np.ndarray, chunks, states, decoder: Decoder, factor: float):
-    """Texts in order, seconds from each pause-ended utterance's last speech to its text, decodes, thrown-away decodes."""
+    """Texts in order, when each was ready, seconds from each pause-ended utterance's last speech to its text, decodes, thrown-away decodes."""
     eager = float(option.split("-")[1]) if option.startswith("eager") else 0.0
     early = speaking(chunks, eager) if eager else states
-    free, texts, waits, decodes, wasted = 0.0, [], [], 0, 0
-    kind = "base" if eager else option
+    free, texts, ready, waits, decodes, wasted = 0.0, [], [], [], 0, 0
+    kind = "base" if eager or option.startswith(("fire-", "pause-")) else option
     for start, end, asked, paused in utterances(samples, states):
         result = None
         if eager:
@@ -211,14 +241,19 @@ def run(option: str, wav: Path, samples: np.ndarray, chunks, states, decoder: De
             decodes += 1
             result = (text, free)
         texts.append(result[0])
+        ready.append(result[1])
         if paused:
             waits.append(result[1] - (asked / RATE - PAUSE))
-    return texts, waits, decodes, wasted
+    return texts, ready, waits, decodes, wasted
 
 
 def spread(waits: list[float]) -> str:
     """Median / 90th percentile; a recording the detector heard nothing in has neither."""
     return f"{np.median(waits):.2f} / {np.percentile(waits, 90):.2f}" if waits else "none"
+
+
+def shift(later: list[float]) -> str:
+    return f"{np.mean(later):+.2f} / {np.percentile(later, 90):+.2f}" if later else "none"
 
 
 def main() -> None:
@@ -228,6 +263,8 @@ def main() -> None:
     parser.add_argument("--script", default="family-zh")
     parser.add_argument("--fire-red", type=Path, default=MODELS / "sherpa-onnx-fire-red-asr2-zh_en-int8-2026-02-26")
     parser.add_argument("--phone-factor", type=float, default=2.4)
+    parser.add_argument("--save-detection", type=Path, help="write the audio FireRedVAD needs here, and stop")
+    parser.add_argument("--detection", type=Path, help="where fire-red-vad-probs.py left its probabilities")
     parser.add_argument("--show", action="store_true")
     args = parser.parse_args()
 
@@ -239,27 +276,51 @@ def main() -> None:
     reference = [unit for line in units for unit in line]
     decoder = Decoder(args.fire_red)
     totals = {option: [0, 0, 0, [], 0, 0] for option in args.options.split(",")}
-    print("recording\toption\terror\tlines lost\ttext ready after speech, median / 90th\tdecodes\tthrown away")
+    shifts = {option: [] for option in totals}
+    print("recording\toption\terror\tlines lost\ttext ready after speech, median / 90th\tdecodes\tthrown away\tlater than first option, mean / 90th")
     for wav in args.wavs:
         audio, rate = sf.read(str(wav), dtype="float32", always_2d=True)
         assert rate == RATE, f"{wav} is {rate} Hz"
         samples = np.ascontiguousarray(audio[:, 1 if audio.shape[1] > 1 else 0])
         chunks = denoised(samples)
+        if args.save_detection:
+            args.save_detection.mkdir(parents=True, exist_ok=True)
+            np.savez(args.save_detection / f"{wav.stem}.audio.npz", gtcrn=np.concatenate(chunks), raw=samples)
+            continue
         states = speaking(chunks, PAUSE)
+
+        def heard_by(option: str) -> list[bool]:
+            if option.startswith("pause-"):
+                return speaking(chunks, float(option.split("-")[1]))
+            if not option.startswith("fire-"):
+                return states
+            source = option.split("-")[1]
+            lengths = [len(chunk) for chunk in chunks] if source == "gtcrn" else [len(samples[at:at + CHUNK]) for at in range(0, len(samples), CHUNK)]
+            return fire_speaking(np.load(args.detection / f"{wav.stem}.probs.npz")[source], lengths)
+
+        first = None
         for option, total in totals.items():
-            texts, waits, decodes, wasted = run(option, wav, samples, chunks, states, decoder, args.phone_factor)
+            texts, ready, waits, decodes, wasted = run(option, wav, samples, chunks, heard_by(option), decoder, args.phone_factor)
             heard = scorer.units(" ".join(texts))
+            when = [at for text, at in zip(texts, ready) for _ in scorer.units(text)]
+            assert len(when) == len(heard)
             edits = scorer.distance(reference, heard)
             matched, lost, at = latency.align(reference, heard), 0, 0
+            arrival = [None if m is None else when[m] for m in matched]
+            first = first or arrival
+            later = [b - a for a, b in zip(first, arrival) if a is not None and b is not None]
+            shifts[option] += later
             for line in units:
                 lost += all(m is None for m in matched[at:at + len(line)])
                 at += len(line)
             total[0] += edits; total[1] += len(reference); total[2] += lost; total[3] += waits; total[4] += decodes; total[5] += wasted
-            print(f"{wav.stem}\t{option}\t{100 * edits / len(reference):.1f}%\t{lost}\t{spread(waits)}\t{decodes}\t{wasted}", flush=True)
+            print(f"{wav.stem}\t{option}\t{100 * edits / len(reference):.1f}%\t{lost}\t{spread(waits)}\t{decodes}\t{wasted}\t{shift(later)}", flush=True)
             if args.show:
                 print("  " + " | ".join(texts), flush=True)
+    if args.save_detection:
+        return
     for option, (edits, count, lost, waits, decodes, wasted) in totals.items():
-        print(f"ALL\t{option}\t{100 * edits / count:.1f}%\t{lost}\t{spread(waits)}\t{decodes}\t{wasted}")
+        print(f"ALL\t{option}\t{100 * edits / count:.1f}%\t{lost}\t{spread(waits)}\t{decodes}\t{wasted}\t{shift(shifts[option])}")
 
 
 if __name__ == "__main__":

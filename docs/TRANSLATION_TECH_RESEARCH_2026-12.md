@@ -6,8 +6,8 @@ the phone. "Published" means the authors' own claim. "Measured" means run here.
 ## Result
 
 - **No app change was worth making.** Six ideas that need no download were measured, and none beat the app as it is.
-- **Best next step: FireRedVAD**, a 2.3 MB speech detector. Missed and false speech is still the largest loss in a
-  noisy room, and its licence is plain Apache 2.0.
+- **FireRedVAD is worth putting on the phone**, once sherpa-onnx releases it. On the desktop it brings Listen's text
+  about half a second sooner with no measured loss of accuracy. It is a 2.3 MB speech detector, plain Apache 2.0.
 - **Second: Xing-Audio-DialectASR**, a dialect version of the model Listen already uses.
 
 ## Measured here
@@ -44,6 +44,36 @@ Limits. One 18-line script, synthetic voices. The app scores 10.5% here and 9.3%
 [Fluid interpretation](FLUID_INTERPRETATION.md), "Cutting at a quiet moment". The cause of that gap was not looked
 into, so compare options within a table, not across documents. Left out: `1789554363250` and `1789564409634`, where the
 app heard no words at all, and `1789564208332`, a very noisy run (73% error, no gain from starting early).
+
+### Listen: FireRedVAD instead of Silero
+
+Downloaded with Jeremy's yes on 22 December (`fire_red_vad.onnx`, 2,312,315 bytes, checksum matches the publisher's).
+Same threshold, 0.25 s of speech and 0.5 s pause as the app. `scripts/fire-red-vad-probs.py` runs the model as sherpa's
+own runtime does. The eleven room recordings, plus clean `family-zh`:
+
+| Detector | Room error | Lines lost, of 198 | Text arrives, against the app | Clean error |
+| --- | --- | --- | --- | --- |
+| Silero, 0.5 s pause (the app) | 10.5% | 2 | | 5.1% |
+| **FireRedVAD on the denoised copy** | **9.5%** | 2 | **0.49 s sooner** | **5.1%** |
+| FireRedVAD on the raw audio | 10.1% | 2 | 0.37 s sooner | 5.1% |
+| Silero, 0.35 s pause | 9.8% | 2 | 0.20 s sooner | 6.5% |
+| Silero, 0.2 s pause | 10.1% | 2 | 0.50 s sooner | 10.6% |
+
+- **Sooner: solid.** On all 11 recordings, by 0.33 to 0.65 s (95% interval). It sees the end of speech about 0.3 s
+  earlier for the same pause setting. Some words still arrive later: a tenth of them by 0.5 s or more, pooled over the
+  room, clean and across-the-table audio.
+- **More accurate: not shown.** Five recordings improved, five got worse, one tied. The interval runs from 2.5 points
+  better to 0.4 worse.
+- **A shorter pause on Silero is not a free substitute.** Matching the speed takes 0.2 s, which cuts clean speech into 37
+  pieces instead of 23 and doubles its error.
+- **Very noisy audio is not fixed.** On `1789564208332` error was 75.9% on the denoised copy, 66.2% on raw and 72.7% for
+  the app. That is one recording. Across the table (`family-zh-casual`): 27.3%, 26.9% and 29.6%, but the denoised copy
+  lost one line of 18.
+- Raw audio did about as well as the denoised copy, so the denoiser might not be needed. That would save work on the
+  phone, and is worth measuring there.
+
+Before it ships: a sherpa-onnx release with FireRedVAD, then a room run on the phone. An earlier detection change won on
+the desktop and lost on the phone.
 
 ### Replies: wording the English to Chinese prompt differently
 
@@ -88,11 +118,11 @@ one (怀孕). Both counted the same for every wording.
 
 ## Ranked candidates, all published claims
 
-Each needs a download, so each waits for a yes.
+Each needs a download, so each waits for a yes. FireRedVAD has since been downloaded and measured, above.
 
 | | What | Size and licence | Published | What it would take |
 | --- | --- | --- | --- | --- |
-| 1 | [FireRedVAD](https://huggingface.co/FireRedTeam/FireRedVAD), speech detector | 2.3 MB, Apache 2.0 | F1 97.57 against Silero 95.95; false alarms 2.69% against 9.41% | sherpa-onnx support [merged 10 December](https://github.com/k2-fsa/sherpa-onnx/pull/4467), after the latest release (2.0.4), so the phone waits for the next one. The desktop A/B does not have to |
+| 1 | [FireRedVAD](https://huggingface.co/FireRedTeam/FireRedVAD), speech detector | 2.3 MB, Apache 2.0 | F1 97.57 against Silero 95.95; false alarms 2.69% against 9.41% | sherpa-onnx support [merged 10 December](https://github.com/k2-fsa/sherpa-onnx/pull/4467), after the latest release (2.0.4), so the phone waits for the next one |
 | 2 | [Xing-Audio-DialectASR](https://huggingface.co/XingChen-AGI/Xing-Audio-DialectASR) ([paper](https://arxiv.org/abs/2612.14389)), dialect fine-tune of Listen's model | 4.7 GB, Apache 2.0 | Dialects 24.85% against 25.60%, and 12.52% against 13.68%. No Henan figure | Our own export and int8 version. Same shape as today's model, so similar speed is expected |
 | 3 | [LocalVQE](https://github.com/localai-org/LocalVQE), echo canceller | About 3 MB, Apache 2.0 | Double-talk echo score 4.20 | For Face to face. Test on the saved four-channel recordings first |
 | 4 | [VoxNexus-MT-0.6B](https://huggingface.co/voxnexusai/VoxNexus-MT-0.6B) ([paper](https://arxiv.org/abs/2612.13263)), translator | 0.47 GB int4, 0.8 GB int8. Non-commercial, plus Gemma terms | 78.73 against 77.74 for Hy-MT2 on Chinese; 99 against 13 tokens a second on one CPU thread | It takes one sentence with no earlier lines, and those fix pronouns here. Run it on the checklist first |
