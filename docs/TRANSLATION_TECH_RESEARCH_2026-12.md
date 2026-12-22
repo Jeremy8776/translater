@@ -124,11 +124,10 @@ more of it than the speaker did (`src/services/translationLeak.ts`).
 
 | Saved desktop and phone outputs, 1,248 lines | Before | After |
 | --- | --- | --- |
-| Real leaks caught | 22 | 26 |
+| Real leaks caught | 21 | 25 |
 | Correct lines translated twice for nothing | 12 | 1 |
 
-All 12 were in `near-repeats`, 48 lines written for this (30 English, 18 Chinese). The after figure of 26 excludes the one
-wrong flag. No leak caught before is missed now. A second translation costs about 0.8 s on the phone.
+All 12 were in `near-repeats`, 48 lines written for this (30 English, 18 Chinese). No leak caught before is missed now. A second translation costs about 0.8 s on the phone.
 
 The limits were set with those outputs in view, so the check was then run on 157 saved lines of real room speech. With
 two earlier lines, as the app sends, nothing changed. With one, it caught one more real leak and also flagged one sound
