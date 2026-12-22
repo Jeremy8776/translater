@@ -29,8 +29,9 @@ export async function translateLine(
     const began = now();
     let outcome = await engine.translate({ text: line.original, from: line.from, to: line.to, signal, context });
     const first = now() - began;
-    const previous = earlier.filter(other => other.status === 'complete' && other.to === line.to).map(other => other.translated);
-    if (context.length && !signal.aborted && (runsAway(outcome.text, line.original) || repeatsEarlier(outcome.text, previous, line.original))) {
+    const previous = earlier.filter(other => other.status === 'complete' && other.to === line.to);
+    const repeats = () => repeatsEarlier(outcome.text, previous.map(other => other.translated), line.original, previous.map(other => other.original));
+    if (context.length && !signal.aborted && (runsAway(outcome.text, line.original) || repeats())) {
         // The model rendered its context instead of this line; the line alone is the safer translation.
         const retried = now();
         outcome = await engine.translate({ text: line.original, from: line.from, to: line.to, signal, context: [] });

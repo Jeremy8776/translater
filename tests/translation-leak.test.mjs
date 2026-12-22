@@ -41,3 +41,15 @@ test('a translation many times longer than its source has run on', () => {
     assert.equal(runsAway('我要一杯大拿铁，两个牛角包，还有一瓶水。', 'Can I get a large latte, two croissants, and a bottle of water.'), false);
     assert.equal(runsAway('I want to buy a ticket.', '我要买票'), false);
 });
+
+test('a translation may repeat an earlier line as much as the speaker did', () => {
+    assert.equal(repeatsEarlier('请给我一把叉子好吗？', ['请给我一把刀好吗？'], 'Can I have a fork, please?', ['Can I have a knife, please?']), false);
+    assert.equal(repeatsEarlier('你能把酱油递给我吗？', ['你能把醋递给我吗？'], 'Could you pass me the soy sauce?', ['Could you pass me the vinegar?']), false);
+    assert.equal(repeatsEarlier('He is my second brother.', ['He is my elder brother.'], '他是我二哥。', ['他是我大哥。']), false);
+});
+
+test('a translation that repeats what the speaker did not is a leak', () => {
+    // Desktop, 21/12/2026: a request for water came out as one for napkins, the line before.
+    assert.equal(repeatsEarlier('请给我一些餐巾纸，谢谢。', ['请给我们再一些餐巾纸好吗？'], 'Just water for me, thanks.', ['Could we have some more napkins, please?']), true);
+    assert.equal(repeatsEarlier('He is my elder brother.', ['He is my elder brother.'], '他是我二哥。', ['他是我大哥。']), true, 'a whole copy of a similar line is still a leak');
+});

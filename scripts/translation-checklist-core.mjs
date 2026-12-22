@@ -49,7 +49,7 @@ export function inTargetLanguage(text, to) {
  * the source line as the app gives it.
  * Returns one result per check: { kind, pass, note }.
  */
-export function scoreLine(translation, to, checks, earlier, repeatsEarlier, source) {
+export function scoreLine(translation, to, checks, earlier, repeatsEarlier, source, earlierSources = []) {
     // The model writes "Don’t" as often as "Don't"; the patterns are typed with a straight apostrophe.
     const plain = translation.replace(/’/g, "'");
     const results = (checks ?? []).map(check => ({
@@ -58,7 +58,7 @@ export function scoreLine(translation, to, checks, earlier, repeatsEarlier, sour
         note: check.note,
     }));
     results.push({ kind: 'language', pass: inTargetLanguage(translation, to), note: `in ${to}` });
-    results.push({ kind: 'leak', pass: !repeatsEarlier(translation, earlier.slice(-2), source), note: 'repeats an earlier line' });
+    results.push({ kind: 'leak', pass: !repeatsEarlier(translation, earlier.slice(-2), source, earlierSources.slice(-2)), note: 'repeats an earlier line' });
     return results;
 }
 

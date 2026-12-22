@@ -5,7 +5,11 @@
  * - "中午吃的撒。" as "It's time to eat lunch. Alright, you must be hungry now." after "Then you must be hungry."
  * - "那天我这好就不题，我就接吧。" as "On the afternoon of the 18th at around 3 PM, Gao Hong Station." after
  *   "At around 3 p.m. on the 18th," and "Gao Hong Station."
- * An earlier translation counts when it has at least three units and most of them reappear. Units are words
+ * An earlier translation counts when it has at least three units, half of them reappear, and the speaker did
+ * not repeat themselves nearly as much. People do: "Can I have a fork?" after "Can I have a knife?" is right to
+ * repeat, and judging the translations alone called 12 of 48 such lines leaks, each costing a second translation
+ * (config/test-conversations/near-repeats.tsv). It also let "Just water for me" pass as 请给我一些餐巾纸 after
+ * "Could we have some more napkins?", at 55% against a limit then of 60%. Units are words
  * in English and overlapping character pairs in Chinese: split on spaces, a whole Chinese translation was
  * one "word", so leaks in English-to-Chinese translation could never be caught.
  *
@@ -17,7 +21,9 @@
  * translation of a short line is rare, and one made mostly of the context's words rarer.
  */
 const MIN_WORDS = 3;
-const SHARED = 0.6;
+const SHARED = 0.5;
+/** How much more of an earlier line the translation must repeat than the speaker did. */
+const BEYOND_SPEAKER = 0.4;
 const LONGER = 2;
 const FROM_CONTEXT = 0.5;
 const HAN = /[㐀-䶿一-鿿豈-﫿]/;
@@ -45,15 +51,23 @@ export function runsAway(output: string, source: string): boolean {
     return words(output).length > RUNAWAY * Math.max(2, words(source).length);
 }
 
-export function repeatsEarlier(output: string, earlier: string[], source?: string): boolean {
+/** The share of an earlier line's units that a later line has too. */
+function share(previous: string[], later: Set<string>): number {
+    return previous.length ? previous.filter(word => later.has(word)).length / previous.length : 0;
+}
+
+/** earlierSources are what was said for each earlier translation, in the same order. */
+export function repeatsEarlier(output: string, earlier: string[], source?: string, earlierSources: string[] = []): boolean {
     const heard = new Set(words(output));
     if (source !== undefined && heard.size > LONGER * Math.max(1, words(source).length)) {
         const context = new Set(earlier.flatMap(words));
         if ([...heard].filter(word => context.has(word)).length / heard.size >= FROM_CONTEXT) return true;
     }
-    return earlier.some(previous => {
+    const said = new Set(words(source ?? ''));
+    return earlier.some((previous, index) => {
         const previousWords = words(previous);
         if (previousWords.length < MIN_WORDS) return false;
-        return previousWords.filter(word => heard.has(word)).length / previousWords.length >= SHARED;
+        const repeated = share(previousWords, heard);
+        return repeated >= SHARED && repeated - share(words(earlierSources[index] ?? ''), said) >= BEYOND_SPEAKER;
     });
 }

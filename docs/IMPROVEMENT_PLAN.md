@@ -543,7 +543,8 @@ still open.
 
 **Replies measured, 22 December 2026.** The checklist now also covers 120 everyday English replies and 14 vague Chinese
 times and numbers. Three other prompt wordings were tried for English to Chinese; none beat today's on fresh lines, so
-the prompt is unchanged. VoxNexus-MT-0.6B is the next comparator for step 2, for personal use only. Record:
+the prompt is unchanged. The check for a translation repeating an earlier line now also looks at what was said: more
+real leaks caught, and near-repeated orders are no longer translated twice. VoxNexus-MT-0.6B is the next comparator for step 2, for personal use only. Record:
 [`TRANSLATION_TECH_RESEARCH_2026-12.md`](TRANSLATION_TECH_RESEARCH_2026-12.md).
 
 **Gate.** Fewer checklist errors than Hy-MT2 on the same lines, a median time per clause on the S24 no

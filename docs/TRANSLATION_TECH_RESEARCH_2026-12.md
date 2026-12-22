@@ -5,7 +5,10 @@ the phone. "Published" means the authors' own claim. "Measured" means run here.
 
 ## Result
 
-- **No app change was worth making.** Six ideas that need no download were measured, and none beat the app as it is.
+- **One app change was made:** the check that catches a translation repeating an earlier line. It now catches more real
+  leaks, and no longer translates ordinary near-repeats twice ("Can I have a fork?" after "Can I have a knife?").
+- **Nothing else that needs no download beat the app:** four ways of treating the audio, an earlier decode, other reply
+  prompts, and leaving out the earlier lines.
 - **FireRedVAD is worth putting on the phone**, once sherpa-onnx releases it. On the desktop it brings Listen's text
   about half a second sooner with no measured loss of accuracy. It is a 2.3 MB speech detector, plain Apache 2.0.
 - **Second: Xing-Audio-DialectASR**, a dialect version of the model Listen already uses.
@@ -96,7 +99,7 @@ What the app still gets wrong in replies:
 
 | Said | Chinese spoken | What it means |
 | --- | --- | --- |
-| Just water for me, thanks. | 请给我一些餐巾纸，谢谢。 | Napkins please: the line before leaked in |
+| Just water for me, thanks. | 请给我一些餐巾纸，谢谢。 | Napkins please: the line before leaked in. Now caught, see below |
 | Just tea, please. | 请只提供茶。 | Stiff: "provide only tea" |
 | Keep the change. | 请留着零钱。 | "Hold on to the coins" |
 | It's half ten already. | 已经快十点了 | Nearly ten |
@@ -106,6 +109,32 @@ What the app still gets wrong in replies:
 
 Two checks on the last set were corrected after its first run: one failed a right answer (久留) and one passed a wrong
 one (怀孕). Both counted the same for every wording.
+
+### Replies: leaving out the earlier lines
+
+Each translation is given the two lines before it for reference. Without them, English to Chinese errors rose from 17 to
+25 over the same four sets ("I'll give you a ring" became a finger ring). **Kept.**
+
+### The leak check (built)
+
+When a translation repeats an earlier one, the app takes it as a leak and translates the line again by itself. The check
+compared translations only, so it could not tell a leak from a person asking for two similar things. It now also compares
+what was said, and calls it a leak when the translation repeats at least half of an earlier line and at least 40 points
+more of it than the speaker did (`src/services/translationLeak.ts`).
+
+| Saved desktop and phone outputs, 1,248 lines | Before | After |
+| --- | --- | --- |
+| Real leaks caught | 22 | 26 |
+| Correct lines translated twice for nothing | 12 | 1 |
+
+All 12 were in `near-repeats`, 48 lines written for this (30 English, 18 Chinese). The after figure of 26 excludes the one
+wrong flag. No leak caught before is missed now. A second translation costs about 0.8 s on the phone.
+
+The limits were set with those outputs in view, so the check was then run on 157 saved lines of real room speech. With
+two earlier lines, as the app sends, nothing changed. With one, it caught one more real leak and also flagged one sound
+line, six times over, whose second translation was better ("around 3 p.m." for 三点多 instead of 3:30).
+
+Not measured on the phone. In a run, read `translation repeated its context` in the log.
 
 ### Chinese to English
 

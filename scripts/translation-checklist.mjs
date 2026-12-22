@@ -74,6 +74,7 @@ function score(name, files, showFailures) {
         if (bench.length !== lines.length) throw new Error(`${file}: ${bench.length} rows for ${lines.length} lines`);
         const totals = new Map();
         const earlier = new Map();
+        const said = new Map();
         const times = { ZH: [], EN: [] };
         const failures = [];
         bench.forEach((row, index) => {
@@ -81,10 +82,12 @@ function score(name, files, showFailures) {
             const direction = `${line.from}>${line.to}`;
             const key = `${line.script}|${line.from}`;
             const before = earlier.get(key) ?? [];
-            const results = scoreLine(row.translation, line.to, checks.get(`${line.script}|${line.line}`), before, repeatsEarlier, line.text);
+            const saidBefore = said.get(key) ?? [];
+            const results = scoreLine(row.translation, line.to, checks.get(`${line.script}|${line.line}`), before, repeatsEarlier, line.text, saidBefore);
             tally(totals, direction, results);
             before.push(row.translation);
             earlier.set(key, before);
+            said.set(key, [...saidBefore, line.text]);
             times[line.from].push(row.ms);
             for (const result of results.filter(item => !item.pass)) {
                 failures.push(`${line.script} ${line.line} ${result.kind} (${result.note}): ${row.translation}`);

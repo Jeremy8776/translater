@@ -75,12 +75,14 @@ function score(name, file) {
     }
     const count = Math.floor(outputs.size / 2);
     const final = [];
+    const sources = Array.from({ length: count }, (_, index) => lines[index % lines.length]);
     let retried = 0;
     for (let index = 0; index < count; index++) {
         const withContext = outputs.get(index * 2 + 1);
         const alone = outputs.get(index * 2 + 2);
-        const source = lines[index % lines.length];
-        const repeats = index > 0 && repeatsEarlier(withContext, final.slice(Math.max(0, index - CONTEXT_LINES), index), source);
+        const source = sources[index];
+        const repeats = index > 0 && repeatsEarlier(withContext, final.slice(Math.max(0, index - CONTEXT_LINES), index), source,
+            sources.slice(Math.max(0, index - CONTEXT_LINES), index));
         if (repeats) retried++;
         final.push(repeats ? alone : withContext);
         if (process.argv.includes('--quiet')) continue;
