@@ -9,6 +9,8 @@ import android.os.SystemClock;
  * This only reports. JavaScript owns the reply button's state (src/services/replyControl.ts), so a tap and the button
  * on the screen cannot disagree about whether a reply is open. Actions sent: "tap" (start or finish), "finish"
  * (the headphones closed the link, which can only finish), and the microphone in use: "headphones", "phone" or "lost".
+ *
+ * A reply is known to be a tap's by the tap that came while none was open.
  */
 final class ReplyHeadphones implements AutoCloseable {
     interface Listener { void onControl(String action); }
@@ -16,6 +18,8 @@ final class ReplyHeadphones implements AutoCloseable {
     private final MediaTap taps = new MediaTap();
     private final TapControls controls;
     private final HeadsetMicrophone microphone;
+    private volatile boolean open;
+    private volatile boolean tapped;
 
     /** Null when Android refuses the controls: replies then work from the screen with the phone's microphone. */
     static ReplyHeadphones open(Context context, int roomSource, Listener listener) {
@@ -27,7 +31,10 @@ final class ReplyHeadphones implements AutoCloseable {
     }
 
     private ReplyHeadphones(Context context, int roomSource, Listener listener) {
-        controls = new TapControls(context, taps, () -> listener.onControl("tap"));
+        controls = new TapControls(context, taps, () -> {
+            if (!open) tapped = true;
+            listener.onControl("tap");
+        });
         microphone = new HeadsetMicrophone(context, roomSource, new HeadsetMicrophone.Listener() {
             @Override public void onSource(String source) { listener.onControl(source); }
             @Override public void onClosedByHeadphones() {
@@ -39,11 +46,17 @@ final class ReplyHeadphones implements AutoCloseable {
 
     boolean inUse() { return microphone.active(); }
 
-    void begin() { controls.replying(true); microphone.begin(); }
+    void begin() {
+        open = true;
+        boolean byTap = tapped;
+        tapped = false;
+        controls.replying(true);
+        microphone.begin(byTap);
+    }
 
     boolean take(float[] chunk, int count) { return microphone.take(chunk, count); }
 
-    void end(Runnable closed) { controls.replying(false); microphone.end(closed); }
+    void end(Runnable closed) { open = false; controls.replying(false); microphone.end(closed); }
 
     @Override public void close() { controls.close(); microphone.close(); }
 }

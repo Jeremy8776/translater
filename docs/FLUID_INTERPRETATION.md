@@ -1672,9 +1672,22 @@ pack or an offline voice for the other language, Listen runs as before and the s
 
 ### Replying through the headphones, 22 December 2026
 
-With headphones connected in Listen, a tap starts a reply and the next tap finishes it. Their microphone hears it. The
-room is still heard by the phone's own microphone. The button on the screen works as before and uses the headphone
-microphone too. **Built and unit tested. Nothing here has run on a phone.**
+With headphones connected in Listen, a tap starts a reply and the next tap finishes it. **A tapped reply on Bluetooth
+headphones is heard by the phone's microphone**, for the reasons measured below. The button on the screen, and wired or
+USB headsets, use the headphones' microphone. The room is always heard by the phone's own.
+
+**Measured on the S24 with soundcore P30i, 22/12/2026**, on the first build (`25d1537`), where a tap opened the
+headphones' microphone:
+
+- Both recordings ran together: headphone audio filled 1.4 of 2.9 s up to 55.2 of 58.5 s of a reply.
+- The headphones' microphone was ready 1.2 to 1.7 s after the reply opened (five replies).
+- One button press reached the phone, "play", and opened a reply. Nothing arrived from the headphones while the link was
+  up, so that reply ran to its 58 s limit. Whether they were tapped then is not known.
+- The beep played at 3% of full level, for 0.04 s, and was probably never heard.
+
+Jeremy wants the tap to be instant, both ways. So a tap no longer opens the Bluetooth link: the phone's microphone is
+already recording, music mode stays up and later taps should arrive as buttons. The cost is that the phone must be near
+enough to hear the wearer. The beep is louder, 0.2 s long, and comes at once. **This second build has not run on a phone.**
 
 **What Android does**, read in its documentation, its source (AOSP main) and the S24's own audio policy dump:
 
@@ -1703,7 +1716,7 @@ microphone too. **Built and unit tested. Nothing here has run on a phone.**
   stays open on the phone's microphone and the screen says so.
 - Play, pause, play/pause and the wired button all mean "tap". Next and previous are left alone. A second signal within
   0.7 s is the same tap.
-- One beep in the headphones: they hear you. Two beeps: their microphone did not open and the phone is being used.
+- One beep in the headphones: speak now. Two beeps: their microphone did not open and the phone is being used.
 - Nothing said for 8 s closes a tapped reply. Any reply closes at 58 s. Both limits count audio in native code.
 
 **Limits.**

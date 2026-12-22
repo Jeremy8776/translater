@@ -16,6 +16,9 @@ import java.util.concurrent.Executors;
  * The microphone of the headphones being worn, open only while a reply is spoken. Listen's own capture stays on the
  * phone's microphone throughout and stands in whenever this one has nothing (HeadsetQueue).
  *
+ * A reply opened by a tap uses the phone's microphone instead when the headphones are Bluetooth
+ * (HeadsetMicPolicy.forReply), so what follows about the link applies to the button on the screen.
+ *
  * Bluetooth: the microphone needs a call-type link, and music-quality playback stops while that link is up, so it is
  * opened for each reply and closed straight after. The headphones then believe they are in a call. Android turns a tap
  * into hanging up that call: no media button arrives, the link just closes. So a link that closes while the headphones
@@ -45,6 +48,10 @@ final class HeadsetMicrophone implements AutoCloseable {
     /** Headphones that lose power may close the link first and disconnect a moment later. */
     private static final long GONE_MS = 400;
     private static final long CLOSE_MS = 1000;
+    /** Half a decibel a step below full: 40 played at 3% and went unheard. */
+    private static final int TONE_VOLUME = 80;
+    /** Bluetooth took 0.4 s to start playing on the S24, and releasing a tone sooner cuts it off. */
+    private static final long TONE_KEPT_MS = 1200;
 
     private static final class Reply {
         final int mic;
@@ -69,9 +76,13 @@ final class HeadsetMicrophone implements AutoCloseable {
     /** Whether a reply is using, or trying to use, the headphones. Any thread. */
     boolean active() { return current != null; }
 
-    void begin() {
-        int mic = HeadsetMicPolicy.micFor(outputs());
-        if (mic == HeadsetMicPolicy.NONE) return;
+    void begin(boolean tapped) {
+        int mic = HeadsetMicPolicy.forReply(outputs(), tapped);
+        if (mic == HeadsetMicPolicy.NONE) {
+            // The phone is already recording, so this beep means speak now.
+            if (tapped) worker.execute(() -> tone(AudioManager.STREAM_MUSIC, ToneGenerator.TONE_PROP_PROMPT));
+            return;
+        }
         Reply reply = new Reply(mic);
         current = reply;
         worker.execute(() -> run(reply));
@@ -184,7 +195,7 @@ final class HeadsetMicrophone implements AutoCloseable {
             if (ours) reply.queue.push(block, count);
             if (heard == null && reply.queue.live()) {
                 heard = "link " + linkMs + " ms, first sound " + (SystemClock.elapsedRealtime() - opened) + " ms later";
-                tone(AudioManager.STREAM_VOICE_CALL, ToneGenerator.TONE_PROP_BEEP);
+                tone(AudioManager.STREAM_VOICE_CALL, ToneGenerator.TONE_PROP_PROMPT);
                 listener.onSource("headphones");
             }
         }
@@ -200,14 +211,14 @@ final class HeadsetMicrophone implements AutoCloseable {
         else listener.onSource("lost");
     }
 
-    /** One beep: the headphones hear you. Two: they do not, and the phone does. Never without headphones. */
+    /** One beep: speak now. Two: the headphones' microphone did not open and the phone hears you. Never without headphones. */
     private void tone(int stream, int kind) {
         try {
             if (!HeadsetMicPolicy.worn(outputs())) return;
-            ToneGenerator tone = new ToneGenerator(stream, 40);
+            ToneGenerator tone = new ToneGenerator(stream, TONE_VOLUME);
             tone.startTone(kind, 200);
             // Its own thread, so neither recording nor closing waits for it.
-            new Thread(() -> { SystemClock.sleep(300); tone.release(); }, "TranslaterTone").start();
+            new Thread(() -> { SystemClock.sleep(TONE_KEPT_MS); tone.release(); }, "TranslaterTone").start();
         } catch (RuntimeException ignored) { }
     }
 
