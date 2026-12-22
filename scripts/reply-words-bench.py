@@ -7,6 +7,7 @@ Usage (from the app folder, the venv with sherpa_onnx):
 --open is for a microphone that stays open: it cuts the replies and the family's recorded talk (paths outside recordings-reply)
 at each pause, as the phone would, and counts what would be said aloud with and without the language check
 (ReplyEar.in). It also puts 6 s of family talk, 18 dB lower, in front of each reply, with and without ReplyEnd.own().
+Last, each line as headphones send it (digital silence between words) with 1 s or less kept in front for the check.
 
 Plays each saved reply, then 8 s stretches of the same recordings where nobody replied and the phone was silent,
 through the rule in native/recognition/ReplyEnd.java and ReplyRecognizer.read(), copied here as run(). Each is played
@@ -109,6 +110,27 @@ def open_microphone(paths: list[str]) -> None:
         whole += chinese(both)
         trimmed += chinese(own(both, reply))
     print(f"family talk before the reply: refused {whole} of {len(wearer)} whole, {trimmed} from 1 s before the wearer")
+
+    def gated(line: np.ndarray, lead: float) -> np.ndarray:
+        """The line from `lead` before its first speech, with everything 30 dB below its loudest speech made digital silence."""
+        heard = end_bench.frames(line)
+        spoken = [index for index, (speech, _) in enumerate(heard) if speech]
+        if not spoken:
+            return line[:0]
+        loudest = max(power for speech, power in heard if speech)
+        out = line[:len(heard) * STEP].copy()
+        for index, (_, power) in enumerate(heard):
+            if power < loudest * 1e-3:
+                out[index * STEP:(index + 1) * STEP] = 0
+        return np.concatenate([np.zeros(RATE, np.float32), out])[spoken[0] * STEP + RATE - int(lead * RATE):]
+
+    for lead in (1.0, 0.5, 0.3, 0.1, 0.0):
+        counts = []
+        for group in (wearer, family):
+            made = [part for part in (gated(line, lead) for line in group) if len(part) > RATE // 4 and words(part)]
+            short = [part for part in made if len(words(part)) == 1]
+            counts.append(f"{sum(not chinese(part) for part in made)} of {len(made)} pass, of one word {sum(not chinese(part) for part in short)} of {len(short)}")
+        print(f"as headphones send it, {lead} s in front: wearer {counts[0]}; family {counts[1]}")
 
 
 def main() -> None:

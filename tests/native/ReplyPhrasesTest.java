@@ -47,6 +47,15 @@ public final class ReplyPhrasesTest {
         hear(commas, "If the trains are not busy, we.");
         check(hear(commas, "If the trains are not busy, we can.").text.equals("If the trains are not busy,"), "a long enough clause does not");
 
+        // No mark at all: before a word that joins two clauses, once enough of the second has been said.
+        ReplyPhrases joins = new ReplyPhrases();
+        hear(joins, "you develop a really big shadow and you");
+        check(hear(joins, "you develop a really big shadow and you.") == null, "one word after it may still be a list");
+        ReplyPhrases.Phrase clause = hear(joins, "you develop a really big shadow and you grow it");
+        check(clause != null && clause.text.equals("you develop a really big shadow"), "a clause leaves before the word that joins the next");
+        hear(joins, "bring some bread and some milk");
+        check(hear(joins, "bring some bread and some milk") == null, "too little before it to be worth saying alone");
+
         // Two finished sentences leave together; a restart forgets.
         ReplyPhrases two = new ReplyPhrases();
         hear(two, "Come in. Sit down. We.");

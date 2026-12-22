@@ -15,7 +15,8 @@ decoded afresh. Compared with one decode of the whole line. Three kinds of speec
 "changed" is the word error of the phrases put together against the one decode; "error" is against the known words.
 
 translate: each phrase with the app's prompt and the two before it as context, beside the whole lines, for reading.
-Decoding is taken as instant. Not included: the cut the app makes in a line that has had no mark for 9 s.
+Decoding is taken as instant. --long cuts a line with no mark after that many seconds at its widest gap, as the app does at 9;
+--joins also cuts before a word that begins a new clause ("and", "but") when this many words have followed it.
 Recordings and results stay under .local/; the words are printed only with --show.
 """
 import argparse
@@ -30,6 +31,7 @@ ROOT = Path(__file__).resolve().parents[1]
 FOLDER = ROOT / ".local" / "bench" / "reply-phrases"
 RATE = 16000
 SENTENCE, CLAUSE = ".?!。？！", ",;，；、"
+JOINS = {"and", "but", "because"}
 
 def join(plain: list[str]) -> str:
     return " ".join(plain)
@@ -62,6 +64,24 @@ def words_of(tokens: list[str], stamps: list[float]) -> list[list]:
         else:
             out.append([key, token, stamp])
     return out
+
+
+def same(before: list[list] | None, now: list[list], count: int) -> bool:
+    """ReplyPhrases.settled: the three words before this point were there, at the same moment, in the decode before."""
+    size = min(3, count)
+    return any(abs(before[end - 1][2] - now[count - 1][2]) <= 0.25 and [word[0] for word in before[end - size:end]] == [word[0] for word in now[count - size:count]]
+               for end in range(size, len(before or []) + 1))
+
+
+def unmarked(before: list[list] | None, now: list[list], seconds: float, long: float, joins: int) -> int:
+    """With no mark to go by: before the last clause word with `joins` words after it, or once `long` seconds have passed at the widest gap."""
+    for count in range(len(now) - 1 - joins, 5, -1) if joins else ():
+        if now[count][0] in JOINS and same(before, now, count):
+            return count
+    if not long or seconds < long:
+        return 0
+    places = [count for count in range(6, len(now)) if same(before, now, count)]
+    return max(places, key=lambda count: now[count][2] - now[count - 1][2], default=0)
 
 
 def settled(before: list[list] | None, now: list[list], commas: int, after: int, twice: bool) -> int:
@@ -112,7 +132,7 @@ def cut(args) -> None:
             last = (final + 1) * ends.STEP
         return np.concatenate(keep) if keep else samples[:0]
 
-    def play(samples, step, commas, after, twice, pause):
+    def play(samples, step, commas, after, twice, pause, long, joins):
         """The phrases with when each was sent, when it ended, and the rest at the end."""
         out, start, before, spans = [], 0, None, ends.truth(samples)
         gaps = [((left[1] + 1) * ends.STEP, right[0] * ends.STEP) for left, right in zip(spans, spans[1:]) if (right[0] - left[1] - 1) * ends.STEP >= 0.3 * RATE]
@@ -132,7 +152,7 @@ def cut(args) -> None:
                 continue
             result = decode(samples[start:end])
             now = words_of(result.tokens, result.timestamps)
-            count = settled(before, now, commas, after, twice)
+            count = settled(before, now, commas, after, twice) or unmarked(before, now, (end - start) / RATE, long, joins)
             before = now
             if count:
                 text = "".join(word[1] for word in now[:count]).replace("▁", " ").strip()
@@ -190,12 +210,12 @@ def cut(args) -> None:
               + (f", one decode error {100 * sum(error(plain(text), plain(heard)) for (_, text), heard in zip(group, whole)) / sum(len(plain(text)) for _, text in group):.1f}%" if group[0][1] else ""))
         for step in args.steps:
             for commas in args.commas:
-                for twice, pause in [(twice, pause) for twice in args.twice for pause in args.pause]:
+                for twice, pause, long, joins in [(twice, pause, long, joins) for twice in args.twice for pause in args.pause for long in args.long for joins in args.joins]:
                     changed = wrong = total = known = split = 0
                     waits, firsts, longest = [], [], []
                     rows = []
                     for (samples, text), heard in zip(group, whole):
-                        phrases = play(samples, step, commas, args.after, twice, pause)
+                        phrases = play(samples, step, commas, args.after, twice, pause, long, joins)
                         together = plain(join([phrase for phrase, _, _ in phrases]))
                         changed += error(plain(heard), together)
                         total += len(plain(heard))
@@ -209,8 +229,8 @@ def cut(args) -> None:
                         if phrases:
                             firsts.append(len(samples) / RATE + 0.6 - phrases[0][1])
                         rows.append({"whole": heard, "phrases": [phrase for phrase, _, _ in phrases], "said": text})
-                    saved[f"{kind} step {step} commas {commas} {'twice' if twice else 'once'} pause {pause}"] = rows
-                    print(f"  step {step} commas {commas:2} {'twice' if twice else 'once'} pause {pause}: split {split}, phrases {sum(len(row['phrases']) for row in rows)}, changed {100 * changed / max(total, 1):.1f}%"
+                    saved[f"{kind} step {step} commas {commas} {'twice' if twice else 'once'} pause {pause} long {long} joins {joins}"] = rows
+                    print(f"  step {step} commas {commas:2} {'twice' if twice else 'once'} pause {pause} long {long} joins {joins}: split {split}, phrases {sum(len(row['phrases']) for row in rows)}, changed {100 * changed / max(total, 1):.1f}%"
                           + (f", error {100 * wrong / known:.1f}%" if known else "")
                           + (f", sent {np.median(waits):.1f} / {np.percentile(waits, 90):.1f} s after its last word" if waits else "")
                           + f", longest from start to sent {max(longest):.1f} s, first phrase {np.median(firsts):.1f} s earlier than the pause")
@@ -257,6 +277,8 @@ def main() -> None:
     cutting.add_argument("--after", type=int, default=1, help="words that must have followed the mark")
     cutting.add_argument("--twice", type=lambda value: [item == "yes" for item in value.split(",")], default=[False], help="yes: the mark itself must have been there twice")
     cutting.add_argument("--pause", type=lambda value: [int(item) for item in value.split(",")], default=[0], help="fewest words that may leave at a pause of 0.3 s when he goes on; 0: never")
+    cutting.add_argument("--long", type=lambda value: [float(item) for item in value.split(",")], default=[9.0], help="seconds with no mark before a cut at the widest gap; 0: never")
+    cutting.add_argument("--joins", type=lambda value: [int(item) for item in value.split(",")], default=[0], help="words that must follow a clause word (JOINS) for a cut before it; 0: never")
     saying = commands.add_parser("translate")
     saying.add_argument("name")
     saying.add_argument("--only", default="")

@@ -1673,7 +1673,7 @@ pack or an offline voice for the other language, Listen runs as before and the s
 ### Replying through the headphones, 22 December 2026
 
 With headphones connected in Listen, a tap opens the microphone for replies. Since the sixth build it stays open until the
-next tap; builds three to five closed it at the first pause. In the seventh build, not yet tried on a phone, a tapped
+next tap; builds three to five closed it at the first pause. Since the seventh build a tapped
 reply on Bluetooth headphones starts on the phone's microphone and moves to theirs when the call link is up, finished phrases leave while the
 wearer is still talking, and the phone says them meanwhile ("The phone talks along", below). Builds two to six kept a tapped reply on the phone's
 microphone, for the reasons measured here. The room is always heard by the phone's own.
@@ -1830,7 +1830,7 @@ frames are laid down with gaps and overlaps of about 10 samples, which spoils a 
 The headphones' microphone is the other way to hear him, being at his ear and not beside the speaker. Its level against the phone's
 voice is not measured. It needs the call link, and whether a tap arrives while that is up is still not known.
 
-**The phone talks along, seventh build, not yet tried on a phone.** Built from Jeremy's "it should start translating as i
+**The phone talks along, seventh build, measured below.** Built from Jeremy's "it should start translating as i
 speak":
 
 - A tap beeps at once and the phone's microphone hears the first words. The call link is opened 0.7 s later, so that it
@@ -1874,7 +1874,54 @@ fragments, and the errors came from recognition. One misheard word ("touch" for 
 rude line. The 6-word setting makes fewer, longer phrases; its translations were not read separately. Not in the bench: a line
 with no mark for 9 s is cut at its widest gap between words.
 
-Two things only the phone can answer, and what is logged for them:
+**The seventh build on the S24, 22/12/2026 15:14 to 15:16**, soundcore P30i, two openings of the microphone, six
+lines said in Chinese:
+
+| Question | Answer |
+| --- | --- |
+| His level against the phone's Chinese, in the headphones' microphone | He is about 30 dB above it: median -25 dBFS, the phone alone -52 to -66. 10 dB was needed, so phrases stay |
+| Where replies play while the link is up | The phone's speaker, all six, on the media volume (step 6 of its scale) |
+| Memory | 2.98 GB, against 2.88 GB for the sixth build |
+| Link up / first sound | 1.2 and 0.9 s / 0.1 s later. The headphones were in use 2.5 and 1.9 s after the tap |
+| From a line being ended (0.6 s of quiet) to its Chinese being ready to play | 0.3 to 1.9 s, longest for the longest line. One then waited 0.9 s for the line before it |
+| Translation ready from the 0.3 s pause | all six |
+| Phrases sent while still talking | none |
+| What a tap does while the link is up | Still not known. Both times the microphone was closed by the button on the screen, and no hang-up reached Android |
+
+Four faults, and what the eighth build does (**not yet tried on a phone**):
+
+- **After a reply the room was heard 28 dB quieter, until Listen was started again.** The room's noise went from -55 to -83
+  dBFS after the first link, and stayed there. The recordings of 22/12/2026 show the same after every link of the first build and never
+  in builds two to six, which opened none. The phone's log names it: Listen's recording starts on the audio path `vr-main-mic`,
+  and when the link closes Android puts it back on `rec-main-mic`. The family is then hardly heard. The recording is now opened
+  again 0.5 s after each link closes, and the room's gain starts afresh. To check: the noise in `TranslaterAudio`
+  lines before and after a reply, and `Room microphone reopened after the headphones'`.
+- **The reply went deaf as the phone began to speak.** These headphones send digital silence while their wearer says nothing, up to
+  4.3 s here. After 2 s that was taken for a dead microphone, so the button showed "waiting". It now takes 20 s.
+- **His longest line was not split.** 90 characters in 6 s with no mark after the second word, so its Chinese began 9 s after his first
+  word. A line may now also leave before "and", "but" or "because", with 6 words before it and two after. On this line that is
+  about 2.5 s sooner. The other lines were single sentences with a pause after each, which leave at the pause as before.
+- **One of three Chinese lines was answered.** They were as loud as he is; who said them is not known. "你好" was read as "Yeah" and said
+  aloud, the other two were refused. So was the phone's own Chinese, when the recogniser caught it. This is not fixed. The language check is unsure of single words: 2 to 3 of 13 one-word family lines pass when silence is digital, against none
+  before. Asking twice, with and without the silence in front, saved one more line and cost 1 to 3 of 25 of his own words, so it
+  was not done.
+
+**Both recordings are the headphones' microphone while the link is up.** The "phone's" channel matched theirs
+(correlation 0.92 to 0.98, 0.11 s earlier), with the same digital silence. So the phone's microphone cannot stand in for theirs on the
+S24, the room is not heard at all meanwhile, and both halves of `reply levels` describe the headphones.
+
+`scripts/reply-phrase-bench.py cut`, commas at 6 words, with this recording added:
+
+| Lines with no mark | His run-on lines, changed | Longest from first word to sent | Synthetic, error |
+| --- | --- | --- | --- |
+| Cut after 9 s (seventh build) | 12.0% | 8.2 s | 15.8% |
+| **Also before "and", "but", "because"** | 12.7% | 7.4 s | 15.8% |
+| Cut after 6 s | 16.9% | 6.6 s | 15.8% |
+| Cut after 4.5 s | 18.3% | 6.3 s | 15.8% |
+
+Only one of his real lines and one run-on line were split by the new rule, so this is thin evidence.
+
+What was logged for the two questions the phone had to answer:
 
 - **His level against the phone's in the headphones' microphone.** `reply levels` at close gives dBFS at 10, 50 and 90% of the
   reads, for each microphone, for him, for the phone talking and for nobody. He needs to be about 10 dB above. While the phone talks he may be talking
@@ -1897,7 +1944,7 @@ recorded, so a second cause is not ruled out. It now reads "Microphone open, spe
 | Bluetooth microphone | Needs a call-type link, opened with `setCommunicationDevice`. It is up some time after the call returns | Documentation, source |
 | Translations while that link is up | Music-quality playback is suspended until the link closes | Source |
 | Both microphones at once | The S24 lists one ordinary recording and one call-type recording open together. Two ordinary ones would take turns | S24 policy dump |
-| Will the S24 really run both | Unknown. The dump gives the limits, not how the hardware behaves | Not tested |
+| Will the S24 really run both | It runs both, but while the link is up both are the headphones' microphone | Measured, seventh build |
 | Call-type recording outside a call | Silent on the S24, so the phone is put in communication mode for the reply | [Device ceiling](DEVICE_CEILING.md) |
 | Wired and USB headsets | No link and no playback suspension | Source |
 | Who gets a tap | The app with a media session that played audio last, whatever the screen is doing | Documentation, source |

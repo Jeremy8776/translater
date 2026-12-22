@@ -7,6 +7,8 @@ import android.media.AudioManager;
 import android.media.AudioRecord;
 import android.media.MediaRecorder;
 import android.media.MicrophoneInfo;
+import android.media.audiofx.AcousticEchoCanceler;
+import android.os.SystemClock;
 import android.util.Pair;
 
 /**
@@ -20,6 +22,10 @@ import android.util.Pair;
  *
  * Invariants: Bluetooth stays an output peripheral, so capture is pinned to TYPE_BUILTIN_MIC; read()
  * returns frames, not samples, so positions and timestamps stay in frames for both layouts.
+ *
+ * A headphone call link takes this recording over on the S24 (22/12/2026): while it is up both recordings are the
+ * headphones' microphone, and afterwards Android puts the phone's back on another path ("rec-main-mic" for
+ * "vr-main-mic"), 28 dB quieter, until the recording is opened again. So the capture loop calls reopen() after each link.
  */
 final class PhoneMicrophone {
     static final int RATE = 16000;
@@ -28,6 +34,8 @@ final class PhoneMicrophone {
     final int channels;
     private short[] interleaved = new short[0];
     private float[] second;
+    /** The platform's own, for the "echo" setting; null otherwise. */
+    private AcousticEchoCanceler canceller;
     /** Frames read so far, the position AudioRecord's timestamps count in. */
     private long frames;
 
@@ -45,8 +53,38 @@ final class PhoneMicrophone {
         return MediaRecorder.AudioSource.VOICE_RECOGNITION;
     }
 
-    /** Open and start the built-in microphone; throws when the phone refuses the source or layout. */
-    static PhoneMicrophone open(Context context, int source, boolean stereo) {
+    /** Open the built-in microphone for this setting; throws when the phone refuses the source or layout. */
+    static PhoneMicrophone open(Context context, String processing) {
+        PhoneMicrophone microphone = open(context, source(processing), processing.endsWith("stereo"));
+        // The phone's own spoken translations masked and re-entered recognition at 50 cm;
+        // the platform canceller uses the device playback reference where the vendor supports it.
+        if ("echo".equals(processing) && AcousticEchoCanceler.isAvailable()) {
+            microphone.canceller = AcousticEchoCanceler.create(microphone.audio.getAudioSessionId());
+            if (microphone.canceller != null) microphone.canceller.setEnabled(true);
+        }
+        return microphone;
+    }
+
+    /** Close this one and open it afresh, trying again for a moment: Listen must outlive a phone still changing routes. */
+    PhoneMicrophone reopen(Context context, String processing) {
+        close();
+        for (int left = 3; ; left--) {
+            try { return open(context, processing); }
+            catch (RuntimeException error) { if (left == 0) throw error; }
+            SystemClock.sleep(100);
+        }
+    }
+
+    boolean echoCancelled() { return canceller != null && canceller.getEnabled(); }
+
+    /** Safe to call twice. */
+    void close() {
+        if (canceller != null) canceller.release();
+        canceller = null;
+        audio.release();
+    }
+
+    private static PhoneMicrophone open(Context context, int source, boolean stereo) {
         int mask = stereo ? AudioFormat.CHANNEL_IN_STEREO : AudioFormat.CHANNEL_IN_MONO;
         int minimum = AudioRecord.getMinBufferSize(RATE, mask, AudioFormat.ENCODING_PCM_16BIT);
         if (minimum <= 0) throw new IllegalStateException();

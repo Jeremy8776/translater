@@ -62,6 +62,8 @@ final class ReplyHeadphones implements AutoCloseable {
     /** Whether their microphone is giving sound. */
     boolean live() { return microphone.live(); }
 
+    boolean linkClosed() { return microphone.linkClosed(); }
+
     void end(Runnable closed) { open = false; controls.replying(false); microphone.end(closed); }
 
     @Override public void close() { controls.close(); microphone.close(); }

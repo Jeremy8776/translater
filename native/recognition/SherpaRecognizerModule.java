@@ -133,7 +133,6 @@ public final class SherpaRecognizerModule extends ReactContextBaseJavaModule imp
         WavSource testInput = null;
         RollingRecognizer sentences = null;
         final java.util.concurrent.atomic.AtomicInteger sentenceCount = new java.util.concurrent.atomic.AtomicInteger();
-        android.media.audiofx.AcousticEchoCanceler canceller = null;
         EchoCanceller ownVoice = null;
         ReplyRecognizer reply = null;
         final EnduranceLog stamina = new EnduranceLog();
@@ -197,15 +196,8 @@ public final class SherpaRecognizerModule extends ReactContextBaseJavaModule imp
                     // Developer test input: a pushed WAV replaces the microphone, paced in real time.
                     testInput = WavSource.open(new File(context.getExternalFilesDir("test-input"), "input.wav"));
                 } else {
-                    microphone = PhoneMicrophone.open(context, PhoneMicrophone.source(processing), processing.endsWith("stereo"));
-                    capture = microphone.audio;
-                    recorder = capture;
-                    // The phone's own spoken translations masked and re-entered recognition at 50 cm;
-                    // the platform canceller uses the device playback reference where the vendor supports it.
-                    if ("echo".equals(processing) && android.media.audiofx.AcousticEchoCanceler.isAvailable()) {
-                        canceller = android.media.audiofx.AcousticEchoCanceler.create(capture.getAudioSessionId());
-                        if (canceller != null) canceller.setEnabled(true);
-                    }
+                    microphone = PhoneMicrophone.open(context, processing);
+                    recorder = capture = microphone.audio;
                     // Our own reference-based canceller runs for every microphone setting.
                     ownVoice = EchoCanceller.start(16000);
                 }
@@ -249,15 +241,18 @@ public final class SherpaRecognizerModule extends ReactContextBaseJavaModule imp
                     if (count <= 0) { java.util.Arrays.fill(input, (short) 0); count = input.length; }
                 } else count = microphone.read(input);
                 if (token != generation) break;
-                if (count <= 0 && reply != null && microphone != null && reopened++ < 5) {
-                    // Opening or losing a headphone microphone can end this recording; Listen must outlive it.
-                    android.util.Log.w("TranslaterAudio", "Room microphone ended, reopening");
+                boolean unlinked = reply != null && microphone != null && reply.linkClosed();
+                if (unlinked || (count <= 0 && reply != null && microphone != null && reopened++ < 5)) {
+                    // Opening or losing a headphone microphone can end this recording; Listen must outlive it. Closing
+                    // one leaves this recording far quieter (PhoneMicrophone).
+                    android.util.Log.w("TranslaterAudio", unlinked ? "Room microphone reopened after the headphones'" : "Room microphone ended, reopening");
                     synchronized (this) {
                         if (token != generation) break;
-                        capture.release();
-                        microphone = PhoneMicrophone.open(context, PhoneMicrophone.source(processing), processing.endsWith("stereo"));
+                        microphone = microphone.reopen(context, processing);
                         recorder = capture = microphone.audio;
                     }
+                    // The quiet spell would hold the noise floor down for a minute, and the room's noise would pass for speech.
+                    level = new InputGain();
                     continue;
                 }
                 if (count <= 0) throw new IllegalStateException("CAPTURE_READ");
@@ -335,7 +330,7 @@ public final class SherpaRecognizerModule extends ReactContextBaseJavaModule imp
                         "source " + processing + ", input %.0f dBFS, gain +%.0f dB, noise %.0f dBFS, partials %d, finals %d",
                         InputGain.decibels((float) (levelSum / Math.max(levelFrames, 1))),
                         InputGain.decibels(level.gain()), InputGain.decibels(level.noiseFloor()), partials, finals);
-                    if ("echo".equals(processing)) summary += ", echo canceller " + (canceller != null && canceller.getEnabled() ? "on" : "unavailable");
+                    if ("echo".equals(processing)) summary += ", echo canceller " + (microphone != null && microphone.echoCancelled() ? "on" : "unavailable");
                     if (sentences != null) summary += ", sentences " + sentenceCount.get();
                     if (ownVoice != null) summary += String.format(java.util.Locale.ROOT, ", own voice removed %.0f dB, reference dropped %d", ownVoice.erleDb(), ownVoice.droppedReference());
                     android.util.Log.i("TranslaterAudio", summary + (tape != null ? ", recording" : ""));
@@ -369,7 +364,7 @@ public final class SherpaRecognizerModule extends ReactContextBaseJavaModule imp
             synchronized (this) {
                 if (capture != null) {
                     try { capture.stop(); } catch (Exception ignored) { }
-                    capture.release();
+                    microphone.close();
                     if (recorder == capture) recorder = null;
                 }
                 if (serviceToken == token) { serviceToken = -1; ListeningService.end(context); }
@@ -383,7 +378,6 @@ public final class SherpaRecognizerModule extends ReactContextBaseJavaModule imp
             if (ended != null) { android.util.Log.i("TranslaterTiming", ended); if (tape != null) tape.event("endurance", ended); }
             if (tape != null) { if (playback != null) tape.event("reference", "late frames " + playback.late()); closeTape(tape); }
             ReferenceTrack.clearActive(playback);
-            if (canceller != null) canceller.release();
             if (ownVoice != null) ownVoice.close();
             if (testInput != null) try { testInput.close(); } catch (java.io.IOException ignored) { }
             // Startup failure belongs to the promise; an end event could otherwise hide it.

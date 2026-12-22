@@ -165,6 +165,9 @@ final class ReplyRecognizer implements AutoCloseable {
         return theirs;
     }
 
+    /** Capture thread: whether a call link has closed since this last said so, which leaves the phone's microphone quiet. */
+    boolean linkClosed() { return headphones != null && headphones.linkClosed(); }
+
     /** Capture thread: what the headphones' microphone gave for the last chunk, for the recording; null when nothing. */
     float[] headphoneAudio() { return worn; }
 

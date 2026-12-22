@@ -13,8 +13,9 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * The microphone of the headphones being worn, open only while a reply is spoken. Listen's own capture stays on the
- * phone's microphone throughout and stands in whenever this one has nothing (HeadsetQueue).
+ * The microphone of the headphones being worn, open only while a reply is spoken. Listen's own capture goes on
+ * throughout and stands in whenever this one has nothing (HeadsetQueue). On the S24 it too becomes the headphones'
+ * microphone while the link is up, 0.11 s earlier, and has to be reopened afterwards (linkClosed, PhoneMicrophone).
  *
  * A tapped reply over Bluetooth starts on the phone's microphone, because the link takes 1.2 to 1.7 s, and beeps at once.
  * The link would cut that beep off, so it is opened after it. Then the wearer is heard over the phone's own voice, which
@@ -49,6 +50,8 @@ final class HeadsetMicrophone implements AutoCloseable {
     /** Headphones that lose power may close the link first and disconnect a moment later. */
     private static final long GONE_MS = 400;
     private static final long CLOSE_MS = 1000;
+    /** From leaving communication mode until the phone's routes have settled: 0.2 s on the S24. */
+    private static final long SETTLED_MS = 500;
     /** Half a decibel a step below full: 40 played at 3% and went unheard. */
     private static final int TONE_VOLUME = 80;
     /** Bluetooth took 0.4 s to start playing on the S24, and releasing a tone sooner cuts it off. */
@@ -71,6 +74,8 @@ final class HeadsetMicrophone implements AutoCloseable {
     private final Listener listener;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private volatile Reply current;
+    /** When the last link closed, until linkClosed() has said so; 0 for none. */
+    private volatile long unlinked;
 
     HeadsetMicrophone(Context context, int roomSource, Listener listener) {
         manager = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
@@ -102,6 +107,15 @@ final class HeadsetMicrophone implements AutoCloseable {
     boolean live() {
         Reply reply = current;
         return reply != null && reply.queue.live();
+    }
+
+    /** Whether a link has closed, and its routes settled, since this last said so. Capture thread. */
+    boolean linkClosed() {
+        long at = unlinked;
+        // With the next link already carrying sound, its own end will say so.
+        if (at == 0 || live() || SystemClock.elapsedRealtime() - at < SETTLED_MS) return false;
+        unlinked = 0;
+        return true;
     }
 
     /** closed runs once playback can use the headphones again, at once when they were not used. */
@@ -245,6 +259,7 @@ final class HeadsetMicrophone implements AutoCloseable {
         } catch (RuntimeException error) {
             android.util.Log.w(LOG, "reply headphone link did not close cleanly: " + error.getClass().getSimpleName());
         } finally { manager.setMode(AudioManager.MODE_NORMAL); }
+        unlinked = SystemClock.elapsedRealtime();
         listener.onReleased();
     }
 

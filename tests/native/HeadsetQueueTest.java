@@ -43,10 +43,11 @@ public final class HeadsetQueueTest {
         check(queue.used() == READ * 3L, "counted");
 
         // A headset that gates noise sends zeros between words; those belong to the reply.
-        push(queue, 30, 0);
-        check(queue.live(), "a pause is not a dead microphone");
-        push(queue, 71, 0);
-        check(!queue.live() && read(queue) == 0.5f, "two seconds of nothing is");
+        // The soundcore P30i sent 4.3 s of them while its wearer listened to the phone (22/12/2026).
+        push(queue, 215, 0);
+        check(queue.live() && read(queue) == headset && read(queue) == 0f, "a silent wearer is not a dead microphone");
+        push(queue, 800, 0);
+        check(!queue.live() && read(queue) == 0.5f, "twenty seconds of nothing is");
         push(queue, 10, 1000);
         check(queue.live() && read(queue) == headset, "sound brings it back, without the stale silence");
 

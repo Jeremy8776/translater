@@ -15,6 +15,11 @@ import java.util.List;
  * against 15.8% decoded whole, and its first phrase left 5.8 s before the pause that used to send it. A comma needs
  * COMMA words before it, or half sentences leave on their own. A line with no mark for LONG is cut between two words.
  *
+ * Real speech has fewer marks than that: his longest line on the S24 had none in its last 5 s. So a line may also leave before a
+ * word that joins two clauses, with COMMA words before it and JOINED after. 12.7% changed words against 12.0% without it
+ * on his replies run together, no more errors on the synthetic lines.
+ * shortcut: the joining words are English only; other languages wait for a mark, add theirs when someone replies in one.
+ *
  * Invariants: a phrase never holds the last word heard; at is inside the audio given. One thread. Pure Java so it runs
  * on the host.
  */
@@ -25,6 +30,9 @@ final class ReplyPhrases {
     static final int LEAST = ReplyHold.RATE;
     static final int COMMA = 6;
     private static final int STOP = 2;
+    private static final java.util.Set<String> JOINS = new java.util.HashSet<>(java.util.Arrays.asList("and", "but", "because"));
+    /** The joining word and two more, so that "salt and pepper" at the end of a line stays whole. */
+    private static final int JOINED = 3;
     private static final int SAME = 3;
     private static final float MOVED = 0.25f;
     static final float LONG = 9f;
@@ -50,6 +58,7 @@ final class ReplyPhrases {
         before = now;
         if (now == null || last == null) return null;
         int count = marked(last, now);
+        if (count == 0) count = joined(last, now);
         if (count == 0 && samples.length >= LONG * ReplyHold.RATE) count = widest(last, now);
         if (count == 0) return null;
         StringBuilder text = new StringBuilder();
@@ -70,7 +79,14 @@ final class ReplyPhrases {
         return 0;
     }
 
-    /** With no mark to go by: before the longest wait for a word, leaving COMMA words on this side of it. */
+    /** With no mark to go by: before the last word that joins a clause to this one. */
+    private static int joined(List<RollingCommit.Word> last, List<RollingCommit.Word> now) {
+        for (int count = now.size() - JOINED; count >= COMMA; count--)
+            if (JOINS.contains(now.get(count).key) && settled(last, now, count)) return count;
+        return 0;
+    }
+
+    /** Still nothing: before the longest wait for a word, leaving COMMA words on this side of it. */
     private static int widest(List<RollingCommit.Word> last, List<RollingCommit.Word> now) {
         int best = 0;
         float longest = 0;

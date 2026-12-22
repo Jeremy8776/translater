@@ -9,7 +9,8 @@ package com.translater.recognition;
  *
  * A Bluetooth recording returns digital silence until its link carries sound, and for good if the phone mutes it.
  * Audio counts only from the first real sample, and stops counting after QUIET of nothing. A shorter run of zeros is a
- * headset that gates noise between words.
+ * headset that gates noise while its wearer is silent. The soundcore P30i did so for up to 4.3 s in the first test
+ * (22/12/2026), and at 2 s was taken for dead: the reply went deaf just as the phone began to speak.
  *
  * Headphone audio arrives later than the phone's, so changing over in the middle of a word would repeat part of it. The
  * caller says when it may begin; until then only the newest is kept. push() and take() run on different threads. Pure Java so it runs on the host.
@@ -17,7 +18,7 @@ package com.translater.recognition;
 final class HeadsetQueue {
     /** Kept back when starting, so an uneven link does not switch microphones on every late block. */
     static final int RESERVE = ReplyHold.RATE / 10;
-    static final int QUIET = ReplyHold.RATE * 2;
+    static final int QUIET = ReplyHold.RATE * 20;
     static final int LONGEST = ReplyHold.RATE * 5;
     /** Muted call capture on the S24 gave zeros with single-bit blips; a working microphone exceeds this in a silent room. */
     private static final int SIGNAL = 4;
