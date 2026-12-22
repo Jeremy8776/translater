@@ -107,7 +107,7 @@ export function TypeOnlyNotice({ notice, onType }: { notice: { title: string; bo
 function restingText(active: boolean, self: string, other: string): string {
     const from = getLanguage(other)?.name ?? other;
     const to = getLanguage(self)?.name ?? self;
-    return active ? `Listening for ${from}.` : `With headphones in, ${from} around you becomes ${to} in your ears. Once started, hold the button to reply aloud in ${from}, headphones or not.`;
+    return active ? `Listening for ${from}.` : `With headphones in, ${from} around you becomes ${to} in your ears. Once started, hold the button, or tap your headphones to start and finish, to reply aloud in ${from}.`;
 }
 
 type Conversation = ReturnType<typeof useConversation>;

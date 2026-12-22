@@ -48,6 +48,8 @@ plan](../docs/IMPROVEMENT_PLAN.md).
   and speaks each press beside Listen's session, and `replyEcho.ts` removes the phone's spoken reply from what
   Listen hears. `lineTranslation.ts` is the one guarded translation call both use. Natively, `ReplyHold.java` takes
   the press out of the room audio and `ReplyRecognizer.java` recognises it. `components/ReplyButton.tsx` is the button.
+  Headphones add their microphone and their tap: `ReplyHeadphones.java` joins `HeadsetMicrophone.java` (the call link and
+  recording, with `HeadsetQueue.java` choosing headphone or phone audio per chunk) and `TapControls.java` (media buttons).
 - `services/recognitionService.ts` is the bridge to the native sherpa-onnx recogniser in
   `native/recognition`. `recognitionInstallService.ts` installs and checks the model packs.
 - `services/sttService.ts` adapts the Android speech bridge in `native/speech`.

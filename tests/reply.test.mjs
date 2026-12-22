@@ -145,12 +145,12 @@ test('ending Listen ends replies with it', async () => {
 });
 
 /** The button over a recorded list of native calls and a hand-turned clock. */
-function button(able = true) {
+function button(able = true, release = async () => able) {
     const { ReplyControl } = sourceLoader()('src/services/replyControl.ts');
     const calls = [], states = [], timers = [];
     const control = new ReplyControl({
         holdPlayback: async held => { calls.push(['playback', held]); },
-        holdReply: async down => { calls.push(['reply', down]); return able; },
+        holdReply: async down => { calls.push(['reply', down]); return down ? able : release(); },
         onState: state => states.push({ ...state }),
         schedule: (callback, ms) => { const timer = { callback, ms, live: true }; timers.push(timer); return () => { timer.live = false; }; },
     });
@@ -161,12 +161,12 @@ test('a press pauses the phone, a release resumes it, and the answer ends the wa
     const b = button();
     b.control.hold(true); b.control.hold(true); await settle();
     assert.deepEqual(b.calls, [['playback', true], ['reply', true]], 'a repeated press is one press');
-    assert.deepEqual(b.state(), { held: true, working: false, note: '' });
+    assert.deepEqual(b.state(), { held: true, working: false, tapped: false, note: '' });
     b.control.hold(false); await settle();
     assert.deepEqual(b.calls.slice(2), [['reply', false], ['playback', false]]);
-    assert.deepEqual(b.state(), { held: false, working: true, note: '' });
+    assert.deepEqual(b.state(), { held: false, working: true, tapped: false, note: '' });
     b.control.answered(true);
-    assert.deepEqual(b.state(), { held: false, working: false, note: '' });
+    assert.deepEqual(b.state(), { held: false, working: false, tapped: false, note: '' });
     assert.equal(b.live(), 0);
 });
 
@@ -202,6 +202,80 @@ test('ending while held, or a recogniser that cannot hear replies, never leaves 
     assert.deepEqual(deaf.calls.at(-1), ['playback', false]);
     assert.equal(deaf.state().held, false);
     assert.match(deaf.state().note, /Not ready/);
+});
+
+test('one headphone tap starts a reply and the next finishes it', async () => {
+    const b = button();
+    b.control.act('tap'); await settle();
+    assert.deepEqual(b.calls, [['playback', true], ['reply', true]]);
+    assert.deepEqual([b.state().held, b.state().tapped], [true, true]);
+    b.control.act('headphones');
+    assert.match(b.state().note, /through your headphones/);
+    b.control.act('tap'); await settle();
+    assert.deepEqual(b.calls.slice(2), [['reply', false], ['playback', false]]);
+    assert.deepEqual(b.state(), { held: false, working: true, tapped: false, note: '' });
+    b.control.answered(true);
+    b.control.act('tap');
+    assert.equal(b.state().held, true, 'and a third starts another');
+});
+
+test('headphones closing their microphone link finish a tapped reply and never start one', async () => {
+    const b = button();
+    b.control.act('finish');
+    assert.equal(b.state(), undefined);
+    b.control.act('tap'); b.control.act('finish'); await settle();
+    assert.equal(b.state().working, true);
+});
+
+test('a finger on the button outranks the headphones', async () => {
+    const b = button();
+    b.control.hold(true); b.control.act('tap'); b.control.act('silent');
+    assert.equal(b.state().held, true);
+    b.control.act('finish');
+    assert.equal(b.state().held, true);
+    assert.match(b.state().note, /phone's microphone/);
+    b.control.hold(false);
+    assert.equal(b.state().held, false);
+});
+
+test('losing the headphone microphone keeps the reply open and says so', async () => {
+    for (const action of ['phone', 'lost']) {
+        const b = button();
+        b.control.act('tap'); b.control.act('headphones'); b.control.act(action); await settle();
+        assert.equal(b.state().held, true, action);
+        assert.match(b.state().note, /phone's microphone/);
+        assert.deepEqual(b.calls.filter(([, value]) => value === false), [], 'nothing was ended');
+        // The tap has gone with the headphones; the button on the screen finishes it.
+        b.control.hold(true); b.control.hold(false); await settle();
+        assert.deepEqual(b.calls.at(-1), ['playback', false]);
+        b.control.answered(true);
+        assert.equal(b.state().working, false);
+    }
+});
+
+test('a tapped reply survives the screen going off, and native time limits still end it', async () => {
+    const b = button();
+    b.control.act('tap'); b.control.leave();
+    assert.equal(b.state().held, true);
+    b.control.act('silent');
+    b.control.answered(false);
+    assert.match(b.state().note, /Nothing was said/);
+    b.control.act('tap'); b.control.act('longest');
+    b.control.answered(true);
+    assert.match(b.state().note, /longest reply/);
+    b.control.hold(true); b.control.leave();
+    assert.equal(b.state().held, false, 'a finger that left with the app is a release');
+});
+
+test('playback waits for the headphones to be free, and not over the next reply', async () => {
+    const waits = [];
+    const b = button(true, () => new Promise((resolve, reject) => waits.push({ resolve, reject })));
+    b.control.act('tap'); b.control.act('tap'); await settle();
+    assert.deepEqual(b.calls.at(-1), ['reply', false], 'still paused while the link closes');
+    b.control.act('tap'); waits[0].resolve(true); await settle();
+    assert.deepEqual(b.calls.at(-1), ['reply', true], 'the next reply keeps it paused');
+    b.control.act('tap'); waits[1].reject(new Error('bridge')); await settle();
+    assert.deepEqual(b.calls.at(-1), ['playback', false], 'a failed call never leaves it paused');
 });
 
 test('the screen names the one thing missing for replies', () => {

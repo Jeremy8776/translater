@@ -22,6 +22,12 @@ export interface RecognitionMetrics {
     /** Digital gain applied before recognition, the tracked room noise, and the speech level, in dBFS terms. */
     inputGainDb?: number; noiseFloorDb?: number; inputDb?: number;
 }
+/**
+ * What native reports about an open reply. tap: the headphones were tapped; finish: they closed their microphone
+ * link, which is how a tap arrives while it is open; silent and longest: native time limits. headphones, phone and
+ * lost: which microphone hears the reply, and why it is not the headphones.
+ */
+export type ReplyAction = 'tap' | 'finish' | 'silent' | 'longest' | 'headphones' | 'phone' | 'lost';
 export interface RecognitionCallbacks {
     text: (value: RecognitionText) => void;
     /** Arrives after the matching final so voice clustering never delays translation. */
@@ -31,6 +37,7 @@ export interface RecognitionCallbacks {
     activity?: (speaking: boolean) => void;
     /** The wearer's reply button was let go and its words are ready; see prepareReply. */
     reply?: (value: HeardReply) => void;
+    replyControl?: (action: ReplyAction) => void;
     end: (error?: string) => void;
     /** Stop was pressed on the listening notification; the owner of the session stops it. */
     stopRequested?: () => void;
@@ -112,6 +119,7 @@ export class RecognitionService {
             events.addListener('recognitionMetrics', value => { if (current(value)) callbacks.metrics(value); }),
             events.addListener('recognitionActivity', value => { if (current(value)) callbacks.activity?.(Boolean(value.speaking)); }),
             events.addListener('recognitionReply', value => { if (current(value)) callbacks.reply?.(value); }),
+            events.addListener('recognitionReplyControl', value => { if (current(value)) callbacks.replyControl?.(value.action); }),
             events.addListener('recognitionStopped', value => { if (current(value)) { void this.stop(); callbacks.end(); } }),
             events.addListener('recognitionStopRequested', value => { if (current(value)) callbacks.stopRequested?.(); }),
             events.addListener('recognitionError', value => { if (current(value)) { void this.stop(); callbacks.end(value.error); } }),
@@ -166,7 +174,10 @@ export class RecognitionService {
         if (RecognitionService.replyCapable()) await NativeModules.SherpaRecognizer.prepareReply(language);
     }
 
-    /** The reply button went down or came up. False when nothing is running that can hear a reply. */
+    /**
+     * The reply button went down or came up. False when nothing is running that can hear a reply. A release resolves
+     * once the headphones can play again, since a Bluetooth microphone stops their playback while it is open.
+     */
     async holdReply(down: boolean): Promise<boolean> {
         return RecognitionService.replyCapable() && Boolean(await NativeModules.SherpaRecognizer.holdReply(down));
     }

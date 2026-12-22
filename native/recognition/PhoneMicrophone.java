@@ -5,6 +5,7 @@ import android.media.AudioDeviceInfo;
 import android.media.AudioFormat;
 import android.media.AudioManager;
 import android.media.AudioRecord;
+import android.media.MediaRecorder;
 import android.media.MicrophoneInfo;
 import android.util.Pair;
 
@@ -27,8 +28,22 @@ final class PhoneMicrophone {
     final int channels;
     private short[] interleaved = new short[0];
     private float[] second;
+    /** Frames read so far, the position AudioRecord's timestamps count in. */
+    private long frames;
 
     private PhoneMicrophone(AudioRecord audio) { this.audio = audio; this.channels = audio.getChannelCount(); }
+
+    /**
+     * call uses the telephony path vendors process (multi-mic, level, noise, echo); speech is unprocessed.
+     * stereo, raw-stereo and video-stereo record two channels for the replay bench; recognition still uses the first.
+     */
+    static int source(String processing) {
+        if ("call".equals(processing)) return MediaRecorder.AudioSource.VOICE_COMMUNICATION;
+        if ("standard".equals(processing) || "stereo".equals(processing)) return MediaRecorder.AudioSource.MIC;
+        if ("raw-stereo".equals(processing)) return MediaRecorder.AudioSource.UNPROCESSED;
+        if ("video-stereo".equals(processing)) return MediaRecorder.AudioSource.CAMCORDER;
+        return MediaRecorder.AudioSource.VOICE_RECOGNITION;
+    }
 
     /** Open and start the built-in microphone; throws when the phone refuses the source or layout. */
     static PhoneMicrophone open(Context context, int source, boolean stereo) {
@@ -57,7 +72,12 @@ final class PhoneMicrophone {
      * second is kept for second(). Returns the frame count, or the AudioRecord error when negative.
      */
     int read(short[] first) {
-        if (channels == 1) return audio.read(first, 0, first.length, AudioRecord.READ_BLOCKING);
+        int count = channels == 1 ? audio.read(first, 0, first.length, AudioRecord.READ_BLOCKING) : readInterleaved(first);
+        if (count > 0) frames += count;
+        return count;
+    }
+
+    private int readInterleaved(short[] first) {
         if (interleaved.length != first.length * channels) interleaved = new short[first.length * channels];
         int samples = audio.read(interleaved, 0, interleaved.length, AudioRecord.READ_BLOCKING);
         if (samples <= 0) return samples;
@@ -92,11 +112,11 @@ final class PhoneMicrophone {
     /**
      * When the first frame of this read was recorded, on the System.nanoTime clock the playback
      * reference uses. AudioRecord timestamps give it exactly; without one (test input, or no stamp yet),
-     * the read's return time less its duration stands in.
+     * the read's return time less its duration stands in. microphone is null for test input.
      */
-    static long captureNanos(AudioRecord capture, android.media.AudioTimestamp stamp, long position, int count) {
-        if (capture != null && capture.getTimestamp(stamp, android.media.AudioTimestamp.TIMEBASE_MONOTONIC) == AudioRecord.SUCCESS) {
-            return stamp.nanoTime + (position - stamp.framePosition) * 1_000_000_000L / RATE;
+    static long captureNanos(PhoneMicrophone microphone, android.media.AudioTimestamp stamp, int count) {
+        if (microphone != null && microphone.audio.getTimestamp(stamp, android.media.AudioTimestamp.TIMEBASE_MONOTONIC) == AudioRecord.SUCCESS) {
+            return stamp.nanoTime + (microphone.frames - count - stamp.framePosition) * 1_000_000_000L / RATE;
         }
         return System.nanoTime() - count * 1_000_000_000L / RATE;
     }

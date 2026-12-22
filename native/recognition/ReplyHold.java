@@ -16,6 +16,8 @@ import java.util.Arrays;
 final class ReplyHold {
     static final int RATE = 16000;
     static final int TAIL = RATE / 5;
+    /** Bluetooth audio arrives later than the phone's, so the last word needs a longer tail. */
+    static final int HEADSET_TAIL = RATE / 2;
     static final int LONGEST = RATE * 60;
 
     /** A finished press: its audio, and the wall-clock ms it was heard. */
@@ -30,7 +32,10 @@ final class ReplyHold {
     private volatile int asked;
     private int served;
     private boolean taking;
-    private int tail;
+    private boolean began;
+    /** Samples heard since the release. */
+    private int after;
+    private int tail = TAIL;
     private float[] before = new float[0];
     private float[] kept = new float[RATE * 8];
     private int length;
@@ -47,7 +52,9 @@ final class ReplyHold {
         if (taking && served != asked) finish(nowMs - count * 1000L / RATE);
         if (!taking && served != asked) {
             taking = true;
+            began = true;
             served = asked;
+            after = 0;
             tail = TAIL;
             length = 0;
             append(before, before.length);
@@ -55,11 +62,30 @@ final class ReplyHold {
         if (!taking) { before = Arrays.copyOf(chunk, count); return false; }
         append(chunk, count);
         if (!down) {
-            tail -= count;
-            if (tail <= 0) finish(nowMs);
+            after += count;
+            if (after >= tail) finish(nowMs);
         }
         return true;
     }
+
+    /** Whether the next chunk will belong to a press. */
+    boolean busy() { return taking || served != asked; }
+
+    /** Whether a press started with the last chunk, once. */
+    boolean began() {
+        boolean value = began;
+        began = false;
+        return value;
+    }
+
+    /** The open press keeps this much after its release; the next one starts from TAIL again. */
+    void tail(int samples) { tail = samples; }
+
+    /** Whether the last chunk, of this many samples, took a press that is still down past this length. */
+    boolean passed(int samples, int count) { return taking && down && length >= samples && length - count < samples; }
+
+    /** A copy of the open press so far. */
+    float[] soFar() { return Arrays.copyOf(kept, length); }
 
     /** The press that ended with the last chunk, once; null when none did. */
     Press finished() {

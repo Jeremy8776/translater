@@ -7,7 +7,7 @@ import { ReplyState } from '../services/replyControl';
 
 /**
  * Listen's reply button: hold it, speak your own language, let go, and the phone says it aloud in theirs while
- * Listen carries on. Wide rather than round, so a thumb finds it without looking up from the table.
+ * Listen carries on. A reply opened by a headphone tap shows here too, and one touch finishes it. Wide rather than round, so a thumb finds it without looking up from the table.
  */
 export function ReplyButton({ state, language, blocked, onHold }: {
     state: ReplyState; language: string; blocked: string; onHold: (down: boolean) => void;
@@ -20,7 +20,7 @@ export function ReplyButton({ state, language, blocked, onHold }: {
     useEffect(() => () => latest.current(false), []);
 
     if (blocked) return <Text style={styles.note}>{blocked}</Text>;
-    const label = state.held ? `Release to say it in ${language}` : state.working ? 'Getting your words…' : `Hold to reply in ${language}`;
+    const label = state.held ? `${state.tapped ? 'Tap' : 'Release'} to say it in ${language}` : state.working ? 'Getting your words…' : `Hold to reply in ${language}`;
     return <View style={styles.root}>
         {/* Press and hold; a screen reader's activate toggles instead, since it cannot hold. */}
         <Pressable accessibilityRole="button" accessibilityLabel={state.held ? `Replying. Activate to say it in ${language}` : label}

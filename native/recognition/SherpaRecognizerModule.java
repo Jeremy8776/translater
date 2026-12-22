@@ -4,7 +4,6 @@ import android.Manifest;
 import android.content.pm.PackageManager;
 import android.media.AudioDeviceInfo;
 import android.media.AudioRecord;
-import android.media.MediaRecorder;
 import android.os.SystemClock;
 import com.facebook.react.bridge.*;
 import com.facebook.react.modules.core.DeviceEventManagerModule;
@@ -123,18 +122,6 @@ public final class SherpaRecognizerModule extends ReactContextBaseJavaModule imp
         });
     }
 
-    /**
-     * call uses the telephony path vendors process (multi-mic, level, noise, echo); speech is unprocessed.
-     * stereo, raw-stereo and video-stereo record two channels for the replay bench; recognition still uses the first.
-     */
-    private static int audioSource(String processing) {
-        if ("call".equals(processing)) return MediaRecorder.AudioSource.VOICE_COMMUNICATION;
-        if ("standard".equals(processing) || "stereo".equals(processing)) return MediaRecorder.AudioSource.MIC;
-        if ("raw-stereo".equals(processing)) return MediaRecorder.AudioSource.UNPROCESSED;
-        if ("video-stereo".equals(processing)) return MediaRecorder.AudioSource.CAMCORDER;
-        return MediaRecorder.AudioSource.VOICE_RECOGNITION;
-    }
-
     /** Model loading, capture and decoding share one worker, with bounded capture duration. */
     private void run(int token, String id, int seconds, String processing, boolean record, String listen, String languages, Promise promise) {
         OnlineRecognizer recognizer = null;
@@ -210,7 +197,7 @@ public final class SherpaRecognizerModule extends ReactContextBaseJavaModule imp
                     // Developer test input: a pushed WAV replaces the microphone, paced in real time.
                     testInput = WavSource.open(new File(context.getExternalFilesDir("test-input"), "input.wav"));
                 } else {
-                    microphone = PhoneMicrophone.open(context, audioSource(processing), processing.endsWith("stereo"));
+                    microphone = PhoneMicrophone.open(context, PhoneMicrophone.source(processing), processing.endsWith("stereo"));
                     capture = microphone.audio;
                     recorder = capture;
                     // The phone's own spoken translations masked and re-entered recognition at 50 cm;
@@ -228,7 +215,11 @@ public final class SherpaRecognizerModule extends ReactContextBaseJavaModule imp
             resolved = true;
             // After listening has begun, so the reply's own model never delays Start.
             if (sentences != null && !replyLanguage.isEmpty()) activeReply = reply = new ReplyRecognizer(sentenceDirectory, replyLanguage,
-                (text, from, to, pitchHz, voicedFrames) -> emitReply(token, id, text, from, to, pitchHz, voicedFrames));
+                testInput != null ? null : ReplyHeadphones.open(context, PhoneMicrophone.source(processing), action -> emitControl(token, id, action)),
+                new ReplyRecognizer.Listener() {
+                    @Override public void onReply(String text, long from, long to, float pitchHz, int voicedFrames) { emitReply(token, id, text, from, to, pitchHz, voicedFrames); }
+                    @Override public void onControl(String action) { emitControl(token, id, action); }
+                });
             short[] input = new short[1600];
             android.media.AudioTimestamp stamp = new android.media.AudioTimestamp();
             long began = SystemClock.elapsedRealtime();
@@ -241,6 +232,7 @@ public final class SherpaRecognizerModule extends ReactContextBaseJavaModule imp
             int levelFrames = 0, partials = 0, finals = 0;
             boolean heardSignal = false;
             long fed = 0;
+            int reopened = 0;
             File recordings = record ? context.getExternalFilesDir("recordings") : null;
             if (recordings != null) tape = openTape(recordings, processing);
             if (tape != null) tape.event("start", startup);
@@ -256,8 +248,19 @@ public final class SherpaRecognizerModule extends ReactContextBaseJavaModule imp
                     if (count <= 0) { java.util.Arrays.fill(input, (short) 0); count = input.length; }
                 } else count = microphone.read(input);
                 if (token != generation) break;
+                if (count <= 0 && reply != null && microphone != null && reopened++ < 5) {
+                    // Opening or losing a headphone microphone can end this recording; Listen must outlive it.
+                    android.util.Log.w("TranslaterAudio", "Room microphone ended, reopening");
+                    synchronized (this) {
+                        if (token != generation) break;
+                        capture.release();
+                        microphone = PhoneMicrophone.open(context, PhoneMicrophone.source(processing), processing.endsWith("stereo"));
+                        recorder = capture = microphone.audio;
+                    }
+                    continue;
+                }
                 if (count <= 0) throw new IllegalStateException("CAPTURE_READ");
-                long capturedNanos = PhoneMicrophone.captureNanos(capture, stamp, fed, count);
+                long capturedNanos = PhoneMicrophone.captureNanos(microphone, stamp, count);
                 fed += count;
                 float[] raw = tape == null ? null : toFloat(input, count);
                 // The phone's own playback is removed before gain, so it is never amplified into recognition.
@@ -421,6 +424,13 @@ public final class SherpaRecognizerModule extends ReactContextBaseJavaModule imp
         if (tape != null) tape.event("reply", from + "|" + to + "|" + text);
         emit(token, id, "recognitionReply", RecognitionEvents.reply(text, from, to, pitchHz, voicedFrames));
     }
+    /** A headphone tap, a time limit, or the microphone a reply is heard by; see ReplyHeadphones and ReplyRecognizer. */
+    private void emitControl(int token, String id, String action) {
+        android.util.Log.i("TranslaterTiming", "reply control: " + action);
+        WritableMap result = Arguments.createMap();
+        result.putString("action", action);
+        emit(token, id, "recognitionReplyControl", result);
+    }
     private void emitSpeaker(int token, String id, long segmentId, float[] embedding) {
         if (embedding != null && embedding.length > 0) emit(token, id, "recognitionSpeaker", RecognitionEvents.speaker(segmentId, embedding));
     }
@@ -441,11 +451,17 @@ public final class SherpaRecognizerModule extends ReactContextBaseJavaModule imp
     private volatile ReplyRecognizer activeReply;
     @ReactMethod public void prepareReply(String language, Promise promise) { replyLanguage = language == null ? "" : language; promise.resolve(null); }
 
-    /** Listen's reply button went down or came up. Resolves false when no running session can hear a reply. */
+    /**
+     * A reply starts or ends. Resolves false when no running session can hear one, and after an end only when the
+     * headphones can play again; bounded, because playback stays paused until then.
+     */
     @ReactMethod public void holdReply(boolean down, Promise promise) {
         ReplyRecognizer reply = activeReply;
-        if (reply != null) reply.hold(down);
-        promise.resolve(reply != null);
+        if (reply == null) { promise.resolve(false); return; }
+        java.util.concurrent.atomic.AtomicBoolean settled = new java.util.concurrent.atomic.AtomicBoolean();
+        Runnable ready = () -> { if (settled.compareAndSet(false, true)) promise.resolve(true); };
+        reply.hold(down, ready);
+        if (!settled.get()) new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(ready, 2500);
     }
 
     /** Whether the running capture survives the app leaving the foreground; JavaScript stops the session when not. */

@@ -20,6 +20,8 @@ interface Options {
     onActivity?: (speaking: boolean) => void;
     /** The wearer's reply, recognised apart from the room; never passed to the session as something heard. */
     onReply?: RecognitionCallbacks['reply'];
+    /** Headphone taps, reply time limits, and the microphone a reply is heard by. */
+    onReplyControl?: RecognitionCallbacks['replyControl'];
     /**
      * Hold the display on while a session is wanted. Where capture is foreground-only, a display
      * timeout would end listening during any long silence; see ScreenAwake.
@@ -115,6 +117,7 @@ export class ConversationCapture {
                 metrics: value => { if (current()) this.options.onMetrics(value); },
                 activity: speaking => { if (current()) this.options.onActivity?.(speaking); },
                 reply: value => { if (current()) this.options.onReply?.(value); },
+                replyControl: action => { if (current()) this.options.onReplyControl?.(action); },
                 // Stop on the listening notification ends the whole conversation, exactly like Stop on screen.
                 stopRequested: () => { if (current()) void this.stop(); },
                 report: message => { if (current()) this.options.report?.(message); },

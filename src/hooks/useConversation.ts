@@ -248,6 +248,8 @@ export function useConversation(options: ConversationOptions) {
         await service.prepareReply(blocked ? '' : language);
         if (mounted.current) setReplyBlock(blocked);
     };
+    /** The half-heard line on screen gets no more words while a reply is open. */
+    const hideHalfHeard = () => { captionRef.current?.clear(); if (mounted.current) setHearing(''); };
     const buildRef = useRef(build);
     buildRef.current = build;
     const captureRef = useRef<ConversationCapture | null>(null);
@@ -299,6 +301,7 @@ export function useConversation(options: ConversationOptions) {
             if (mounted.current) setHearing(text);
         },
         onReply: value => replyControl.answered(repliesRef.current?.hear(value) ?? false),
+        onReplyControl: action => { const open = replyControl.held; replyControl.act(action); if (!open && replyControl.held) hideHalfHeard(); },
         onStarting: value => { if (mounted.current) setStarting(value); },
         report: timingLog,
         onError: message => { if (mounted.current) setError(message); },
@@ -316,8 +319,7 @@ export function useConversation(options: ConversationOptions) {
         check();
         const unsubscribe = RecognitionInstallService.onInstalled(check);
         const subscription = AppState.addEventListener('change', state => {
-            // Leaving the app takes the finger's release with it.
-            if (state !== 'active') replyControl.hold(false);
+            if (state !== 'active') replyControl.leave();
             // A conversation held by the background listening service carries on; any other capture
             // has already been silenced by Android, so the session ends rather than listen to nothing.
             if (state !== 'active' && !isRequestingPermission()) void service.holdsBackground().then(held => {
@@ -353,8 +355,7 @@ export function useConversation(options: ConversationOptions) {
         /** Listen's reply button; only while listening, since there is nothing to reply to before. */
         holdReply: (down: boolean) => {
             if (down && !listening) return;
-            // The half-heard line on screen gets no more words while the microphone is the wearer's.
-            if (down) { captionRef.current?.clear(); setHearing(''); }
+            if (down) hideHalfHeard();
             replyControl.hold(down);
         },
         stop: () => { void transcript.flush(); return capture.stop(); },

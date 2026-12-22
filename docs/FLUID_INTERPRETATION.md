@@ -1658,7 +1658,7 @@ its own speaker in one session, read from Android's routed device ([Device ceili
 reply uses the same mechanism but has not been checked. Each line now logs `playback route asked X, used Y`,
 sampled every 0.1 s while it plays, so a move part way shows.
 
-**Limits.** One press is one language, yours. The screen must be on and unlocked to press. Without the sentence
+**Limits.** One press is one language, yours. The screen must be on and unlocked to press (a headphone tap, below, does not need it). Without the sentence
 pack or an offline voice for the other language, Listen runs as before and the screen says what is missing.
 
 **To check on the phone**, headphones connected, media volume of the phone's own speaker up:
@@ -1669,6 +1669,63 @@ pack or an offline voice for the other language, Listen runs as before and the s
 3. Someone speaks Chinese over a reply: their line is kept.
 4. Hold while a headphone line plays: it stops, and carries on at the release.
 5. `reply press` (time to words), `speech for reply waited`, and peak memory against the 3.9 GB of before.
+
+### Replying through the headphones, 22 December 2026
+
+With headphones connected in Listen, a tap starts a reply and the next tap finishes it. Their microphone hears it. The
+room is still heard by the phone's own microphone. The button on the screen works as before and uses the headphone
+microphone too. **Built and unit tested. Nothing here has run on a phone.**
+
+**What Android does**, read in its documentation, its source (AOSP main) and the S24's own audio policy dump:
+
+| Question | Answer | Basis |
+| --- | --- | --- |
+| Bluetooth microphone | Needs a call-type link, opened with `setCommunicationDevice`. It is up some time after the call returns | Documentation, source |
+| Translations while that link is up | Music-quality playback is suspended until the link closes | Source |
+| Both microphones at once | The S24 lists one ordinary recording and one call-type recording open together. Two ordinary ones would take turns | S24 policy dump |
+| Will the S24 really run both | Unknown. The dump gives the limits, not how the hardware behaves | Not tested |
+| Call-type recording outside a call | Silent on the S24, so the phone is put in communication mode for the reply | [Device ceiling](DEVICE_CEILING.md) |
+| Wired and USB headsets | No link and no playback suspension | Source |
+| Who gets a tap | The app with a media session that played audio last, whatever the screen is doing | Documentation, source |
+| A tap while the headphone microphone is open | The headphones think they are in a call, so Android treats it as hanging up. No button event arrives: the link closes | Source |
+| JavaScript timers with the app not in front | They stop | React Native source |
+
+**What was built from that.**
+
+- Playback was already paused during a reply, so losing music quality costs no translation. It carries on once the
+  link has closed, 2.5 s after the release at the latest.
+- The phone's microphone records the whole reply as well. Each 0.1 s uses headphone audio when there is some and the
+  phone's when there is not. So the link's opening delay should not lose the first words, and unplugging should not
+  lose the rest.
+- While a reply is open the Chinese recogniser is still fed silence, as before. The phone hears the wearer's English
+  too, and would turn it into invented Chinese. Family speech during a reply is still lost.
+- A link that closes while the headphones stay connected counts as the finishing tap. If they have gone, the reply
+  stays open on the phone's microphone and the screen says so.
+- Play, pause, play/pause and the wired button all mean "tap". Next and previous are left alone. A second signal within
+  0.7 s is the same tap.
+- One beep in the headphones: they hear you. Two beeps: their microphone did not open and the phone is being used.
+- Nothing said for 8 s closes a tapped reply. Any reply closes at 58 s. Both limits count audio in native code.
+
+**Limits.**
+
+- If another app starts playing after Listen last spoke, that app gets the taps until Listen speaks again. Listen does
+  not pause it.
+- Headphones that send "pause" when taken out of the ear can start or finish a reply. The 8 s limit bounds a false start.
+- Headphones whose taps are set to something else, such as an assistant, never send a tap to the app.
+- The change from one microphone to the other can repeat or drop a fraction of a syllable.
+- Bluetooth LE headphones use a different call control. Whether a tap closes their link is not known.
+- A saved recording keeps the phone's microphone only, not the headphones'.
+- Hearing aids and headphones without a microphone reply through the phone's.
+
+**To read on the phone** (`adb logcat -s TranslaterTiming`): `headphone button`, `reply control`, and
+`reply headphone microphone type 7: link X ms, first sound Y ms later, used Z ms`. Type 7 is Bluetooth. `used` near the
+length of the reply means the headphones really heard it. `Room microphone ended, reopening` under `TranslaterAudio`
+means the two recordings did not live together.
+
+Sources: Android [sharing audio input](https://developer.android.com/media/platform/sharing-audio-input),
+[audio manager guide](https://developer.android.com/develop/connectivity/bluetooth/ble-audio/audio-manager),
+[media buttons](https://developer.android.com/media/legacy/media-buttons); AOSP `AudioDeviceBroker`, `BtHelper`,
+`AudioPolicyManager`, `AudioPolicyService`, `MediaSessionStack`, `HeadsetSystemInterface`, `HeadsetStateMachine`.
 
 ### Speaker mode removed, 21 December 2026
 

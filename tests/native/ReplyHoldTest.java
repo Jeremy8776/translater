@@ -45,6 +45,31 @@ public final class ReplyHoldTest {
         ReplyHold.Press second = button.finished();
         check(second != null && second.samples[0] == 12, "no audio is in both");
 
+        // Headphones: the press is announced once, so their microphone opens and closes with it, and the tail can grow.
+        ReplyHold worn = new ReplyHold();
+        read(worn, 1);
+        check(!worn.busy() && !worn.began(), "nothing open");
+        worn.hold(true);
+        check(worn.busy(), "asked for before its first read");
+        read(worn, 2);
+        check(worn.began() && !worn.began(), "announced once");
+        worn.tail(ReplyHold.HEADSET_TAIL);
+        worn.hold(false);
+        for (int index = 0; index < 4; index++) { read(worn, 3); check(worn.finished() == null, "a longer tail for late audio"); }
+        read(worn, 3);
+        check(worn.finished() != null && !worn.busy(), "then it ends");
+        worn.hold(true); read(worn, 4); worn.hold(false); read(worn, 4); read(worn, 4);
+        check(worn.finished() != null, "the next press has the short tail again");
+
+        // Time limits are passed once, and only while the press is down.
+        ReplyHold timed = new ReplyHold();
+        timed.hold(true);
+        int passed = 0;
+        for (int index = 0; index < 30; index++) { read(timed, 5); if (timed.passed(ReplyHold.RATE, READ)) { passed++; check(timed.soFar().length == ReplyHold.RATE, "the audio so far"); } }
+        check(passed == 1, "one crossing, seen " + passed);
+        timed.hold(false); read(timed, 5);
+        check(!timed.passed(ReplyHold.RATE, READ), "not after the release");
+
         // A forgotten button keeps a minute, and still holds the room back until it is let go.
         button.hold(true);
         for (int index = 0; index < 700; index++) check(read(button, 15), "still theirs");

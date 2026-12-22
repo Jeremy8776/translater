@@ -12,6 +12,7 @@ import java.util.Arrays;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Hears the wearer's reply inside Listen, in their own language, while the room recogniser stays as it is.
@@ -22,35 +23,74 @@ import java.util.concurrent.TimeUnit;
  * (scripts/reply-press-bench.py). So the reply has its own SenseVoice, from the sentence pack that is already
  * installed. It is loaded after listening has begun, so Start is no slower.
  *
+ * With headphones connected their microphone hears the reply and their tap controls it (ReplyHeadphones); each chunk
+ * they cannot supply stays the phone's own. The time limits run here, on the audio, because JavaScript timers stop
+ * when the app is not in front, which is when a tap is the only control.
+ *
  * Threading: take() runs on the capture thread and never waits for a decode; loading, decoding and release run on
  * one worker thread. The listener is called on that thread once per press, with "" when nothing was said.
  */
 final class ReplyRecognizer implements AutoCloseable {
-    interface Listener { void onReply(String text, long fromMs, long toMs, float pitchHz, int voicedFrames); }
+    interface Listener {
+        void onReply(String text, long fromMs, long toMs, float pitchHz, int voicedFrames);
+        /** "silent": open for SILENT and nobody has spoken. "longest": the reply is as long as one can be. */
+        void onControl(String action);
+    }
 
     private static final String LOG = "TranslaterTiming";
     /** One voice, so longer than the room's window, but long audio is still cut, at a quiet moment. */
     private static final int WINDOW = ReplyHold.RATE * 12;
 
+    /** An accidental tap, or one headphones send by themselves, must not keep the room unheard for a minute. */
+    private static final int SILENT = ReplyHold.RATE * 8;
+    /** Just under what ReplyHold keeps, so nothing said is cut without a sign. */
+    private static final int LONGEST = ReplyHold.RATE * 58;
+
     private final ReplyHold button = new ReplyHold();
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final Listener listener;
+    /** Null when headphones play no part, as with a test recording. */
+    private final ReplyHeadphones headphones;
+    /** Run when the headphones can play again after the open press. */
+    private final AtomicReference<Runnable> released = new AtomicReference<>();
     private volatile boolean closed;
     private OfflineRecognizer recognizer;
     private Vad detector;
 
-    ReplyRecognizer(File sentencePack, String language, Listener listener) {
+    ReplyRecognizer(File sentencePack, String language, ReplyHeadphones headphones, Listener listener) {
+        this.headphones = headphones;
         this.listener = listener;
         worker.execute(() -> load(sentencePack, language));
     }
 
-    void hold(boolean down) { button.hold(down); }
+    /** ready runs when playback may go on: at once, or after a release once the headphones' call link has closed. */
+    void hold(boolean down, Runnable ready) {
+        boolean wait = !down && headphones != null && headphones.inUse();
+        if (wait) settle(ready);
+        button.hold(down);
+        if (!wait) ready.run();
+    }
 
-    /** Capture thread: whether this chunk, before gain, is the wearer replying. The chunk is copied, never kept. */
+    private void settle(Runnable next) {
+        Runnable earlier = released.getAndSet(next);
+        if (earlier != null) earlier.run();
+    }
+
+    /** Capture thread: whether this chunk, before gain, is the wearer replying. If so it may now hold headphone audio. */
     boolean take(float[] chunk, int count) {
+        if (headphones != null && button.busy() && headphones.take(chunk, count)) button.tail(ReplyHold.HEADSET_TAIL);
         boolean theirs = button.take(chunk, count, System.currentTimeMillis());
         ReplyHold.Press press = button.finished();
-        if (press != null) worker.execute(() -> answer(press));
+        if (press != null) {
+            if (headphones != null) headphones.end(() -> settle(null));
+            worker.execute(() -> answer(press));
+        }
+        if (button.began() && headphones != null) headphones.begin();
+        if (button.passed(SILENT, count)) {
+            float[] soFar = button.soFar();
+            worker.execute(() -> { if (!closed && detector != null && !speech(soFar)) listener.onControl("silent"); });
+        }
+        if (button.passed(LONGEST, count)) listener.onControl("longest");
         return theirs;
     }
 
@@ -142,6 +182,8 @@ final class ReplyRecognizer implements AutoCloseable {
     /** Ends with the capture: a press still waiting is dropped, as Stop drops any speech not yet committed. */
     @Override public void close() {
         closed = true;
+        if (headphones != null) headphones.close();
+        settle(null);
         worker.execute(() -> {
             if (recognizer != null) recognizer.release();
             if (detector != null) detector.release();
