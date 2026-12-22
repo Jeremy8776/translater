@@ -5,8 +5,8 @@ import java.util.Arrays;
 /**
  * The audio of one hold of Listen's reply button, taken out of the room audio by its press and release.
  *
- * The button is the only boundary: no voice detector decides where the wearer started or stopped, so a slow
- * first word or a pause for thought cannot cut the reply. The press reaches the capture thread up to one read
+ * The press and its release are the only boundaries here: a slow first word or a pause for thought cannot cut a reply
+ * held with a finger. For one opened by a tap, ReplyEnd decides when to let go. The press reaches the capture thread up to one read
  * late, so the read before it is kept as well, and TAIL after the release covers audio still in the buffer.
  *
  * Invariants: hold() may be called from any thread, take() only from the capture thread; every hold(true) ends
@@ -78,7 +78,7 @@ final class ReplyHold {
         return value;
     }
 
-    /** The open press keeps this much after its release; the next one starts from TAIL again. */
+    /** The open press keeps this much after its release (0: up to the next read); the next one starts from TAIL again. */
     void tail(int samples) { tail = samples; }
 
     /** Whether the last chunk, of this many samples, took a press that is still down past this length. */

@@ -1672,7 +1672,8 @@ pack or an offline voice for the other language, Listen runs as before and the s
 
 ### Replying through the headphones, 22 December 2026
 
-With headphones connected in Listen, a tap starts a reply and the next tap finishes it. **A tapped reply on Bluetooth
+With headphones connected in Listen, a tap starts a reply. Since the third build it finishes by itself when the wearer
+stops speaking (below); a second tap finishes it sooner. **A tapped reply on Bluetooth
 headphones is heard by the phone's microphone**, for the reasons measured below. The button on the screen, and wired or
 USB headsets, use the headphones' microphone. The room is always heard by the phone's own.
 
@@ -1687,7 +1688,58 @@ headphones' microphone:
 
 Jeremy wants the tap to be instant, both ways. So a tap no longer opens the Bluetooth link: the phone's microphone is
 already recording, music mode stays up and later taps should arrive as buttons. The cost is that the phone must be near
-enough to hear the wearer. The beep is louder, 0.2 s long, and comes at once. **This second build has not run on a phone.**
+enough to hear the wearer. The beep is louder, 0.2 s long, and comes at once.
+
+**The second build (`96b583a`) on the S24, 22/12/2026 12:12.** Both taps arrived. The 11.4 s reply was heard by the
+phone's microphone and decoded in 0.4 s. Jeremy: "i shouldnt need to tap again to get the response out and the button
+should reflect what the earbud is doing in terms of the microphone".
+
+**The wait after the reply was 0.9 s, not 4.3 s.** The log line read as "sent to the speaker" (`playback route`) is
+written when playback ends. From the decode: translation 0.6 s, voice 0.3 s, then 3.0 s of Chinese being spoken, then
+0.3 s to drain. Nothing there is worth changing.
+
+**Finishing by itself (third build).** The end of speech can only be known from silence, so the question is how little
+is safe. `scripts/reply-end-bench.py` measured it on the 19 replies with speech in the phone's own recordings
+(15 to 22/12/2026), 13 of them long enough after the last word to compare early and late decodes.
+
+| Silence that ends a reply | Cut inside a sentence, of 19 | After the last word, median / 90% |
+| --- | --- | --- |
+| 0.4 s | 2 | 0.48 / 0.88 s |
+| 0.5 s | 0 | 0.58 / 0.94 s |
+| **0.6 s, chosen** | 0 | 0.67 / 1.04 s |
+| 0.7 s | 0 | 0.77 / 1.13 s |
+
+- The longest pauses inside a sentence were 0.54 and 0.58 s, so 0.5 s passes with no margin. 0.6 s has little. Nineteen
+  short replies by one person are few, so this figure may need to change.
+- Two replies had longer gaps between sentences (2.8 and 22 s). They would now end at the first sentence.
+- Decoding starts 0.3 s into a pause and is thrown away if the wearer goes on. All 13 replies compared gave the same
+  words either way, so the decode costs little or nothing after the 0.6 s.
+- Expected from the last word to the first Chinese: about 1.7 s (0.7 s silence, up to 0.1 s to close, 0.9 s to translate
+  and make the voice). **Not measured on the phone.**
+
+**Other people talking when the wearer stops.** Speech counts as the wearer's only within 15 dB of the loudest speech in
+that reply. Real room talk from five saved Listen recordings was laid over the same replies (95 mixes at each level).
+After the last word, median / 90%, at 0.6 s:
+
+| Room below the wearer | With the 15 dB rule | Without it |
+| --- | --- | --- |
+| 5 dB | 1.09 / 2.07 s, all ended | 1.31 / 2.90 s, 6 of 95 not ended in 7 s |
+| 10 dB | 0.74 / 1.34 s, all ended | 1.25 / 2.31 s, 2 not ended |
+| 15 dB | 0.67 / 1.25 s, all ended | 0.96 / 1.89 s, all ended |
+
+No mix was cut inside a sentence. Someone as loud at the phone as the wearer still holds the reply open. Room talk after
+the tap and before the wearer speaks can be taken for the reply, and end it.
+
+A reply never ends before 0.25 s of speech. A second tap or the button ends it at once, 8 s with nothing said closes it,
+and 58 s is still the longest. A reply held with a finger never ends by itself. The decision is made in native code
+(`ReplyEnd.java`), so it does not need the screen on. A tap within 0.7 s after the end is ignored, because it was meant
+to finish that reply and would open another.
+
+**The button.** In code, a tapped reply already filled the button and read "Tap to say it in Chinese", which does not say
+that the microphone is open. Jeremy's words were that it "doesn't reflect anything"; what the screen really drew was not
+recorded, so a second cause is not ruled out. It now reads "Microphone open, speak now" (filled), "Getting your words…",
+"Saying it in Chinese…", then "Hold to reply in Chinese". Each change is logged after the screen has it, as
+`reply button shows open`, `working`, `saying` or `resting`. The status line says "Hearing you, not the room" meanwhile.
 
 **What Android does**, read in its documentation, its source (AOSP main) and the S24's own audio policy dump:
 
@@ -1716,11 +1768,13 @@ enough to hear the wearer. The beep is louder, 0.2 s long, and comes at once. **
   stays open on the phone's microphone and the screen says so.
 - Play, pause, play/pause and the wired button all mean "tap". Next and previous are left alone. A second signal within
   0.7 s is the same tap.
-- One beep in the headphones: speak now. Two beeps: their microphone did not open and the phone is being used.
+- A tapped reply ends by itself, as above. One beep in the headphones: speak now. Two beeps: their microphone did not open and the phone is being used.
 - Nothing said for 8 s closes a tapped reply. Any reply closes at 58 s. Both limits count audio in native code.
 
 **Limits.**
 
+- A pause of more than about 0.6 s ends a tapped reply. What is said after it is not heard as part of it. For a longer
+  thought, hold the button.
 - If another app starts playing after Listen last spoke, that app gets the taps until Listen speaks again. Listen does
   not pause it.
 - Headphones that send "pause" when taken out of the ear can start or finish a reply. The 8 s limit bounds a false start.
@@ -1730,7 +1784,8 @@ enough to hear the wearer. The beep is louder, 0.2 s long, and comes at once. **
 - A saved recording keeps the phone's microphone only, not the headphones'.
 - Hearing aids and headphones without a microphone reply through the phone's.
 
-**To read on the phone** (`adb logcat -s TranslaterTiming`): `headphone button`, `reply control`, and
+**To read on the phone** (`adb logcat -s TranslaterTiming ReactNativeJS`): `headphone button`, `reply control: spoken`,
+`reply press … decoded in the pause, ended by itself`, `reply button shows`, and
 `reply headphone microphone type 7: link X ms, first sound Y ms later, used Z ms`. Type 7 is Bluetooth. `used` near the
 length of the reply means the headphones really heard it. `Room microphone ended, reopening` under `TranslaterAudio`
 means the two recordings did not live together.

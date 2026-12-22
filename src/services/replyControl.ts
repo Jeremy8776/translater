@@ -1,12 +1,13 @@
 import type { ReplyAction } from './recognitionService';
 
 /**
- * The life of a reply inside Listen: open, close, wait for the words, done. The screen button holds it open; a
- * headphone tap opens it and the next one closes it, because earbuds do not report press and release. Kept out of React so the order of
- * native calls and every way a press can end are tested without a phone.
+ * The life of a reply inside Listen: open, close, wait for the words, say them, done. The screen button holds it
+ * open until it is let go. A headphone tap opens one that closes by itself when the wearer stops speaking; another
+ * tap, or the button, closes it sooner. Kept out of React so the order of native calls and every way a press can end
+ * are tested without a phone.
  *
- * JavaScript timers stop while the app is not in front, so the limits that matter for a tap come from native as
- * 'silent' and 'longest'; the one here is a second guard for the screen button.
+ * JavaScript timers stop while the app is not in front, so what ends a tapped reply comes from native, as 'spoken',
+ * 'silent' and 'longest'; the limit here is a second guard for the screen button.
  *
  * Invariants: a reply stays open whatever happens to the headphones' microphone, because the phone's stands in;
  * playback held by a press is always let go again, by the release, the time limit, reset() or a
@@ -23,13 +24,23 @@ export interface ReplyState {
     held: boolean;
     /** Let go, and the words are not back yet. */
     working: boolean;
-    /** Opened by a headphone tap, so the button on the screen is tapped to finish it, not let go. */
+    /** The words are back, and the phone is translating them or saying them aloud. */
+    saying: boolean;
+    /** Opened by a headphone tap, so it finishes by itself; no finger is holding the button. */
     tapped: boolean;
     /** One short line for the wearer, or ''. */
     note: string;
 }
 
-export const RESTING: ReplyState = { held: false, working: false, tapped: false, note: '' };
+export const RESTING: ReplyState = { held: false, working: false, saying: false, tapped: false, note: '' };
+
+/** The one thing the button shows. The microphone is open in 'open' and 'held' and in no other. */
+export type ReplyPhase = 'open' | 'held' | 'working' | 'saying' | 'resting';
+
+export function replyPhase(state: ReplyState): ReplyPhase {
+    if (state.held) return state.tapped ? 'open' : 'held';
+    return state.working ? 'working' : state.saying ? 'saying' : 'resting';
+}
 
 const NOTES = {
     headphones: 'Listening through your headphones.',
@@ -79,11 +90,12 @@ export class ReplyControl {
                 if (this.state.tapped) this.release('');
                 else if (action === 'finish') this.set({ note: NOTES.phone });
                 break;
+            case 'spoken': if (this.state.tapped) this.release(''); break;
             case 'silent': if (this.state.tapped) this.release(NOTES.silent); break;
             case 'longest': this.release(NOTES.longest); break;
             case 'headphones': this.set({ note: NOTES.headphones }); break;
             case 'phone': this.set({ note: NOTES.phone }); break;
-            case 'lost': this.set({ note: this.state.tapped ? `${NOTES.lost} Tap the button to finish.` : NOTES.lost }); break;
+            case 'lost': this.set({ note: NOTES.lost }); break;
         }
     }
 
@@ -94,6 +106,9 @@ export class ReplyControl {
         if (!this.waiting) this.clearAnswer();
         this.set({ working: this.waiting > 0, note: heard || this.state.held || this.state.note ? this.state.note : 'Nothing heard. Please say it again.' });
     }
+
+    /** The phone has begun, or finished, turning replies into speech. */
+    saying(busy: boolean): void { if (busy !== this.state.saying) this.set({ saying: busy }); }
 
     /** Listening ended: nothing is held and nothing more will be answered. */
     reset(): void {

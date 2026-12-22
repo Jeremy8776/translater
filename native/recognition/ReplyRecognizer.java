@@ -24,16 +24,23 @@ import java.util.concurrent.atomic.AtomicReference;
  * installed. It is loaded after listening has begun, so Start is no slower.
  *
  * With headphones connected their microphone hears the reply and their tap controls it (ReplyHeadphones); each chunk
- * they cannot supply stays the phone's own. The time limits run here, on the audio, because JavaScript timers stop
- * when the app is not in front, which is when a tap is the only control.
+ * they cannot supply stays the phone's own. A reply opened by their tap finishes by itself when the wearer stops
+ * speaking (ReplyEnd); one held with a finger never does. That and the time limits run here, on the audio, because
+ * JavaScript timers stop when the app is not in front. JavaScript is told, and lets the press go as for a tap.
  *
- * Threading: take() runs on the capture thread and never waits for a decode; loading, decoding and release run on
- * one worker thread. The listener is called on that thread once per press, with "" when nothing was said.
+ * The words of a tapped reply are decoded as soon as a pause may be its end, so most of the silence that proves the
+ * end is not waited for twice. If the wearer goes on, that decode is thrown away.
+ *
+ * Threading: take() runs on the capture thread and never waits for a decode; loading, listening for the end, decoding
+ * and release run on one worker thread, in order. The listener is called on that thread once per press, with "" when nothing was said.
  */
 final class ReplyRecognizer implements AutoCloseable {
     interface Listener {
         void onReply(String text, long fromMs, long toMs, float pitchHz, int voicedFrames);
-        /** "silent": open for SILENT and nobody has spoken. "longest": the reply is as long as one can be. */
+        /**
+         * "spoken": a tapped reply is over, because the wearer has stopped. "silent": one was opened and nothing said.
+         * "longest": the reply is as long as one can be.
+         */
         void onControl(String action);
     }
 
@@ -41,8 +48,6 @@ final class ReplyRecognizer implements AutoCloseable {
     /** One voice, so longer than the room's window, but long audio is still cut, at a quiet moment. */
     private static final int WINDOW = ReplyHold.RATE * 12;
 
-    /** An accidental tap, or one headphones send by themselves, must not keep the room unheard for a minute. */
-    private static final int SILENT = ReplyHold.RATE * 8;
     /** Just under what ReplyHold keeps, so nothing said is cut without a sign. */
     private static final int LONGEST = ReplyHold.RATE * 58;
 
@@ -54,8 +59,20 @@ final class ReplyRecognizer implements AutoCloseable {
     /** Run when the headphones can play again after the open press. */
     private final AtomicReference<Runnable> released = new AtomicReference<>();
     private volatile boolean closed;
+    /** The open reply's end, when it is to be found; null for one held with a finger. Set by the capture thread. */
+    private volatile ReplyEnd ending;
+    /** The worker saw a pause and wants the reply so far, which only the capture thread may copy. */
+    private volatile ReplyEnd wanted;
     private OfflineRecognizer recognizer;
     private Vad detector;
+    /** What the last pause was decoded to; null once the wearer has gone on. Worker thread. */
+    private Heard early;
+
+    private static final class Heard {
+        final String text;
+        final PitchGender.Estimate pitch;
+        Heard(String text, PitchGender.Estimate pitch) { this.text = text; this.pitch = pitch; }
+    }
 
     ReplyRecognizer(File sentencePack, String language, ReplyHeadphones headphones, Listener listener) {
         this.headphones = headphones;
@@ -78,20 +95,61 @@ final class ReplyRecognizer implements AutoCloseable {
 
     /** Capture thread: whether this chunk, before gain, is the wearer replying. If so it may now hold headphone audio. */
     boolean take(float[] chunk, int count) {
-        if (headphones != null && button.busy() && headphones.take(chunk, count)) button.tail(ReplyHold.HEADSET_TAIL);
+        ReplyEnd open = ending;
+        boolean worn = headphones != null && button.busy() && headphones.take(chunk, count);
+        // The tail is for a word still on its way when the button is let go. After a proven silence there is none.
+        if (open != null && open.over()) button.tail(0);
+        else if (worn) button.tail(ReplyHold.HEADSET_TAIL);
+        else if (open != null) button.tail(ReplyHold.TAIL);
         boolean theirs = button.take(chunk, count, System.currentTimeMillis());
         ReplyHold.Press press = button.finished();
+        boolean began = button.began();
+        // The chunk that ends one press can begin the next, and then belongs to the next.
+        if (open != null && !began) listen(open, chunk, count);
         if (press != null) {
             if (headphones != null) headphones.end(() -> settle(null));
-            worker.execute(() -> answer(press));
+            ending = null;
+            worker.execute(() -> answer(press, open));
         }
-        if (button.began() && headphones != null) headphones.begin();
-        if (button.passed(SILENT, count)) {
-            float[] soFar = button.soFar();
-            worker.execute(() -> { if (!closed && detector != null && !speech(soFar)) listener.onControl("silent"); });
+        if (began && headphones != null && headphones.begin()) {
+            ReplyEnd next = new ReplyEnd(this::speaking);
+            ending = next;
+            worker.execute(() -> { early = null; if (detector != null) detector.reset(); });
+            listen(next, chunk, count);
         }
         if (button.passed(LONGEST, count)) listener.onControl("longest");
         return theirs;
+    }
+
+    /** Capture thread: pass a tapped reply's audio on, and a copy of all of it when a pause asked for one. */
+    private void listen(ReplyEnd reply, float[] chunk, int count) {
+        float[] heard = Arrays.copyOf(chunk, count);
+        worker.execute(() -> follow(reply, heard));
+        if (wanted != reply) return;
+        wanted = null;
+        float[] soFar = button.soFar();
+        worker.execute(() -> { if (!closed && reply.paused()) early = words(soFar); });
+    }
+
+    private void follow(ReplyEnd reply, float[] chunk) {
+        if (closed || detector == null) return;
+        int decided = reply.hear(chunk, chunk.length);
+        if (!reply.paused()) early = null;
+        // A decision about a press already let go must not close the one after it.
+        if (ending != reply) return;
+        if (decided == ReplyEnd.PAUSED) wanted = reply;
+        if (decided == ReplyEnd.DONE) {
+            headphones.finished();
+            listener.onControl("spoken");
+        }
+        if (decided == ReplyEnd.SILENT) listener.onControl("silent");
+    }
+
+    private boolean speaking(float[] window) {
+        detector.acceptWaveform(window);
+        boolean speaking = detector.isSpeechDetected();
+        while (!detector.empty()) detector.pop();
+        return speaking;
     }
 
     private void load(File directory, String language) {
@@ -113,7 +171,7 @@ final class ReplyRecognizer implements AutoCloseable {
             SileroVadModelConfig silero = new SileroVadModelConfig();
             silero.setModel(new File(directory, "silero_vad.onnx").getPath());
             silero.setThreshold(0.5f);
-            silero.setMinSilenceDuration(0.3f);
+            silero.setMinSilenceDuration(0.1f);
             silero.setMinSpeechDuration(0.1f);
             silero.setWindowSize(512);
             silero.setMaxSpeechDuration(60f);
@@ -129,26 +187,32 @@ final class ReplyRecognizer implements AutoCloseable {
         }
     }
 
-    private void answer(ReplyHold.Press press) {
+    private void answer(ReplyHold.Press press, ReplyEnd ended) {
         if (closed) return;
         long began = android.os.SystemClock.elapsedRealtime();
-        String text = "";
-        PitchGender.Estimate pitch = null;
-        boolean speech = false;
-        try {
-            speech = recognizer != null && detector != null && speech(press.samples);
-            if (speech) {
-                text = decode(press.samples);
-                // Four seconds are plenty for a pitch, and judging a long reply whole would delay it.
-                pitch = PitchGender.estimate(Arrays.copyOf(press.samples, Math.min(press.samples.length, ReplyHold.RATE * 4)), ReplyHold.RATE);
-            }
-        } catch (RuntimeException error) {
-            android.util.Log.w(LOG, "reply decode failed: " + error.getClass().getSimpleName());
-        }
+        Heard ready = ended != null && ended.paused() ? early : null;
+        early = null;
+        Heard heard = ready != null ? ready : detector != null && speech(press.samples) ? words(press.samples) : null;
+        boolean speech = heard != null;
+        String text = speech ? heard.text : "";
+        PitchGender.Estimate pitch = speech ? heard.pitch : null;
         // Durations and sizes only, never words.
         android.util.Log.i(LOG, "reply press " + (press.toMs - press.fromMs) + " ms, " + (speech ? "speech" : "no speech") + ", "
-            + text.length() + " chars, took " + (android.os.SystemClock.elapsedRealtime() - began) + " ms");
+            + text.length() + " chars, took " + (android.os.SystemClock.elapsedRealtime() - began) + " ms"
+            + (ready != null ? ", decoded in the pause" : "") + (ended != null && ended.over() ? ", ended by itself" : ""));
         listener.onReply(text, press.fromMs, press.toMs, pitch == null ? 0 : pitch.medianHz, pitch == null ? 0 : pitch.voicedFrames);
+    }
+
+    /** The words in audio known to hold speech, or null when it could not be decoded. Leaves the detector alone: it may be mid-reply. */
+    private Heard words(float[] samples) {
+        try {
+            if (recognizer == null) return null;
+            // Four seconds are plenty for a pitch, and judging a long reply whole would delay it.
+            return new Heard(decode(samples), PitchGender.estimate(Arrays.copyOf(samples, Math.min(samples.length, ReplyHold.RATE * 4)), ReplyHold.RATE));
+        } catch (RuntimeException error) {
+            android.util.Log.w(LOG, "reply decode failed: " + error.getClass().getSimpleName());
+            return null;
+        }
     }
 
     /** SenseVoice writes "The." or "I." for a silent press, which would then be said aloud, so silence is checked first. */

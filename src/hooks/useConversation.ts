@@ -20,7 +20,7 @@ import { SpeechJob } from '../services/outputRouter';
 import { ScreenAwake } from '../services/screenAwake';
 import { getLanguage, languageCode } from '../config/languages';
 import { ReplyTurns, withReplies } from '../services/replyTurns';
-import { replyBlocked, ReplyControl, ReplyState, RESTING } from '../services/replyControl';
+import { replyBlocked, ReplyControl, replyPhase, ReplyState, RESTING } from '../services/replyControl';
 import { ConversationView, modePlan } from '../config/conversationModes';
 import { RoomLevel } from '../services/roomLevel';
 import { SpeakerVerifier } from '../services/speakerVerification';
@@ -115,6 +115,9 @@ export function useConversation(options: ConversationOptions) {
         onState: state => { if (mounted.current) setReply(state); }, report: timingLog,
     });
     const replyControl = replyRef.current;
+    // After the screen has the change, so the log can be set against what the headphones did.
+    const phase = replyPhase(reply);
+    useEffect(() => { timingLog(`reply button shows ${phase}`); }, [phase]);
     /** Writes the transcript to the phone, so it outlives Stop, a mode switch and the app being killed. */
     const keeper = useRef<TranscriptKeeper | null>(null);
     if (!keeper.current) keeper.current = new TranscriptKeeper(transcriptFiles(), { report: timingLog });
@@ -237,10 +240,10 @@ export function useConversation(options: ConversationOptions) {
         );
         sessionRef.current = session;
         if (!plan.reply) { repliesRef.current = null; return session; }
-        const replies = new ReplyTurns({ self: selected.selfLanguage, other: selected.otherLanguage }, { engines, speak, now: () => Date.now(), report: timingLog }, events);
+        const replies = new ReplyTurns({ self: selected.selfLanguage, other: selected.otherLanguage }, { engines, speak, now: () => Date.now(), report: timingLog, onSaying: busy => replyControl.saying(busy) }, events);
         repliesRef.current = replies;
         return withReplies(session, replies);
-    }, [speak, timings, service, recordedEntries, settledTranslations]);
+    }, [speak, timings, service, recordedEntries, settledTranslations, replyControl]);
     /** Replying needs the sentence pack and a voice in their language. Without them Listen still starts, and the screen says why. */
     const prepareReply = async (language: string, otherLanguage: string) => {
         const [sentences, voice] = language ? await Promise.all([service.sentenceReady().catch(() => false), OfflineSpeechService.check(otherLanguage).catch(() => null)]) : [false, null];

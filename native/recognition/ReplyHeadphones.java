@@ -46,13 +46,18 @@ final class ReplyHeadphones implements AutoCloseable {
 
     boolean inUse() { return microphone.active(); }
 
-    void begin() {
+    /** Returns whether a tap opened this reply, so that it finishes by itself. */
+    boolean begin() {
         open = true;
         boolean byTap = tapped;
         tapped = false;
         controls.replying(true);
         microphone.begin(byTap);
+        return byTap;
     }
+
+    /** The reply has just ended by itself: a tap meant to finish it must not open another. */
+    void finished() { taps.settle(SystemClock.elapsedRealtime()); }
 
     boolean take(float[] chunk, int count) { return microphone.take(chunk, count); }
 

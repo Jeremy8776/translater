@@ -44,10 +44,11 @@ plan](../docs/IMPROVEMENT_PLAN.md).
   short pieces, serialises translation and playback, and keeps failed originals. In Listen every
   phrase is translated as the other person's, but a line the taught voiceprint confidently matches
   is marked as the wearer's and shown without being played.
-- Replying inside Listen: `services/replyControl.ts` is the life of the hold button, `replyTurns.ts` translates
+- Replying inside Listen: `services/replyControl.ts` is the life of a reply, held or tapped, `replyTurns.ts` translates
   and speaks each press beside Listen's session, and `replyEcho.ts` removes the phone's spoken reply from what
   Listen hears. `lineTranslation.ts` is the one guarded translation call both use. Natively, `ReplyHold.java` takes
-  the press out of the room audio and `ReplyRecognizer.java` recognises it. `components/ReplyButton.tsx` is the button.
+  the press out of the room audio, `ReplyRecognizer.java` recognises it, and `ReplyEnd.java` decides when a tapped one is
+  over. `components/ReplyButton.tsx` is the button.
   Headphones add their microphone and their tap: `ReplyHeadphones.java` joins `HeadsetMicrophone.java` (the call link and
   recording, with `HeadsetQueue.java` choosing headphone or phone audio per chunk) and `TapControls.java` (media buttons).
 - `services/recognitionService.ts` is the bridge to the native sherpa-onnx recogniser in

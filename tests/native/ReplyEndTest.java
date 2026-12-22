@@ -1,0 +1,71 @@
+package com.translater.recognition;
+
+/** A tapped reply ends soon after the wearer stops, and at no other time. */
+public final class ReplyEndTest {
+    private static final float WEARER = 0.05f;
+    private static final float ROOM = 0.005f;
+    private static final float HUSH = 0.0005f;
+
+    private static void check(boolean held, String what) { if (!held) throw new AssertionError(what); }
+
+    /** A detector that calls anything louder than a hush speech, near or far, as Silero does, and digital silence too. */
+    private static ReplyEnd open() { return new ReplyEnd(window -> Math.abs(window[0]) > HUSH || window[0] == 0); }
+
+    /** Say something this loud, in 100 ms reads; returns the ms into it of the wanted decision, or -1, failing on any other. */
+    private static int hear(ReplyEnd reply, float loud, int ms, int wanted) {
+        int at = -1;
+        for (int passed = 100; passed <= ms; passed += 100) {
+            float[] chunk = new float[1600];
+            java.util.Arrays.fill(chunk, loud);
+            int decided = reply.hear(chunk, chunk.length);
+            if (decided == wanted && wanted != ReplyEnd.NOTHING) { check(at < 0, "decided once"); at = passed; }
+            else check(decided == ReplyEnd.NOTHING || (wanted == ReplyEnd.DONE && decided == ReplyEnd.PAUSED && at < 0), "unexpected decision " + decided);
+        }
+        return at;
+    }
+
+    public static void main(String[] args) {
+        ReplyEnd plain = open();
+        hear(plain, HUSH, 3000, ReplyEnd.NOTHING);
+        hear(plain, WEARER, 2000, ReplyEnd.NOTHING);
+        check(!plain.paused() && !plain.over(), "still talking");
+        int end = hear(plain, HUSH, 3000, ReplyEnd.DONE);
+        check(end >= 600 && end <= 900, "ended " + end + " ms after the last word");
+        check(plain.paused() && plain.over(), "and stays ended");
+
+        // A pause inside a sentence offers an early decode and ends nothing; going on takes it back.
+        ReplyEnd thinking = open();
+        hear(thinking, WEARER, 1000, ReplyEnd.NOTHING);
+        check(hear(thinking, HUSH, 500, ReplyEnd.PAUSED) >= 300, "a pause worth decoding");
+        check(thinking.paused() && !thinking.over(), "paused, not over");
+        hear(thinking, WEARER, 500, ReplyEnd.NOTHING);
+        check(!thinking.paused(), "the early words are out of date");
+        check(hear(thinking, HUSH, 1000, ReplyEnd.DONE) > 0, "then it ends");
+        hear(thinking, WEARER, 300, ReplyEnd.NOTHING);
+        check(!thinking.over(), "a word after the end is not to be dropped");
+
+        // The family carries on after the wearer stops, 20 dB below.
+        ReplyEnd table = open();
+        hear(table, WEARER, 1500, ReplyEnd.NOTHING);
+        int over = hear(table, ROOM, 5000, ReplyEnd.DONE);
+        check(over >= 600 && over <= 1000, "ended over other people's talk after " + over + " ms");
+
+        // Someone as loud as the wearer cannot be told apart, so the reply stays open.
+        ReplyEnd loud = open();
+        hear(loud, WEARER, 1000, ReplyEnd.NOTHING);
+        hear(loud, WEARER / 2, 20000, ReplyEnd.NOTHING);
+
+        // Nothing said, by a hush or by digital silence, which Silero takes for speech: given up at 8 s, once.
+        for (float nothing : new float[] { HUSH, 0 }) {
+            int gone = hear(open(), nothing, 20000, ReplyEnd.SILENT);
+            check(gone >= 8000 && gone <= 8200, "gave up after " + gone + " ms");
+        }
+
+        // A cough is not a reply, and a first word at the last moment is not given up on.
+        ReplyEnd late = open();
+        hear(late, WEARER, 100, ReplyEnd.NOTHING);
+        hear(late, HUSH, 7700, ReplyEnd.NOTHING);
+        hear(late, WEARER, 1000, ReplyEnd.NOTHING);
+        check(hear(late, HUSH, 1000, ReplyEnd.DONE) > 0, "heard to its end");
+    }
+}

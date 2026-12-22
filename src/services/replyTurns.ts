@@ -22,7 +22,10 @@ import { genderFromPitch } from './voiceGender';
 /** One press as the native recogniser heard it; text is '' when nothing was said. */
 export interface HeardReply { text: string; spokenFrom: number; spokenTo: number; voicePitchHz?: number; voicedFrames?: number }
 
-type Dependencies = Pick<SessionDependencies, 'engines' | 'speak' | 'now' | 'report'>;
+type Dependencies = Pick<SessionDependencies, 'engines' | 'speak' | 'now' | 'report'> & {
+    /** True from hearing a reply until the last one has been said, or could not be. */
+    onSaying?: (busy: boolean) => void;
+};
 
 export class ReplyTurns {
     private entries: ConversationEntry[] = [];
@@ -30,6 +33,7 @@ export class ReplyTurns {
     private abort = new AbortController();
     private translations: TranslationQueue<ConversationEntry>;
     private output: OutputQueue;
+    private translating = 0;
 
     constructor(
         private languages: { self: string; other: string },
@@ -43,7 +47,7 @@ export class ReplyTurns {
             // An error part way through has still put some of the reply into the room, so it counts as played.
             try { played = await this.deps.speak(job) !== false; }
             finally { ended(this.deps.now(), played); }
-        }, { maxDepth: Infinity, onBacklog: () => undefined, onError: error => this.fail(error.message) });
+        }, { maxDepth: Infinity, onBacklog: () => this.progress(), onError: error => this.fail(error.message) });
     }
 
     /** A press has been recognised. Returns whether it held anything to say. */
@@ -58,9 +62,13 @@ export class ReplyTurns {
         };
         this.entries.push(entry);
         this.events.onEntry(entry);
+        this.translating++;
+        this.progress();
         this.translations.enqueue(entry);
         return true;
     }
+
+    private progress(): void { if (!this.abort.signal.aborted) this.deps.onSaying?.(this.translating + this.output.depth > 0); }
 
     /** Whether the phone is saying a reply; live captions would show it as someone talking. */
     sounding(): boolean { return this.echo.sounding(this.deps.now()); }
@@ -96,6 +104,9 @@ export class ReplyTurns {
             if (this.abort.signal.aborted) return;
             this.publish({ ...entry, status: 'failed' });
             this.fail(error instanceof Error ? error.message : 'Your reply could not be translated.');
+        } finally {
+            this.translating--;
+            this.progress();
         }
     }
 

@@ -107,7 +107,7 @@ export function TypeOnlyNotice({ notice, onType }: { notice: { title: string; bo
 function restingText(active: boolean, self: string, other: string): string {
     const from = getLanguage(other)?.name ?? other;
     const to = getLanguage(self)?.name ?? self;
-    return active ? `Listening for ${from}.` : `With headphones in, ${from} around you becomes ${to} in your ears. Once started, hold the button, or tap your headphones to start and finish, to reply aloud in ${from}.`;
+    return active ? `Listening for ${from}.` : `With headphones in, ${from} around you becomes ${to} in your ears. Once started, hold the button, or tap your headphones and speak, to reply aloud in ${from}.`;
 }
 
 type Conversation = ReturnType<typeof useConversation>;
@@ -121,6 +121,8 @@ function statusLine(c: Conversation): string {
     if (input?.name === 'Test recording') return 'Playing the test conversation';
     if (input && !input.phoneMicrophone) return `Listening through ${input.name}, nearby voices may be quieter`;
     // Below about 7 dB over the room, recognition produced nothing at all on the S24, so say so rather than sit silent.
+    // The room is not heard during a reply, so the words below must not say that it is.
+    if (c.reply.held) return 'Hearing you, not the room';
     if (c.quiet) return 'Too quiet to hear · move the phone closer to whoever is speaking';
     if (c.backlog > 0) return `Listening · ${c.backlog} waiting to be spoken`;
     return c.recording ? 'Listening · saving audio for replay' : 'Listening';

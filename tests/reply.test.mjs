@@ -11,7 +11,7 @@ const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 const settle = async () => { for (let index = 0; index < 8; index++) await tick(); };
 
 /** Listen's real session with replies beside it; only the translator, the speaker and the clock are fakes. */
-function table({ say = {}, speak } = {}) {
+function table({ say = {}, speak, onSaying } = {}) {
     const load = sourceLoader();
     const { ConversationSession } = load('src/services/conversationSession.ts');
     const { EngineRegistry } = load('src/services/translationEngine.ts');
@@ -30,7 +30,7 @@ function table({ say = {}, speak } = {}) {
     });
     const playing = [];
     const play = job => { jobs.push(job); return speak ? speak(job) : new Promise(resolve => playing.push(resolve)); };
-    const deps = { engines, speak: play, identify: () => null, now: () => clock, report: message => reports.push(message) };
+    const deps = { engines, speak: play, identify: () => null, now: () => clock, report: message => reports.push(message), onSaying };
     const events = { onEntry: entry => entries.push({ ...entry }), onError: message => errors.push(message), onBacklog: () => undefined };
     const session = new ConversationSession(
         { selfLanguage: 'ENGLISH', otherLanguage: 'CHINESE', preferOffline: true, commit: { stabilityMs: 100, minUnits: 1 }, maxQueueDepth: 4, listenOnly: true }, deps, events);
@@ -161,12 +161,12 @@ test('a press pauses the phone, a release resumes it, and the answer ends the wa
     const b = button();
     b.control.hold(true); b.control.hold(true); await settle();
     assert.deepEqual(b.calls, [['playback', true], ['reply', true]], 'a repeated press is one press');
-    assert.deepEqual(b.state(), { held: true, working: false, tapped: false, note: '' });
+    assert.deepEqual(b.state(), { held: true, working: false, saying: false, tapped: false, note: '' });
     b.control.hold(false); await settle();
     assert.deepEqual(b.calls.slice(2), [['reply', false], ['playback', false]]);
-    assert.deepEqual(b.state(), { held: false, working: true, tapped: false, note: '' });
+    assert.deepEqual(b.state(), { held: false, working: true, saying: false, tapped: false, note: '' });
     b.control.answered(true);
-    assert.deepEqual(b.state(), { held: false, working: false, tapped: false, note: '' });
+    assert.deepEqual(b.state(), { held: false, working: false, saying: false, tapped: false, note: '' });
     assert.equal(b.live(), 0);
 });
 
@@ -204,6 +204,51 @@ test('ending while held, or a recogniser that cannot hear replies, never leaves 
     assert.match(deaf.state().note, /Not ready/);
 });
 
+test('one headphone tap is enough: the reply finishes when the wearer stops, and only a tapped one', async () => {
+    const b = button();
+    b.control.act('spoken');
+    assert.equal(b.state(), undefined, 'nothing to finish, nothing started');
+    b.control.act('tap'); b.control.act('spoken'); await settle();
+    assert.deepEqual(b.calls, [['playback', true], ['reply', true], ['reply', false], ['playback', false]]);
+    assert.equal(b.state().working, true);
+    b.control.act('spoken'); await settle();
+    assert.equal(b.calls.length, 4, 'said twice, finished once');
+    b.control.answered(true);
+    b.control.hold(true); b.control.act('spoken'); await settle();
+    assert.equal(b.state().held, true, 'a finger decides for itself');
+});
+
+test('the button follows a tapped reply from open microphone to rest', async () => {
+    const { replyPhase } = sourceLoader()('src/services/replyControl.ts');
+    const b = button();
+    const shown = [];
+    const see = () => shown.push(replyPhase(b.state()));
+    b.control.act('tap'); see();
+    b.control.act('spoken'); see();
+    // In the order the screen gets them: the words are queued to be said, then the wait for them ends.
+    b.control.saying(true); b.control.answered(true); see();
+    b.control.saying(false); see();
+    b.control.hold(true); see();
+    b.control.reset(); see();
+    assert.deepEqual(shown, ['open', 'working', 'saying', 'resting', 'held', 'resting']);
+});
+
+test('replies count as being said from the first word heard until the last is spoken or has failed', async () => {
+    const seen = [];
+    const t = table({ say: { 'Pass the salt please.': new Error('no translator') }, onSaying: busy => seen.push(busy) });
+    await t.reply('We are leaving at six.');
+    assert.equal(seen.at(-1), true);
+    await t.finish();
+    assert.equal(seen.at(-1), false);
+    await t.reply('Pass the salt please.');
+    assert.equal(seen.at(-1), false);
+    await t.reply('See you tomorrow then.');
+    t.listening.stop();
+    const count = seen.length;
+    await t.finish();
+    assert.equal(seen.length, count, 'nothing after Listen has ended');
+});
+
 test('one headphone tap starts a reply and the next finishes it', async () => {
     const b = button();
     b.control.act('tap'); await settle();
@@ -213,7 +258,7 @@ test('one headphone tap starts a reply and the next finishes it', async () => {
     assert.match(b.state().note, /through your headphones/);
     b.control.act('tap'); await settle();
     assert.deepEqual(b.calls.slice(2), [['reply', false], ['playback', false]]);
-    assert.deepEqual(b.state(), { held: false, working: true, tapped: false, note: '' });
+    assert.deepEqual(b.state(), { held: false, working: true, saying: false, tapped: false, note: '' });
     b.control.answered(true);
     b.control.act('tap');
     assert.equal(b.state().held, true, 'and a third starts another');

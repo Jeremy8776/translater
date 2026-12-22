@@ -73,7 +73,7 @@ multiple people, ordinary headphones, no controls between turns, and no internet
 
 | Mode | What it does |
 | --- | --- |
-| **Listen** (default) | Hears Chinese only and speaks English into connected headphones, never the phone speaker; without headphones it is text only. Screen shows the English large with the Chinese as heard beneath. Hold **Hold to reply in Chinese**, speak English, let go: the phone says it aloud in Chinese and Listen carries on. With headphones in, tap them to start a reply and tap again to finish. The phone's microphone hears a tapped reply on Bluetooth headphones, so keep it near; the button on the screen uses the headphones' own. A reply needs no headphones, so this is also how you order at a counter. It is not live interpreting: nothing is said until you let go, and it hears only your own language. Replying is not yet measured on the phone. |
+| **Listen** (default) | Hears Chinese only and speaks English into connected headphones, never the phone speaker; without headphones it is text only. Screen shows the English large with the Chinese as heard beneath. Hold **Hold to reply in Chinese**, speak English, let go: the phone says it aloud in Chinese and Listen carries on. With headphones in, tap them once and speak: when you stop, the Chinese is said by itself. A second tap finishes sooner. The phone's microphone hears a tapped reply on Bluetooth headphones, so keep it near; the button on the screen uses the headphones' own. A reply needs no headphones, so this is also how you order at a counter. It is not live interpreting: nothing is said until you let go or stop speaking, and it hears only your own language. A pause of more than about 0.6 s ends a tapped reply, so for longer thoughts hold the button. That ending is measured on saved replies, not yet on the phone. |
 | **Face to face** | Two-way. The screen splits, the far half turned to face the other person; each half shows the other person's words translated, and your own words as heard along your edge. |
 | **Type** | Typed translation in either language. |
 
@@ -247,6 +247,7 @@ adb install -r android/app/build/outputs/apk/release/app-release.apk
 | `scripts/replay-recognition.py --push` | Pushes a WAV as the phone's silent test input |
 | `scripts/rolling-recognition.py` | Desktop replay of the phone's recogniser: `--language`, `--silence`, `--max-utterance`, `--fire-red-asr`, `--finish-only`, `--realtime` to charge phone-speed decodes |
 | `scripts/reply-press-bench.py` | Which recogniser hears a held reply best, with other people talking behind it |
+| `scripts/reply-end-bench.py` | How short a silence can finish a tapped reply without cutting it off, alone and over other people's talk |
 | `scripts/reply-echo-bench.py`, `.mjs` | How much of the phone's own spoken reply gets back into Listen, on saved four-channel recordings |
 | `scripts/score-conversation.py` | Error per scripted line window |
 | `scripts/score-latency.py` | Error in conversation order, and when each line finished after it was spoken |

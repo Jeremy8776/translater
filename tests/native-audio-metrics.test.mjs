@@ -18,6 +18,7 @@ for (const [area, name, description, ...needs] of [
     ['recognition', 'ReferenceQueue', 'native echo reference is released in order just before the capture that can echo it, never stale'],
     ['recognition', 'RollingCommit','native rolling recognition releases stable words once, as whole clauses, across a moving window'],
     ['recognition', 'ReplyHold', 'native reply button takes its press out of the room audio whole, and answers every press once'],
+    ['recognition', 'ReplyEnd', 'native tapped reply ends soon after the wearer stops, never before they speak, whoever else is talking', 'ReplyHold'],
     ['recognition', 'HeadsetQueue', 'native reply uses headphone audio when it is real and the phone whenever it is late, silent or gone', 'ReplyHold'],
     ['recognition', 'HeadsetMicPolicy', 'native reply microphone belongs to the headphones being worn, and only Bluetooth needs a call link'],
     ['recognition', 'MediaTap', 'native headphone tap is counted once whichever play or pause code it arrives as'],

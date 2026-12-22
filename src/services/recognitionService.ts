@@ -24,10 +24,10 @@ export interface RecognitionMetrics {
 }
 /**
  * What native reports about an open reply. tap: the headphones were tapped; finish: they closed their microphone
- * link, which is how a tap arrives while it is open; silent and longest: native time limits. headphones, phone and
- * lost: which microphone hears the reply, and why it is not the headphones.
+ * link, which is how a tap arrives while it is open; spoken: the wearer has stopped, so a tapped reply is over; silent
+ * and longest: native time limits. headphones, phone and lost: which microphone hears the reply, and why it is not the headphones.
  */
-export type ReplyAction = 'tap' | 'finish' | 'silent' | 'longest' | 'headphones' | 'phone' | 'lost';
+export type ReplyAction = 'tap' | 'finish' | 'spoken' | 'silent' | 'longest' | 'headphones' | 'phone' | 'lost';
 export interface RecognitionCallbacks {
     text: (value: RecognitionText) => void;
     /** Arrives after the matching final so voice clustering never delays translation. */
