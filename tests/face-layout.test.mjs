@@ -4,7 +4,6 @@ import { sourceLoader } from './load-source.mjs';
 
 const load = sourceLoader({ react: {}, 'react-native': {} });
 const { captionThread, captionOpacity, askable, THREAD_LINES } = load('src/services/faceLayout.ts');
-const { nextPosture, INITIAL_POSTURE, HOLD_MS } = load('src/services/posture.ts');
 const { facePhrase } = load('src/config/facePhrases.ts');
 
 const entry = (from, to, original, translated, status = 'complete') => ({ id: original, from, to, original, translated, status, isSelf: null, directedBy: 'language' });
@@ -57,28 +56,6 @@ test('a request is offered only right after the other person finishes a line', (
     assert.equal(askable(captionThread(said, [], 'CHINESE')), null, 'the last line was the reader\'s own');
     assert.equal(askable(captionThread(said, [liveLine('CHINESE', 'ENGLISH', '明天')], 'ENGLISH')), null);
     assert.equal(askable([]), null);
-});
-
-test('posture changes only past a threshold held long enough, so a nudge never flips the layout', () => {
-    let state = INITIAL_POSTURE;
-    state = nextPosture(state, 60, 1000);
-    assert.equal(state.flat, true, 'not yet held');
-    state = nextPosture(state, 60, 1000 + HOLD_MS - 1);
-    assert.equal(state.flat, true);
-    state = nextPosture(state, 60, 1000 + HOLD_MS);
-    assert.equal(state.flat, false, 'held up long enough');
-    // Between the thresholds the posture stays as it is.
-    state = nextPosture(state, 32, 5000);
-    state = nextPosture(state, 32, 5000 + HOLD_MS * 2);
-    assert.equal(state.flat, false);
-    // A brief dip to flat that bounces back does not count.
-    state = nextPosture(state, 10, 9000);
-    state = nextPosture(state, 60, 9200);
-    state = nextPosture(state, 60, 9000 + HOLD_MS * 2);
-    assert.equal(state.flat, false);
-    state = nextPosture(state, 10, 12000);
-    state = nextPosture(state, 12, 12000 + HOLD_MS);
-    assert.equal(state.flat, true);
 });
 
 test('fixed lines come in the reader\'s language, and English when there is none', () => {

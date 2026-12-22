@@ -16,7 +16,7 @@ function register(contents) {
 function copySources(root) {
     const destination = path.join(root, 'android/app/src/main/java/com/translater/speech');
     fs.mkdirSync(destination, { recursive: true });
-    for (const filename of ['TranslatorSpeechModule.java', 'TranslatorSpeechPackage.java', 'TranslatorAudioProbe.java', 'AudioChannelMetrics.java', 'OfflineSpeechModule.java', 'OfflineVoicePolicy.java', 'OutputRoutePolicy.java', 'PcmPlayer.java', 'PlaybackTurns.java', 'VoiceChoicePolicy.java', 'VoiceProbe.java', 'WavPcm.java', 'NeuralVoices.java', 'NeuralVoicePolicy.java', 'EnglishPhonemes.java', 'KeyboardLanguageModule.java', 'ScreenAwakeModule.java', 'PostureModule.java']) {
+    for (const filename of ['TranslatorSpeechModule.java', 'TranslatorSpeechPackage.java', 'TranslatorAudioProbe.java', 'AudioChannelMetrics.java', 'OfflineSpeechModule.java', 'OfflineVoicePolicy.java', 'OutputRoutePolicy.java', 'PcmPlayer.java', 'PlaybackTurns.java', 'VoiceChoicePolicy.java', 'VoiceProbe.java', 'WavPcm.java', 'NeuralVoices.java', 'NeuralVoicePolicy.java', 'EnglishPhonemes.java', 'KeyboardLanguageModule.java', 'ScreenAwakeModule.java']) {
         fs.copyFileSync(path.join(root, 'native/speech', filename), path.join(destination, filename));
     }
     const recognition = path.join(root, 'android/app/src/main/java/com/translater/recognition');

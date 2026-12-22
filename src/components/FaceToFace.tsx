@@ -8,7 +8,6 @@ import { FaceHalf } from './FaceHalf';
 import { useConversation } from '../hooks/useConversation';
 import { Side } from '../services/faceLayout';
 import { speakOnTable } from '../services/faceSpeech';
-import { useFlat } from '../services/posture';
 import { facePhrase, Request } from '../config/facePhrases';
 
 interface Props {
@@ -26,7 +25,8 @@ const REQUEST_MS = 5000;
  * half faces you, and each is a caption thread of the conversation. The halves stay the same size, since a
  * screen that resizes as people talk is hard to read. The controls sit on the line between the halves,
  * where both can reach them, and carry only the listening dot while all is well. Whose turn it is shows
- * as a glow along the reader's own edge (FaceHalf), where they are already looking. Lifting the phone shows only your half, upright; laying it down splits the screen again.
+ * as a glow along the reader's own edge (FaceHalf), where they are already looking. Both halves stay however
+ * the phone is held: people pick it up mid-conversation, and the other person still needs their side.
  */
 export function FaceToFace(props: Props) {
     const { theme } = useAppTheme();
@@ -34,7 +34,6 @@ export function FaceToFace(props: Props) {
     const { conversation, selfLanguage, otherLanguage } = props;
     const active = conversation.listening || conversation.starting;
     const live = conversation.listening ? conversation.live : [];
-    const flat = useFlat(active);
 
     const [request, setRequest] = useState<{ to: Side; id: Request } | null>(null);
     useEffect(() => {
@@ -61,7 +60,7 @@ export function FaceToFace(props: Props) {
         request={requestFor(side)} onRequest={id => send(side, id)} />;
 
     return <View style={styles.root}>
-        {flat && half('other')}
+        {half('other')}
         <View style={styles.strip}>
             {conversation.error ? <>
                 <Text accessibilityRole="alert" numberOfLines={2} style={styles.error}>{conversation.error}</Text>
