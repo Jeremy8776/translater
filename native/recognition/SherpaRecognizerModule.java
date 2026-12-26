@@ -114,8 +114,8 @@ public final class SherpaRecognizerModule extends ReactContextBaseJavaModule imp
             try {
                 long began = SystemClock.elapsedRealtime();
                 File directory = RecognitionModel.locateSentenceModel(context);
-                File qwen3 = RollingRecognizer.locateQwen3(context.getExternalFilesDir("recognition-candidates"));
-                boolean loaded = directory != null && RollingRecognizer.warm(directory, qwen3, listenPack(qwen3, listen), listen == null ? "" : listen);
+                File qwen3 = SentenceModel.locateQwen3(context.getExternalFilesDir("recognition-candidates"));
+                boolean loaded = directory != null && SentenceModel.warm(directory, qwen3, listenPack(qwen3, listen), listen == null ? "" : listen);
                 if (loaded) android.util.Log.i("TranslaterTiming", "sentence recogniser loaded ahead of Start in " + (SystemClock.elapsedRealtime() - began) + " ms");
                 promise.resolve(loaded);
             } catch (RuntimeException | LinkageError error) { promise.resolve(false); }
@@ -157,7 +157,7 @@ public final class SherpaRecognizerModule extends ReactContextBaseJavaModule imp
             if (sentenceDirectory != null) {
                 try {
                     File candidates = context.getExternalFilesDir("recognition-candidates");
-                    File qwen3 = RollingRecognizer.locateQwen3(candidates);
+                    File qwen3 = SentenceModel.locateQwen3(candidates);
                     // Listening one way uses the Chinese listening pack when installed; two-way keeps SenseVoice for its language detection and speed.
                     // Chinese only: on soft English across a table FireRed drifted into invented Chinese (67% against SenseVoice's 35%).
                     File fireRed = listenPack(qwen3, listen);
@@ -213,13 +213,14 @@ public final class SherpaRecognizerModule extends ReactContextBaseJavaModule imp
                     @Override public void onDraft(String text) { emit(token, id, "recognitionReplyDraft", RecognitionEvents.reply(text, 0, 0, 0, 0)); }
                     @Override public void onControl(String action) { emitControl(token, id, action); }
                 });
+            if (reply != null) sentences.others(reply::others);
             short[] input = new short[1600];
             android.media.AudioTimestamp stamp = new android.media.AudioTimestamp();
             long began = SystemClock.elapsedRealtime();
             long reportAt = began;
             String previous = "";
             boolean captioning = true;
-            InputGain level = new InputGain();
+            InputGain level = new InputGain(), nearby = null;
             // Content-free diagnostics for logcat: level before gain, gain, and result counts only.
             double levelSum = 0;
             int levelFrames = 0, partials = 0, finals = 0;
@@ -264,10 +265,16 @@ public final class SherpaRecognizerModule extends ReactContextBaseJavaModule imp
                 // SenseVoice reads the signal before gain better than after it (RollingRecognizer.accept).
                 float[] ungained = sentences == null ? null : toFloat(input, count);
                 float[] pcm = toFloat(input, count);
-                // Held to reply: the audio is the wearer's and the room recogniser hears silence, which ends an open line
-                // as any pause does. Gain is left alone, so a voice at the phone does not turn the room down afterwards.
+                // Held to reply: the audio is the wearer's and the room recogniser hears silence. An open microphone hears
+                // the family too, so it gets both. The room's gain is left alone, so a voice at the phone does not turn it down.
                 boolean replying = reply != null && reply.take(ungained, count);
-                if (replying) { java.util.Arrays.fill(ungained, 0f); java.util.Arrays.fill(pcm, 0f); }
+                boolean shared = replying && reply.sharesRoom();
+                if (!shared) nearby = null;
+                if (shared) {
+                    System.arraycopy(ungained, 0, pcm, 0, count);
+                    if (nearby == null) nearby = new InputGain();
+                    nearby.process(pcm, count);
+                } else if (replying) { java.util.Arrays.fill(ungained, 0f); java.util.Arrays.fill(pcm, 0f); }
                 else level.process(pcm, count);
                 if (tape != null) tape.frame(raw, pcm, microphone == null ? null : replying && reply.headphoneAudio() != null ? reply.headphoneAudio() : microphone.second(), playback.fill(capturedNanos, count), count);
                 // A recording is capped at half an hour. An unbounded run used to be cut into ten-minute
@@ -296,7 +303,7 @@ public final class SherpaRecognizerModule extends ReactContextBaseJavaModule imp
                     text = recognizer.getResult(stream).getText();
                     endpoint = recognizer.isEndpoint(stream);
                 }
-                if (sentences != null) { sentences.caption(text); sentences.accept(ungained, pcm, count); }
+                if (sentences != null) { sentences.caption(text); sentences.accept(ungained, pcm, count, shared); }
                 metrics.record(count, SystemClock.elapsedRealtimeNanos() - computeStart, !text.isEmpty());
                 // In hybrid mode the streaming model's endpoint text is not a final: SenseVoice supplies it.
                 if (!text.isEmpty() && (!text.equals(previous) || endpoint) && !(endpoint && sentences != null)) {

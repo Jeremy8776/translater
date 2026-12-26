@@ -19,8 +19,8 @@ export interface ModePlan {
     /** Languages whose voices are loaded before the first line. */
     voices: string[];
     /**
-     * Whether audio gives way to people in the room (Face to face): a line ready while someone talks is dropped,
-     * and someone talking over a line stops it. See services/roomYield.ts.
+     * Whether audio gives way to people in the room (Face to face): a line ready while someone talks waits for a
+     * gap, and someone talking over a line stops it. See services/roomYield.ts.
      */
     yieldsToRoom: boolean;
     /** The recogniser code the wearer's held replies are heard in, or '' where there is no reply button. */

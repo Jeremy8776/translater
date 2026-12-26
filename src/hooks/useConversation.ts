@@ -10,13 +10,12 @@ import { createLlmEngine } from '../services/engines/llmEngine';
 import { isRequestingPermission } from '../services/permissionService';
 import { OfflineSpeechService } from '../services/offlineSpeechService';
 import { LiveCaption, LiveLine } from '../services/liveCaption';
-import { waitForQuiet } from '../services/quietGate';
-import { BargeIn, YIELD_GRACE_MS } from '../services/roomYield';
+import { RoomYield } from '../services/roomYield';
 import { SpeakerTracker } from '../services/speakerTracker';
 import { PreferencesService } from '../services/preferencesService';
 import { preference } from '../config/voiceChoice';
 import { DEFAULT_MICROPHONE_PROCESSING, MicrophoneProcessing } from '../config/microphone';
-import { SpeechJob } from '../services/outputRouter';
+import { Said, SpeechJob } from '../services/outputRouter';
 import { ScreenAwake } from '../services/screenAwake';
 import { getLanguage, languageCode } from '../config/languages';
 import { ReplyTurns, withReplies } from '../services/replyTurns';
@@ -92,15 +91,13 @@ export function useConversation(options: ConversationOptions) {
     const chosenVoices = useRef<Record<string, string>>({});
     /** The cloud voices switch, read with them: off means no translated text leaves the phone to be spoken. */
     const cloudVoices = useRef(false);
-    /** Whether the voice detector hears someone talking right now. */
-    const roomSpeaking = useRef(false);
-    /** Face to face: someone talking over a translation stops it (services/roomYield.ts). */
-    const bargeRef = useRef<BargeIn | null>(null);
-    if (!bargeRef.current) bargeRef.current = new BargeIn(() => {
-        timingLog('speech stopped: someone kept talking over it, the caption stays');
-        void OfflineSpeechService.stop();
-    });
-    const bargeIn = bargeRef.current;
+    /** Face to face: translations wait for a gap, and stop for a person but not for the phone's own voice. */
+    const roomRef = useRef<RoomYield | null>(null);
+    if (!roomRef.current) roomRef.current = new RoomYield({
+        pause: () => void OfflineSpeechService.holdPlayback('all'), resume: () => void OfflineSpeechService.holdPlayback('own'),
+        release: () => void OfflineSpeechService.holdPlayback('none'), stop: () => void OfflineSpeechService.stop(),
+    }, timingLog);
+    const room = roomRef.current;
     /**
      * Whether the display is being held on. False means the phone sleeps at its own timeout and
      * takes the session with it, which is a build without the native bridge, so say so on screen.
@@ -125,7 +122,7 @@ export function useConversation(options: ConversationOptions) {
     const transcript = keeper.current;
 
     /** Device speech currently follows system output; destination-specific native routing is pending. */
-    const speak = useCallback(async (job: SpeechJob): Promise<boolean> => {
+    const speak = useCallback(async (job: SpeechJob): Promise<Said> => {
         const translated = timings.get(job.id);
         // A test recording stands in for the room; speaking would put sound in the room it replaces.
         // Listen plays only in headphones (never the room), so a test recording still exercises its speech and voices.
@@ -135,15 +132,6 @@ export function useConversation(options: ConversationOptions) {
         // With the phone speaker switched off, the other person reads the translation on screen instead.
         if (job.destination === 'speaker' && optionsRef.current.speakerAllowed === false) { timingLog('speech kept on screen, speaker off'); timings.delete(job.id); return false; }
         const began = Date.now();
-        // Face to face gives way to people: a line ready while someone talks gets one breath, then is dropped.
-        // They have read it on screen already; queuing it (up to 1.5 s before 14/12/2026) played it over their reply.
-        // Listen never waits: headphones cannot mask the room.
-        const gap = plan.yieldsToRoom ? await waitForQuiet(() => roomSpeaking.current, { maxWaitMs: YIELD_GRACE_MS }) : 0;
-        if (plan.yieldsToRoom && roomSpeaking.current) {
-            timingLog(`speech dropped after ${gap} ms: someone is talking, the caption stays`);
-            timings.delete(job.id);
-            return false;
-        }
         // Recognition keeps listening while the phone speaks; native echo cancellation removes our own playback.
         // The wearer's translations go to their headphones when connected; the other party's to the phone speaker.
         // Speaker off: the other person's words, translated for you, still reach your headphones but never fall back to the speaker.
@@ -151,16 +139,18 @@ export function useConversation(options: ConversationOptions) {
         const destination = job.destination === 'reply' ? 'reply' : listen || (job.destination === 'earbuds' && optionsRef.current.speakerAllowed === false) ? 'earbuds-private' : job.destination;
         let route: string | null = null;
         const voices = preference(chosenVoices.current, languageCode(job.language).toLowerCase(), job.gender, cloudVoices.current);
-        const yields = plan.yieldsToRoom;
-        if (yields) bargeIn.begin();
-        try { route = await OfflineSpeechService.speak(job.text, job.language, destination, job.rate ?? 1, voices, cloudVoices.current); }
+        const ended = plan.yieldsToRoom ? room.begin() : null;
+        let interrupted = false;
+        const say = () => OfflineSpeechService.speak(job.text, job.language, destination, job.rate ?? 1, voices, cloudVoices.current);
+        const replies = listen && destination !== 'reply' ? repliesRef.current : null;
+        try { route = await (replies ? replies.inEar(job.text, say) : say()); }
         finally {
-            if (yields) bargeIn.end();
-            timingLog(`speech for ${destination} waited ${translated === undefined ? '?' : began - translated} ms, gap ${gap} ms, played ${Date.now() - began - gap} ms via ${route ?? 'unreported route'}`);
+            interrupted = ended?.() ?? false;
+            timingLog(`speech for ${destination} waited ${translated === undefined ? '?' : began - translated} ms, played ${Date.now() - began} ms via ${route ?? 'unreported route'}`);
             timings.delete(job.id);
         }
-        return route !== 'no headphones';
-    }, [timings]);
+        return interrupted ? 'interrupted' : route !== 'no headphones';
+    }, [timings, room]);
 
     const build = useCallback(async () => {
         const selected = { ...optionsRef.current };
@@ -236,7 +226,7 @@ export function useConversation(options: ConversationOptions) {
                 shortStitchMs: 1700,
                 listenOnly: plan.direction === 'in',
             },
-            { engines, speak, identify, track: embedding => speakers.identify(embedding), now: () => Date.now(), report: timingLog },
+            { engines, speak, identify, track: embedding => speakers.identify(embedding), now: () => Date.now(), report: timingLog, room: plan.yieldsToRoom ? room : undefined },
             events,
         );
         sessionRef.current = session;
@@ -244,7 +234,7 @@ export function useConversation(options: ConversationOptions) {
         const replies = new ReplyTurns({ self: selected.selfLanguage, other: selected.otherLanguage }, { engines, speak, now: () => Date.now(), report: timingLog, onSaying: busy => replyControl.saying(busy) }, events);
         repliesRef.current = replies;
         return withReplies(session, replies);
-    }, [speak, timings, service, recordedEntries, settledTranslations, replyControl]);
+    }, [speak, timings, service, recordedEntries, settledTranslations, replyControl, room]);
     /** Replying needs the sentence pack and a voice in their language. Without them Listen still starts, and the screen says why. */
     const prepareReply = async (language: string, otherLanguage: string) => {
         const [sentences, voice] = language ? await Promise.all([service.sentenceReady().catch(() => false), OfflineSpeechService.check(otherLanguage).catch(() => null)]) : [false, null];
@@ -289,14 +279,14 @@ export function useConversation(options: ConversationOptions) {
             settingsLog(`display ${held ? 'held on for this session' : 'not held: the screen will sleep and stop listening'}`);
             if (mounted.current) setAwake(held);
         }),
-        onActivity: speaking => { roomSpeaking.current = speaking; bargeIn.activity(speaking); },
+        onActivity: speaking => room.activity(speaking),
         onListening: value => {
             if (value && optionsRef.current.view === 'listen') void service.holdsBackground().then(held => {
                 if (!held) return;
                 settingsLog('listening continues with the screen off');
                 void ScreenAwake.set(false);
             });
-            if (!value) { replyControl.reset(); roomSpeaking.current = false; bargeIn.reset(); } roomLevel.reset(); if (mounted.current) { setListening(value); setQuiet(false); if (!value) { setBacklog(0); setInput(null); setHearing(''); captionRef.current?.clear(); setLive([]); } }
+            if (!value) { replyControl.reset(); room.reset(); } roomLevel.reset(); if (mounted.current) { setListening(value); setQuiet(false); if (!value) { setBacklog(0); setInput(null); setHearing(''); captionRef.current?.clear(); setLive([]); } }
         },
         onHypothesis: value => {
             // The screen never shows the phone hearing its own playback, or the wearer's reply as someone else's words.

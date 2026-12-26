@@ -18,7 +18,14 @@ public final class RoomActivity {
     private static final long PHONE_TAIL_MS = 400;
     private static volatile long phoneUntil;
 
+    /** Set while the headphones' call link carries sound, which is when a call-type track is heard in them and a music one is not. */
+    private static volatile boolean callLink;
+
     private RoomActivity() { }
+
+    public static boolean callLink() { return callLink; }
+
+    static void callLink(boolean value) { callLink = value; }
 
     /** Playback, for every frame the phone's own speaker is given: a reply's open microphone must not hear it. */
     public static void phoneSpeaks() { phoneUntil = android.os.SystemClock.elapsedRealtime() + PHONE_TAIL_MS; }

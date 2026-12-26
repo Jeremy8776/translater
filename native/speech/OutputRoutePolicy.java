@@ -78,6 +78,7 @@ public final class OutputRoutePolicy {
             case BLUETOOTH_A2DP: return "Bluetooth headphones";
             case BLE_HEADSET: return "Bluetooth LE headphones";
             case USB_HEADSET: return "USB headphones";
+            case 7: return "Bluetooth headphones, by call";
             case HEARING_AID: return "hearing aid";
             default: return "output type " + type;
         }

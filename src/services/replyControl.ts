@@ -7,7 +7,7 @@ import type { ReplyAction } from './recognitionService';
  * native calls and every way a press can end are tested without a phone.
  *
  * What the phone may say meanwhile depends on the microphone. The headphones' hears the wearer over the phone, so
- * replies are said while they talk and only the headphones are silent. The phone's does not, so everything waits for a pause.
+ * replies are said while they talk, and headphone lines go over the call link their microphone needs (PlaybackPath.java). The phone's does not, so everything waits for a pause.
  *
  * JavaScript timers stop while the app is not in front, so when a tapped reply begins and ends comes from native, as
  * 'speaking', 'spoken' and 'quiet'. The time limit here is for the screen button alone.
@@ -56,8 +56,11 @@ const NOTES = {
     longest: 'That was the longest reply. Start another to go on.',
 };
 
-/** What the phone may not say for now: anything, or only what goes to the headphones. */
-export type PlaybackHold = 'all' | 'headphones' | 'none';
+/**
+ * What the phone may not say for now: anything, or music-quality sound in the headphones, whose lines then go over the call link or wait.
+ * 'own' carries on like 'none', without lowering the voice for what the room detector hears: it is the phone itself.
+ */
+export type PlaybackHold = 'all' | 'headphones' | 'own' | 'none';
 
 export interface ReplyDependencies {
     /** Pause what the phone is saying where it is, or let it go on. */

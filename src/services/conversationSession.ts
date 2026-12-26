@@ -1,7 +1,8 @@
 import { CommitPolicy, PhraseCommitter, Hypothesis } from './phraseCommitter';
 import { EchoRejector } from './echoRejector';
 import { EngineRegistry } from './translationEngine';
-import { destinationFor, OutputQueue, SpeechJob } from './outputRouter';
+import { destinationFor, OutputQueue, Said, SpeechJob } from './outputRouter';
+import { LINE_LIFE_MS, RoomYield } from './roomYield';
 import { isNoisePhrase, resolveDirection, splitByLanguage, whollyIn } from './languageDetection';
 import { TranslationQueue } from './translationQueue';
 import { cleanRecognized, joinSegments, segment } from './textSegments';
@@ -72,8 +73,10 @@ function continuesClause(text: string): boolean {
 
 export interface SessionDependencies {
     engines: EngineRegistry;
-    /** Resolves when playback finishes; false when nothing was played (speaker off, test input). */
-    speak: (job: SpeechJob) => Promise<boolean | void>;
+    /** Resolves when playback finishes, with what became of the line. */
+    speak: (job: SpeechJob) => Promise<Said>;
+    /** Face to face: lines wait for a gap in the room, and the phone's own voice is told from a person's. */
+    room?: Pick<RoomYield, 'gap' | 'heardItself'>;
     /**
      * Whether a voice embedding belongs to the wearer. `SpeakerVerifier.identify` satisfies
      * this directly. Returning null means unresolved, which routes to the earbuds rather
@@ -126,6 +129,8 @@ export class ConversationSession {
     /** Latest original text per entry id, so a translation of an earlier, shorter version is ignored. */
     private versions = new Map<string, string>();
     private spoken = new Set<string>();
+    /** When each entry's words were heard, to tell the phone's own voice; kept only with deps.room. */
+    private spans = new Map<string, { from: number; to: number }>();
     /** Native sentence id to entries created from it; voice evidence arrives off the text path. */
     private segmentEntries = new Map<number, Set<string>>();
     private pendingSpeakers = new Map<number, number[]>();
@@ -141,7 +146,17 @@ export class ConversationSession {
         private events: SessionEvents,
     ) {
         this.committer = new PhraseCommitter(config.commit, phrase => this.handlePhrase(phrase.id, phrase.text));
-        this.queue = new OutputQueue(job => this.aloud(job.text, async () => await this.deps.speak(job) !== false), {
+        const room = deps.room;
+        this.queue = new OutputQueue(async job => {
+            let said: Said;
+            await this.aloud(job.text, async () => (said = await this.deps.speak(job)) !== false);
+            return said;
+        }, {
+            room: room && { gap: again => room.gap(again), stale: job => {
+                const old = this.deps.now() - (job.at ?? 0) > LINE_LIFE_MS;
+                if (old) this.deps.report?.('speech dropped: no gap in time, the caption stays');
+                return old;
+            } },
             maxDepth: config.maxQueueDepth,
             onBacklog: depth => this.events.onBacklog(depth),
             onError: error => this.events.onError(error.message),
@@ -266,10 +281,18 @@ export class ConversationSession {
         const speaker = this.config.listenOnly ? isSelf === true : isSelf ?? (directedBy === 'language' ? from === this.config.selfLanguage : null);
         const stitchMs = this.config.stitchMs ?? 0;
         const now = this.deps.now();
+        const span = this.activeSpan;
+        // Whoever speaks has read what was waiting to be said to them.
+        if (this.deps.room && !(span && this.deps.room.heardItself(span))) {
+            const answered = this.queue.answered(from);
+            if (answered) this.deps.report?.(`speech dropped: ${answered} answered before a gap, the caption stays`);
+        }
         const open = this.open;
         if (open && open.entry.from === from && open.entry.to === to && now - open.at <= open.window) {
             // The same sentence continuing after a short pause: grow the entry instead of fragmenting it.
             const grown: ConversationEntry = { ...open.entry, original: joinSegments([...segment(open.entry.original), ...segment(text)]), status: 'pending' };
+            const before = this.spans.get(grown.id);
+            if (span && before) this.spans.set(grown.id, { from: before.from, to: span.to });
             this.submit(grown);
             if (stitchMs > 0) { this.open = { entry: grown, at: now, window: stitchMs }; this.armClose(stitchMs); }
             else if (continuesClause(grown.original)) {
@@ -296,6 +319,7 @@ export class ConversationSession {
             ids.add(entry.id);
             this.segmentEntries.set(this.activeSegmentId, ids);
         }
+        if (span && this.deps.room) this.spans.set(entry.id, span);
         this.submit(entry);
         const shortStitchMs = this.config.shortStitchMs ?? 0;
         if (stitchMs > 0) { this.open = { entry, at: now, window: stitchMs }; this.armClose(stitchMs); }
@@ -330,6 +354,9 @@ export class ConversationSession {
         // match costs nothing but silence for one line. Upgrade to skipping the translation once the
         // match threshold has been measured on real sessions; until then it costs translator time.
         if (this.config.listenOnly && (entry.isSelf === true || this.understood(entry))) return;
+        // The phone's own voice stays readable, in case it was a person after all, but is not said back to the room.
+        const span = this.spans.get(entry.id);
+        if (span && this.deps.room?.heardItself(span)) { this.deps.report?.('speech skipped: the phone heard itself, the caption stays'); return; }
         this.enqueue(entry, entry.translated);
     }
 
@@ -394,6 +421,7 @@ export class ConversationSession {
             language: entry.to,
             destination: destinationFor(entry.isSelf),
             gender: entry.voiceGender,
+            at: this.deps.now(),
         });
     }
 

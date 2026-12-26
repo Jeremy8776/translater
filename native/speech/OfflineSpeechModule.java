@@ -442,7 +442,7 @@ public final class OfflineSpeechModule extends ReactContextBaseJavaModule {
         }
     }
 
-    /** Pause "all" lines or those in the "headphones" where they are, or carry on from there with "none": the wearer is replying (PcmPlayer.hold). */
+    /** Pause "all" lines or those in the "headphones" where they are, or carry on from there with "none" or "own": see PcmPlayer.hold. */
     // shortcut: a line on the MediaPlayer path (a WAV that is not 16-bit PCM) is not paused; none has been seen on the S24.
     @ReactMethod public void holdPlayback(String held, Promise promise) { PcmPlayer.hold(held); promise.resolve(null); }
 

@@ -2,16 +2,12 @@ package com.translater.recognition;
 
 import android.content.res.AssetManager;
 import com.k2fsa.sherpa.onnx.DenoisedAudio;
-import com.k2fsa.sherpa.onnx.OfflineModelConfig;
 import com.k2fsa.sherpa.onnx.OfflineSpeechDenoiserGtcrnModelConfig;
 import com.k2fsa.sherpa.onnx.OfflineSpeechDenoiserModelConfig;
 import com.k2fsa.sherpa.onnx.OnlineSpeechDenoiser;
 import com.k2fsa.sherpa.onnx.OnlineSpeechDenoiserConfig;
-import com.k2fsa.sherpa.onnx.OfflineQwen3AsrModelConfig;
 import com.k2fsa.sherpa.onnx.OfflineRecognizer;
-import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig;
 import com.k2fsa.sherpa.onnx.OfflineRecognizerResult;
-import com.k2fsa.sherpa.onnx.OfflineSenseVoiceModelConfig;
 import com.k2fsa.sherpa.onnx.OnlineStream;
 import com.k2fsa.sherpa.onnx.SileroVadModelConfig;
 import com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractor;
@@ -43,14 +39,12 @@ import java.util.concurrent.atomic.AtomicLong;
  * on one background thread, one decode at a time; a step that arrives while one is queued is skipped,
  * so decoding never falls behind itself. The audio buffer and the open utterance are guarded by this.
  *
- * The sentence recogniser outlives a run. Loading FireRed measured 3.8 to 4.0 s of every start on the
- * S24, 83% of a second start, so release() hands it to a one-slot cache and the next load() or warm()
- * with the same model takes it back. It holds no state between decodes (each decode has its own
- * stream), and at most one owner has it at a time. The voice detector, denoiser and speaker model do
- * carry state and are small, so they are still made fresh for every run.
- * shortcut: the kept recogniser is only freed by loading a different one or the process ending, so
- * it holds its memory while the app idles. Upgrade to freeing it under memory pressure if Android is
- * seen killing the app in the background more often.
+ * The sentence recogniser outlives a run (SentenceModel). The voice detector, denoiser and speaker model
+ * carry state and are small, so they are made fresh for every run.
+ *
+ * While the wearer's tapped microphone is open (Listen), what it hears comes here too, because the family goes on
+ * talking. Those utterances are kept apart from the room's and decoded only when Others says they are in the other
+ * person's language: the rest is the wearer, whom ReplyRecognizer hears. FireRed also writes English, so its text cannot tell.
  */
 public final class RollingRecognizer {
     public interface Listener {
@@ -61,6 +55,9 @@ public final class RollingRecognizer {
         /** Someone started or stopped talking; playback waits for a gap so it does not mask them. */
         void onActivity(boolean speaking);
     }
+
+    /** Whether audio from the open microphone is in the other person's language. Called on the decoding thread; may wait. */
+    interface Others { boolean said(float[] samples); }
 
     static final int RATE = 16000;
     private static final int STEP = RATE / 2;
@@ -80,8 +77,6 @@ public final class RollingRecognizer {
     private final OfflineRecognizer recognizer;
     /** Which model the recogniser is, so release() can keep it for the next run that wants the same one. */
     private final String modelKey;
-    private static OfflineRecognizer kept;
-    private static String keptKey = "";
     private final SpeakerEmbeddingExtractor speakers;
     private final Listener listener;
     private final ExecutorService decoder = Executors.newSingleThreadExecutor();
@@ -92,6 +87,9 @@ public final class RollingRecognizer {
     private static final class Utterance {
         long windowStart;
         final RollingCommit commit = new RollingCommit();
+        /** Heard while the wearer's microphone was open. */
+        final boolean replying;
+        Utterance(boolean replying) { this.replying = replying; }
     }
 
     private final float[] buffer = new float[KEEP * 2];
@@ -101,6 +99,9 @@ public final class RollingRecognizer {
     private Utterance open;
 
     private boolean speaking;
+    /** Whether the last chunk came from the wearer's open microphone. Capture thread. */
+    private boolean replying;
+    private volatile Others others;
     private long nextStep;
     private long utteranceStart;
     /** Wall-clock ms when the streaming captions last showed Chinese characters; see LanguageGuard. */
@@ -136,12 +137,6 @@ public final class RollingRecognizer {
         this.listener = listener;
     }
 
-    /** Developer-only candidate: Qwen3-ASR files pushed to external files/recognition-candidates/qwen3-asr replace SenseVoice. */
-    public static File locateQwen3(File externalCandidates) {
-        File directory = externalCandidates == null ? null : new File(externalCandidates, "qwen3-asr");
-        return directory != null && new File(directory, "decoder.int8.onnx").isFile() ? directory : null;
-    }
-
     /**
      * Pause that ends an utterance. In two-language conversation everyday turns are 0.2 to 0.4 s apart and
      * 0.8 s merged speakers of different languages into one window, so 0.3 s. Listening one way, merging
@@ -173,85 +168,13 @@ public final class RollingRecognizer {
         try {
             SpeakerEmbeddingExtractor speakers = speakerModel == null ? null : new SpeakerEmbeddingExtractor(null,
                 new SpeakerEmbeddingExtractorConfig(speakerModel.getPath(), 1, false, "cpu"));
-            String key = modelKey(directory, qwen3, fireRed, language);
-            RollingRecognizer loaded = new RollingRecognizer(vad, denoiser(assets), recogniser(key, directory, qwen3, fireRed, language), key, speakers, qwen3 != null || fireRed != null, listener);
+            String key = SentenceModel.key(directory, qwen3, fireRed, language);
+            RollingRecognizer loaded = new RollingRecognizer(vad, denoiser(assets), SentenceModel.load(key, directory, qwen3, fireRed, language), key, speakers, qwen3 != null || fireRed != null, listener);
             loaded.expected = expected == null ? "" : expected;
             return loaded;
         } catch (RuntimeException | LinkageError error) {
             vad.release();
             throw error;
-        }
-    }
-
-    /**
-     * Load the sentence recogniser ahead of Start, as the translator is, so the first start does not
-     * wait for it. Returns false when it was already loaded. Call on the thread that runs load().
-     */
-    public static boolean warm(File directory, File qwen3, File fireRed, String language) {
-        String key = modelKey(directory, qwen3, fireRed, language);
-        synchronized (RollingRecognizer.class) { if (kept != null && key.equals(keptKey)) return false; }
-        keep(key, recogniser(key, directory, qwen3, fireRed, language));
-        return true;
-    }
-
-    /** The model's files and settings; a reinstalled or different pack is a different recogniser. */
-    private static String modelKey(File directory, File qwen3, File fireRed, String language) {
-        File model = qwen3 != null ? new File(qwen3, "encoder.int8.onnx") : fireRed != null ? new File(fireRed, "encoder.int8.onnx") : new File(directory, "model.int8.onnx");
-        String settings = qwen3 != null || fireRed != null ? "" : language == null ? "" : language;
-        return model.getPath() + "|" + model.length() + "|" + model.lastModified() + "|" + settings;
-    }
-
-    private static synchronized OfflineRecognizer take(String key) {
-        if (kept == null) return null;
-        OfflineRecognizer found = kept;
-        kept = null;
-        if (key.equals(keptKey)) return found;
-        // A different model is wanted: free this one first, so two are never in memory together.
-        found.release();
-        return null;
-    }
-
-    private static synchronized void keep(String key, OfflineRecognizer recognizer) {
-        if (kept != null) kept.release();
-        kept = recognizer;
-        keptKey = key;
-    }
-
-    private static OfflineRecognizer recogniser(String key, File directory, File qwen3, File fireRed, String language) {
-        OfflineRecognizer ready = take(key);
-        if (ready != null) { android.util.Log.i("TranslaterTiming", "rolling recogniser: already loaded, reused"); return ready; }
-        {
-            OfflineModelConfig model = new OfflineModelConfig();
-            if (qwen3 != null) {
-                OfflineQwen3AsrModelConfig candidate = new OfflineQwen3AsrModelConfig();
-                candidate.setConvFrontend(new File(qwen3, "conv_frontend.onnx").getPath());
-                candidate.setEncoder(new File(qwen3, "encoder.int8.onnx").getPath());
-                candidate.setDecoder(new File(qwen3, "decoder.int8.onnx").getPath());
-                candidate.setTokenizer(new File(qwen3, "tokenizer").getPath());
-                model.setQwen3Asr(candidate);
-                android.util.Log.i("TranslaterTiming", "rolling recogniser: Qwen3-ASR candidate");
-            } else if (fireRed != null) {
-                com.k2fsa.sherpa.onnx.OfflineFireRedAsrModelConfig candidate = new com.k2fsa.sherpa.onnx.OfflineFireRedAsrModelConfig();
-                candidate.setEncoder(new File(fireRed, "encoder.int8.onnx").getPath());
-                candidate.setDecoder(new File(fireRed, "decoder.int8.onnx").getPath());
-                model.setFireRedAsr(candidate);
-                model.setTokens(new File(fireRed, "tokens.txt").getPath());
-                android.util.Log.i("TranslaterTiming", "rolling recogniser: FireRedASR2 AED listening pack");
-            } else {
-                OfflineSenseVoiceModelConfig senseVoice = new OfflineSenseVoiceModelConfig();
-                senseVoice.setModel(new File(directory, "model.int8.onnx").getPath());
-                // Fixed at load: sherpa-onnx (checked on 1.13.7) cannot change SenseVoice's language at runtime.
-                senseVoice.setLanguage(language == null ? "" : language);
-                senseVoice.setUseInverseTextNormalization(true);
-                model.setSenseVoice(senseVoice);
-                model.setTokens(new File(directory, "tokens.txt").getPath());
-            }
-            model.setNumThreads(2);
-            model.setProvider("cpu");
-            OfflineRecognizerConfig config = new OfflineRecognizerConfig();
-            config.setModelConfig(model);
-            config.setDecodingMethod("greedy_search");
-            return new OfflineRecognizer(null, config);
         }
     }
 
@@ -280,8 +203,14 @@ public final class RollingRecognizer {
      * family-zh across the table, recognising gained audio scored 42% and ungained 35-36%, while SenseVoice
      * barely cared about level (38% at -20 dB). Detection still hears better with gain (38% against 40% at
      * -20 dB when only detection changed), so each stage gets the signal it does best with.
+     * fromReply: the chunk is from the wearer's open microphone.
      */
-    public void accept(float[] recognise, float[] detect, int count) {
+    public void accept(float[] recognise, float[] detect, int count, boolean fromReply) {
+        if (fromReply != replying) {
+            replying = fromReply;
+            // One utterance is never half the room's and half the open microphone's.
+            if (speaking) { schedule(true); begin(fed); }
+        }
         float[] chunk = count == recognise.length ? recognise.clone() : Arrays.copyOf(recognise, count);
         float[] detection = detectionAudio(count == detect.length ? detect.clone() : Arrays.copyOf(detect, count));
         vad.acceptWaveform(detection);
@@ -296,15 +225,12 @@ public final class RollingRecognizer {
             // quiet cut. Upgrade when speaker-wer-bench.py shows it helps Face to face.
             long cut = finishOnly ? quietCut(now) : now;
             schedule(true, cut);
-            synchronized (this) { open = new Utterance(); open.windowStart = cut; }
-            utteranceStart = cut;
-            nextStep = now + STEP;
+            begin(cut);
         }
         if (detected && !speaking) {
             speaking = true;
-            synchronized (this) { open = new Utterance(); open.windowStart = Math.max(bufferStart, fed - ONSET_PAD); }
+            begin(Math.max(bufferStart, now - ONSET_PAD));
             utteranceStart = now;
-            nextStep = now + STEP;
             RoomActivity.set(true);
             listener.onActivity(true);
         } else if (speaking && !detected) {
@@ -317,6 +243,16 @@ public final class RollingRecognizer {
             if (queuedSteps.get() == 0) schedule(false);
         }
     }
+
+    /** Capture thread: an utterance opens with the audio from this sample on. */
+    private void begin(long from) {
+        synchronized (this) { open = new Utterance(replying); open.windowStart = from; }
+        utteranceStart = from;
+        nextStep = fed + STEP;
+    }
+
+    /** Before the open microphone's audio is passed on. */
+    void others(Others value) { others = value; }
 
     /** The denoised copy, or the chunk itself without a denoiser; a failing frame falls back to raw audio. */
     private float[] detectionAudio(float[] chunk) {
@@ -372,6 +308,12 @@ public final class RollingRecognizer {
             endMs = msOf(end);
         }
         if (samples.length < RATE / 5 && !finish) return;
+        if (utterance.replying) {
+            Others check = others;
+            boolean theirs = finish && check != null && check.said(samples);
+            if (finish) android.util.Log.i("TranslaterTiming", "open microphone heard " + (endMs - startMs) + " ms, " + (theirs ? "in the other language" : "left to the reply"));
+            if (!theirs) return;
+        }
         long began = android.os.SystemClock.elapsedRealtime();
         List<RollingCommit.Clause> clauses;
         try {
@@ -474,8 +416,8 @@ public final class RollingRecognizer {
         try { speakerDecoder.awaitTermination(5, TimeUnit.SECONDS); } catch (InterruptedException error) { Thread.currentThread().interrupt(); }
         vad.release();
         if (denoiser != null) denoiser.release();
-        // Kept for the next run; see the class comment. Every queued decode has finished by now.
-        keep(modelKey, recognizer);
+        // Kept for the next run. Every queued decode has finished by now.
+        SentenceModel.keep(modelKey, recognizer);
         if (speakers != null) speakers.release();
     }
 }

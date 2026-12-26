@@ -1783,7 +1783,7 @@ the microphone; they cut one reply from the next, and what was "closed as silent
 - Each pause of 0.6 s sends one line. Playback is held while the wearer talks and runs in the pauses.
 - While the phone says a reply, the open microphone is given silence, until 0.4 s after the last audio. Words said then
   are lost. The button is hollow and reads "Saying it in Chinese, then you can go on".
-- The family is not translated while it is open: there is one microphone, and it is the wearer's until they close it.
+- The family was not translated while it was open. They are since 26/12/2026: see "An open microphone also hears the family".
 - An open microphone hears the family too. SenseVoice fixed to English makes stray words of Chinese, so a second copy
   of the model, free to pick the language, refuses a line in the other person's language. That is another 240 MB model
   in memory; the whole app was measured with it, below. A language option for each decode exists in sherpa-onnx 2.0.2 but had no effect.
@@ -1974,12 +1974,11 @@ recorded, so a second cause is not ruled out. It now reads "Microphone open, spe
 - If another app starts playing after Listen last spoke, that app gets the taps until Listen speaks again. Listen does
   not pause it.
 - Headphones that send "pause" when taken out of the ear can open or close the microphone. Since the sixth build
-  nothing closes a false start but the wearer, and the family is not translated until then.
+  nothing closes a false start but the wearer.
 - Headphones whose taps are set to something else, such as an assistant, never send a tap to the app.
 - The change from one microphone to the other can repeat or drop a fraction of a syllable.
 - Bluetooth LE headphones use a different call control. Whether a tap closes their link is not known.
 - While the phone talks over him and his own words are mixed with its Chinese, the language check may refuse a line of his. Not measured.
-- The family is still not translated while the microphone is open, and headphone lines wait until it is closed.
 - Hearing aids and headphones without a microphone reply through the phone's.
 
 **To read on the phone** (`adb logcat -s TranslaterTiming ReactNativeJS`): `reply phrase … still talking`, `reply translated in the pause`, `reply levels`, `headphone button`, `reply control: spoken`,
@@ -1992,6 +1991,57 @@ Sources: Android [sharing audio input](https://developer.android.com/media/platf
 [audio manager guide](https://developer.android.com/develop/connectivity/bluetooth/ble-audio/audio-manager),
 [media buttons](https://developer.android.com/media/legacy/media-buttons); AOSP `AudioDeviceBroker`, `BtHelper`,
 `AudioPolicyManager`, `AudioPolicyService`, `MediaSessionStack`, `HeadsetSystemInterface`, `HeadsetStateMachine`.
+
+### An open microphone also hears the family, 26 December 2026
+
+In a live test on 23/12/2026 a family sentence said twice was lost both times, because the wearer's tapped microphone was
+open and the language check threw it away. Now what an open microphone hears also goes to Listen's own recogniser.
+
+- **Which words are whose.** Each piece goes through the reply's language check first. Only pieces in the other
+  person's language are decoded and translated; the rest is the wearer, and the reply has it. The check is needed
+  because FireRed also writes English. If its model is not loaded yet, the family is not heard, as before.
+- **The phone's own Chinese.** It is recognised, then removed by its words, like any reply Listen hears.
+- **Hearing it.** The microphone's call link silences music playback, so headphone lines used to wait until it was
+  closed. They now go over that link, at call quality (`PlaybackPath.java`). The line stays silent until Android reports
+  that the link plays in the headphones, and stops before the link closes, so it should never come out of the phone.
+- **The headphones hearing themselves.** A reply that is mostly the line playing in the headphones is left out.
+
+Bench, on the headphone audio of two sessions (22 and 23/12/2026), cut and checked as the phone does, with FireRed and the
+real echo filter: every English piece was skipped, all five pieces of the phone's own voice were removed, and both
+lost sentences came out in Chinese. The rules were written with these recordings in view, so expect worse.
+
+**Not tried on the phone:** anything about the headphones' sound over the call link. A held button is as it was.
+
+### Face to face waits for a gap and tells its own voice, 26 December 2026
+
+In the same live test Face to face made 21 translations and said 2 of them in full. 11 were dropped because someone was
+talking when they were ready, and 8 were stopped part way, at least 2 of those by the phone's own voice.
+
+**Lines wait.** A line ready while someone talks waits for a gap, and lines that wait are said together. One is dropped
+only when its reader has spoken since, or after 12 s. Captions never wait. Replayed against the talking in that
+recording: 20 of 21 said in 11 goes, waiting a median 3.0 s and at worst 8.9 s, and over people for about 11 of 31 s, since nobody
+in the recording was waiting for the phone. This is a simulation, not a trial.
+
+**Its own voice.** The echo canceller needs up to a second to settle after each line starts. Of 28 recorded
+lines with nobody talking, the detector heard the phone for over half a second in 10. What did not separate the phone
+from a person:
+
+- Matching the waveform with what was played: a median 0.21 for the phone alone and 0.19 to 0.21 with a person added.
+- The words: 22 of 37 pieces of the phone's own voice did not match what it was saying ("I.", "Okay.").
+
+What does is a pause. After 0.5 s of talking over a line the line pauses, and the phone cannot hear itself while it is
+silent. In those recordings the detector then cleared within 0.74 s. If it clears within 1 s the line goes on from the
+same place, at full level; words heard over it are shown and never said back. If not, it is a person: the line stops, and is
+said once more at the next gap unless they answered it.
+
+**Limits.**
+
+- A line the phone hears itself say has one gap in it, of about half a second.
+- Someone who says a few words over a line and stops just as it pauses is taken for the phone. Their words are shown, not said.
+- Sounds of its own voice shorter than half a second are not caught, and can still come back as a short false line.
+
+**To read on the phone:** `speech carried on`, `speech stopped`, `speech dropped`, `speech skipped`, `open microphone
+heard … in the other language`, `playback moved to the call link`, `playback waits`.
 
 ### Speaker mode removed, 21 December 2026
 

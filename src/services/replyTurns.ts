@@ -19,6 +19,9 @@ import { genderFromPitch } from './voiceGender';
  * prepared while one plays, more that wait are said together, a little faster, and in one voice. What was said before a
  * pause is translated at once (draft), and used if the pause turns out to be the end.
  *
+ * The family can be heard through an open microphone too. Their words go to Listen's session, not here
+ * (RollingRecognizer.java), and their translation plays in the headphones while it stays open.
+ *
  * Invariants: every line here is the wearer's, whatever a voice match says; a line that failed to translate is
  * shown and never spoken; reports carry lengths and counts, never words.
  */
@@ -37,6 +40,8 @@ type Dependencies = Pick<SessionDependencies, 'engines' | 'speak' | 'now' | 'rep
 export class ReplyTurns {
     private entries: ConversationEntry[] = [];
     private echo = new ReplyEcho();
+    /** Lines said in the wearer's headphones, whose microphone may pick them up. */
+    private ear = new ReplyEcho();
     private abort = new AbortController();
     private translations: TranslationQueue<() => Promise<void>>;
     /** What was said before the last pause, being translated in case that was all of it. */
@@ -65,6 +70,10 @@ export class ReplyTurns {
         if (!ready) this.drafted?.stop.abort();
         this.drafted = null;
         if (!text) return false;
+        if (this.ear.repeats(text, { from: heard.spokenFrom, to: heard.spokenTo })) {
+            this.deps.report?.(`reply left out: ${text.length} chars are the line in the headphones`);
+            return false;
+        }
         const entry: ConversationEntry = {
             id: `reply-${this.deps.now()}-${this.entries.length}`, original: text, translated: '', isSelf: true,
             from: this.languages.self, to: this.languages.other, directedBy: 'speaker',
@@ -100,6 +109,12 @@ export class ReplyTurns {
         this.progress();
         try { return await this.sound(text, play); }
         finally { this.repeating--; this.progress(); }
+    }
+
+    /** Say a line of Listen's in the headphones. The microphone may be open meanwhile, and must not take it for a reply. */
+    async inEar<T>(text: string, play: () => Promise<T>): Promise<T> {
+        const ended = this.ear.begin(text, this.deps.now());
+        try { return await play(); } finally { ended(this.deps.now(), true); }
     }
 
     private async sound(text: string, play: () => Promise<boolean>): Promise<boolean> {

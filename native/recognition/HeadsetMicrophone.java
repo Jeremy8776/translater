@@ -147,6 +147,8 @@ final class HeadsetMicrophone implements AutoCloseable {
         } catch (RuntimeException error) {
             outcome = "failed, " + error.getClass().getSimpleName();
         } finally {
+            // First: a line still playing in the call must not come out of the phone when the link goes.
+            RoomActivity.callLink(false);
             reply.queue.close();
             if (audio != null) { try { audio.stop(); } catch (IllegalStateException ignored) { } audio.release(); }
             // Before the link is tidied up, which makes the headphones' own buttons ignored for a moment.
@@ -223,6 +225,7 @@ final class HeadsetMicrophone implements AutoCloseable {
             if (heard == null && reply.queue.live()) {
                 heard = "link " + linkMs + " ms, first sound " + (SystemClock.elapsedRealtime() - opened) + " ms later";
                 if (!reply.beeped) tone(AudioManager.STREAM_VOICE_CALL, ToneGenerator.TONE_PROP_PROMPT);
+                RoomActivity.callLink(HeadsetMicPolicy.needsLink(reply.mic));
                 listener.onSource("headphones");
             }
         }

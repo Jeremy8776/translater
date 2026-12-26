@@ -10,6 +10,7 @@ import process from 'node:process';
 for (const [area, name, description, ...needs] of [
     ['speech', 'AudioChannelMetrics', 'native channel measurements distinguish duplicated, opposing, independent and silent signals'],
     ['speech', 'OutputRoutePolicy', 'native output policy sends wearer translations to headphones when present and the other party to the speaker'],
+    ['speech', 'PlaybackPath', 'native headphone lines use the call link while a reply holds it open, and never the phone itself'],
     ['speech', 'WavPcm', 'native playback reads synthesised 16-bit WAVs exactly, including unset data sizes, and rejects other encodings'],
     ['speech', 'OfflineVoicePolicy','native offline policy rejects network, missing, wrong-language and Cantonese-region voices'],
     ['speech', 'VoiceChoicePolicy', 'native voice choice speaks with the first preferred voice installed, and a cloud voice only with a network'],

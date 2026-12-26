@@ -35,7 +35,7 @@ final class ReplyEar implements AutoCloseable {
 
     private OfflineRecognizer recognizer;
     /** The same model left to pick the language, which cannot be changed once loaded. */
-    private OfflineRecognizer languages;
+    private volatile OfflineRecognizer languages;
     private Vad detector;
 
     ReplyEar(File directory, String language) {
@@ -103,6 +103,9 @@ final class ReplyEar implements AutoCloseable {
             return false;
         }
     }
+
+    /** Whether in() can tell. Any thread. */
+    boolean knowsLanguages() { return languages != null; }
 
     /** Whether the detector can follow a reply. */
     boolean follows() { return detector != null; }

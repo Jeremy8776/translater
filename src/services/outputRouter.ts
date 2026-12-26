@@ -10,7 +10,13 @@ export interface SpeechJob {
     rate?: number;
     /** The speaker's voice gender, which picks a matching voice; undefined keeps the default voice. */
     gender?: 'male' | 'female';
+    /** When the line was ready to say (the caller's clock), for a queue that waits for a gap in the room. */
+    at?: number;
+    /** Someone talked over this line and it is being said once more. */
+    again?: boolean;
 }
+/** What became of a line: false when nothing was played, 'interrupted' when a person talked over it. */
+export type Said = boolean | 'interrupted' | void;
 export interface OutputOptions {
     /** Depth at which the interface must show the listener that playback is behind. */
     maxDepth: number;
@@ -23,6 +29,11 @@ export interface OutputOptions {
     ahead?: boolean;
     /** The fastest pace, when not MAX_RATE. */
     maxRate?: number;
+    /**
+     * Lines wait for a gap in the room, are said together at it, and one a person talked over is said once more.
+     * gap resolves when there is one; a line that is stale by then is dropped, and its caption stays. Not with ahead.
+     */
+    room?: { gap: (again: boolean) => Promise<void>; stale: (job: SpeechJob) => boolean };
 }
 
 /**
@@ -43,7 +54,7 @@ export function speechRate(waiting: number): number {
 }
 
 /** speaking counts phrases handed over, running the utterances they became; last is the newest of those. */
-interface Lane { waiting: SpeechJob[]; speaking: number; running: number; last?: SpeechJob }
+interface Lane { waiting: SpeechJob[]; speaking: number; running: number; last?: SpeechJob; gating?: boolean }
 
 const sameVoice = (one: SpeechJob, other: SpeechJob) => one.language === other.language && one.gender === other.gender;
 
@@ -59,13 +70,14 @@ const sameVoice = (one: SpeechJob, other: SpeechJob) => one.language === other.l
  * native side still makes two lanes take turns when both land on the phone speaker (no headphones).
  *
  * Keeping up without dropping: queued translations in one lane for the same voice are spoken as one
- * utterance, and the pace rises with that lane's backlog.
+ * utterance, and the pace rises with that lane's backlog. Face to face (options.room) is the exception: there a
+ * line can be too old to say, or already answered, and everyone can read it.
  */
 export class OutputQueue {
     private lanes = new Map<Destination, Lane>();
     private cancelled = false;
 
-    constructor(private speak: (job: SpeechJob) => Promise<unknown>, private options: OutputOptions) {}
+    constructor(private speak: (job: SpeechJob) => Promise<Said>, private options: OutputOptions) {}
 
     /** Current number of phrases waiting or in flight, across every lane. */
     get depth(): number {
@@ -85,6 +97,18 @@ export class OutputQueue {
         return true;
     }
 
+    /** Drop lines still waiting for a reader of this language, who has spoken since and so has read them. Returns how many. */
+    answered(language: string): number {
+        let dropped = 0;
+        this.lanes.forEach(lane => {
+            const kept = lane.waiting.filter(job => job.language !== language);
+            dropped += lane.waiting.length - kept.length;
+            lane.waiting = kept;
+        });
+        if (dropped) this.reportBacklog();
+        return dropped;
+    }
+
     /** Explicit user action only, such as ending the session. */
     cancel(): void {
         this.cancelled = true;
@@ -93,6 +117,20 @@ export class OutputQueue {
     }
 
     private drain(lane: Lane): void {
+        const room = this.options.room;
+        if (!room) { this.take(lane); return; }
+        if (lane.gating || lane.running || !lane.waiting.length || this.cancelled) return;
+        lane.gating = true;
+        void room.gap(lane.waiting[0].again === true).then(() => {
+            lane.gating = false;
+            if (this.cancelled) return;
+            lane.waiting = lane.waiting.filter(job => !room.stale(job));
+            this.reportBacklog();
+            this.take(lane);
+        });
+    }
+
+    private take(lane: Lane): void {
         while (lane.waiting.length && !this.cancelled) {
             const first = lane.waiting[0];
             // Two voices can come from two engines, and the quicker one would speak first.
@@ -103,6 +141,7 @@ export class OutputQueue {
             const behind = lane.speaking + merged.length - 1 + lane.waiting.length;
             void this.say(lane, {
                 ...first,
+                at: merged[merged.length - 1].at,
                 text: merged.map(item => item.text.trim()).filter(Boolean).join(' '),
                 rate: Math.min(this.options.maxRate ?? MAX_RATE, speechRate(behind)),
             }, merged.length);
@@ -114,7 +153,8 @@ export class OutputQueue {
         lane.running++;
         lane.last = job;
         try {
-            await this.speak(job);
+            const said = await this.speak(job);
+            if (said === 'interrupted' && this.options.room && !job.again && !this.cancelled) lane.waiting.unshift({ ...job, again: true });
         } catch (error) {
             if (!this.cancelled) this.options.onError?.(error instanceof Error ? error : new Error(String(error)));
         } finally {

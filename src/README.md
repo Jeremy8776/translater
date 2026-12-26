@@ -51,6 +51,8 @@ plan](../docs/IMPROVEMENT_PLAN.md).
   of a microphone left open by a tap; `ReplyPhrases.java` finds the phrases that can leave before a pause, and `ReplyLevels.java` logs how loud the wearer and the phone are. `ReplyEar.java` holds its models; `ReplyWords.java` tells real words from those made up for silence. `components/ReplyButton.tsx` is the button.
   Headphones add their microphone and their tap: `ReplyHeadphones.java` joins `HeadsetMicrophone.java` (the call link and
   recording, with `HeadsetQueue.java` choosing headphone or phone audio per chunk) and `TapControls.java` (media buttons).
+  What an open microphone hears of the other person goes to `RollingRecognizer.java`, and headphone lines meanwhile play over
+  the call link (`native/speech/PlaybackPath.java`). `SentenceModel.java` loads the recogniser and keeps it between runs.
 - `services/recognitionService.ts` is the bridge to the native sherpa-onnx recogniser in
   `native/recognition`. `recognitionInstallService.ts` installs and checks the model packs.
 - `services/sttService.ts` adapts the Android speech bridge in `native/speech`.
@@ -65,8 +67,8 @@ plan](../docs/IMPROVEMENT_PLAN.md).
   heard. `services/followLatest.ts` decides when a transcript scrolls to its newest line and when it keeps the
   reader's place; `hooks/useFollowLatest.ts` connects it to Listen's and Type's lists.
 - `services/liveCaption.ts` translates text that is still being recognised, latest wins.
-- `services/roomLevel.ts` says when the room is too quiet for Listen. `quietGate.ts` makes
-  translated audio wait for a gap in the room. `screenAwake.ts` holds the display on through
+- `services/roomLevel.ts` says when the room is too quiet for Listen. `roomYield.ts` makes
+  Face to face wait for a gap in the room, and tells the phone's own voice from a person talking over it. `screenAwake.ts` holds the display on through
   start-up and in Face to face. A running conversation keeps its microphone in the background
   through `native/recognition/ListeningService.java`, so Listen lets the screen sleep.
 - `native/recognition/DecodeWindow.java` picks the quiet moment where speech without a pause is cut, and

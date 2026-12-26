@@ -75,9 +75,25 @@ export class ReplyEcho {
     /** Whether a reply is sounding, or its room tail is; live captions stay blank meanwhile. */
     sounding(at: number): boolean { return this.replies.some(reply => reply.to === null || at <= reply.to + TAIL_MS); }
 
+    /**
+     * Whether a phrase is mostly what was playing over it: half its words or more, in order, and CUT_RUN at least, so a
+     * short answer that happens to use a word of the line is never one. For the headphones' own sound in their microphone.
+     */
+    repeats(text: string, span: { from: number; to: number }): boolean {
+        const heard = segment(text).map(plain).filter(Boolean);
+        return this.over(span).some(reply => {
+            const same = inOrder(heard, reply.units);
+            return same >= CUT_RUN && same / heard.length >= ECHO_SHARE;
+        });
+    }
+
+    private over(span: { from: number; to: number }): Reply[] {
+        return this.replies.filter(reply => span.to >= reply.from && (reply.to === null || span.from <= reply.to + TAIL_MS));
+    }
+
     /** What a person said in this phrase: unchanged away from a reply, '' when it was only the phone. */
     clean(text: string, span: { from: number; to: number }): string {
-        const over = this.replies.filter(reply => span.to >= reply.from && (reply.to === null || span.from <= reply.to + TAIL_MS));
+        const over = this.over(span);
         if (!over.length) return text;
         let units = segment(text);
         for (const reply of over) {

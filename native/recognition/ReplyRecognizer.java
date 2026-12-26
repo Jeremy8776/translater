@@ -48,6 +48,8 @@ final class ReplyRecognizer implements AutoCloseable {
     }
 
     private static final String LOG = "TranslaterTiming";
+    /** The worker may be part way through a long decode; longer than this and something is wrong. */
+    private static final long CHECK_MS = 5000;
     /** Just under what ReplyHold keeps, so nothing said is cut without a sign. */
     private static final int LONGEST = ReplyHold.RATE * 58;
     /** What a cut leaves for the next reply, in case its first sound came before the cut. Shorter than any end's silence. */
@@ -79,7 +81,7 @@ final class ReplyRecognizer implements AutoCloseable {
     private int source;
     private float[] worn;
     private ReplyLevels levels = new ReplyLevels();
-    private ReplyEar ear;
+    private volatile ReplyEar ear;
     /** What the last pause was decoded to; null once the wearer has gone on. Worker thread. */
     private ReplyEar.Heard early;
     /** The words found when the detector last heard nobody, to see whether they are still changing. Worker thread. */
@@ -163,6 +165,24 @@ final class ReplyRecognizer implements AutoCloseable {
         if (deafened && !deaf && ending != null) listener.onControl("hearing");
         deafened = deaf && ending != null;
         return theirs;
+    }
+
+    /**
+     * Capture thread, after take(): whether the chunk taken is also for the room recogniser, because it came from an
+     * open microphone, which the family is heard through too. Never for a held button, or before others() can tell them apart.
+     */
+    boolean sharesRoom() { ReplyEar loaded = ear; return ending != null && loaded != null && loaded.knowsLanguages(); }
+
+    /** Whether this is the other person's language. Waits for the worker, so never on the capture thread. */
+    boolean others(float[] samples) {
+        try {
+            return worker.submit(() -> !closed && ear != null && ear.in(other, samples)).get(CHECK_MS, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+        } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException | java.util.concurrent.RejectedExecutionException error) {
+            android.util.Log.w(LOG, "open microphone language check failed: " + error.getClass().getSimpleName());
+        }
+        return false;
     }
 
     /** Capture thread: whether a call link has closed since this last said so, which leaves the phone's microphone quiet. */
