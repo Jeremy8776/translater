@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/icon.png" alt="Translater icon: two speech bubbles, a voice in the warm one and sound arcs in the purple one" width="120">
+<img src="docs/art/banner.svg" alt="Translater. Chinese to English, with no internet. Chinese is heard on one side, and English comes out on the other." width="100%">
 
 # Translater
 
