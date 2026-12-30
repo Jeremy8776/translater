@@ -171,4 +171,16 @@ Each needs a download, so each waits for a yes. FireRedVAD has since been downlo
   start in about 0.1 to 0.25 s.
 - **Overlapping speech.** No small released model that runs live was found.
 
+Added 30 December, from published pages only. Nothing was downloaded or run:
+
+- **[PersonaPlex](https://github.com/NVIDIA/personaplex)** (NVIDIA, 7B, January 2026). A voice chat partner built on
+  Moshi, not a translator: it answers the speaker in a persona. Secondary sources say English only; the model card is
+  gated and was not read. The [4-bit version](https://huggingface.co/Codes4Fun/personaplex-7b-v1-q4_k-GGUF) is 4.7 GB,
+  and the S24 had 3.63 GB free with the app's models loaded on 13 September. Fine-tuning would have to teach it Chinese
+  and translation, and it would still be too large.
+- **[NemotronLabs VoiceChat](https://arxiv.org/abs/2609.21967)** (NVIDIA, 11B). Another voice assistant, and larger.
+- **[Nemotron 3.5 ASR streaming](https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b)** (NVIDIA, 0.6B).
+  Small enough at about 680 MB int8, with sherpa-onnx exports, but NVIDIA's own Mandarin character error on FLEURS is
+  19.3 to 20.6% when told the language, and 19.9 to 22.5% when detecting it.
+
 Not tried: averaging the two microphones, and name repairs in the recogniser (Stage 1c).
