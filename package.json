@@ -62,7 +62,7 @@
     "metro-symbolicate": "~0.83.8",
     "metro-transform-plugins": "~0.83.8",
     "metro-transform-worker": "~0.83.8",
-    "minimatch@^9.0.0": "^11.0.21",
+    "minimatch@^9.0.0": "^11.0.25",
     "node-forge": "~1.5.0",
     "plist": "^5.2.2",
     "postcss": "^8.5.23",
