@@ -413,7 +413,8 @@ memory while the app idles; that cost is not measured.
 **Opening the app and switching modes, 30 December 2026 on the S24** (build of `f2ca45d`, read from
 the phone's log, one run): the translator loaded in 5728 ms and FireRed in 5187 ms, side by side.
 Going to Face to face loaded SenseVoice in 1649 ms and coming back loaded FireRed again in 4274 ms,
-because only one recogniser was kept. Two changes since, **neither timed in the app yet**:
+because only one recogniser was kept. Two changes since, **timed in the app on 30 December 2026**
+(table below):
 
 - `ModelShelf` keeps both modes' recognisers, and frees the unused one before a load when
   `MemAvailable` is short. The log line `rolling recogniser: <a> MB free for <b> MB, others kept |
@@ -423,6 +424,27 @@ because only one recogniser was kept. Two changes since, **neither timed in the 
   it, 2156 to 2269 ms with it. Beside a second model being read and two busy threads, as when the app
   opens, the gain was smaller: 3886 and 4119 ms without, 3227 and 4007 ms with. Four reading threads
   were no better alone.
+
+Timed in the app over adb, build of `6921689`, without pressing Start:
+
+| | Before, one run | First opening, one run | Model files out of memory, three runs | Reopened straight after, two runs |
+|---|---|---|---|---|
+| Translator | 5728 ms | 5678 ms | 2285, 2133, 2322 ms | 2676, 2657 ms |
+| FireRed, beside it | 5187 ms | 5608 ms | 4221, 4028, 3868 ms | 3970, 4063 ms |
+| Listen to Face to face, first time | 1649 ms | not run | 1104 ms, one run | 1125 ms, one run |
+| Back to Listen | 4274 ms | not run | nothing loaded | not confirmed on screen |
+
+- Switching is fixed: in three round trips, each checked on screen, SenseVoice loaded once and nothing was
+  loaded after that. The shelf said "kept" at every load, never "freed".
+- **Opening is not shown to be faster in ordinary use.** The first opening, with 4.7 GB available and other
+  apps in memory, took as long as before; Android closed about 30 background apps during it. The later
+  openings had 5.8 to 6.5 GB available. Whether memory is the cause is not established, how much of the files
+  was in memory for the first opening was not measured, and the old build was never timed under the
+  three-run conditions, so these figures do not say how much `ReadAhead` itself saves in the app.
+- "Out of memory" was checked page by page before each opening; 2.5 to 3.3 GB was then read from storage.
+- `MemAvailable` was 2.4 to 2.55 GB with FireRed and the translator loaded, 2.3 GB just after SenseVoice joined
+  them and 2.15 GB after three round trips. The app's own share (PSS) stayed at 2.0 to 2.1 GB. Android did not
+  close the app; time in the background and during a conversation was not tested.
 
 Tried and dropped: converting the translator's weights for the NPU on four threads. A test on ordinary
 memory promised a gain, but in the real library the load rose from about 1.9 s to 4.5 s (file already in
