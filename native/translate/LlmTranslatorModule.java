@@ -116,7 +116,7 @@ public final class LlmTranslatorModule extends ReactContextBaseJavaModule {
 
     private void load(File model, int layers, String label) {
         long began = android.os.SystemClock.elapsedRealtime();
-        handle = nativeLoad(model.getPath(), THREADS, CONTEXT, layers);
+        try (ReadAhead ahead = new ReadAhead(model)) { handle = nativeLoad(model.getPath(), THREADS, CONTEXT, layers); }
         android.util.Log.i("TranslaterTiming", "llm model load (" + label + ") " + (handle != 0 ? "ok" : "failed") + " in "
             + (android.os.SystemClock.elapsedRealtime() - began) + " ms");
     }

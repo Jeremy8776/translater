@@ -34,8 +34,9 @@ final class ReplyEar implements AutoCloseable {
     }
 
     private OfflineRecognizer recognizer;
-    /** The same model left to pick the language, which cannot be changed once loaded. */
+    /** The same model left to pick the language, which cannot be changed once loaded. Shared with Face to face: SentenceModel. */
     private volatile OfflineRecognizer languages;
+    private String languagesKey = "";
     private Vad detector;
 
     ReplyEar(File directory, String language) {
@@ -81,7 +82,8 @@ final class ReplyEar implements AutoCloseable {
     void loadLanguages(File directory) {
         long began = android.os.SystemClock.elapsedRealtime();
         try {
-            languages = senseVoice(directory, "auto");
+            languagesKey = SentenceModel.key(directory, null, null, "");
+            languages = SentenceModel.load(languagesKey, directory, null, null, "");
             android.util.Log.i(LOG, "reply language check loaded in " + (android.os.SystemClock.elapsedRealtime() - began) + " ms");
         } catch (RuntimeException | LinkageError error) {
             android.util.Log.w(LOG, "reply language check could not load: " + error.getClass().getSimpleName());
@@ -183,7 +185,7 @@ final class ReplyEar implements AutoCloseable {
     @Override public void close() {
         if (recognizer != null) recognizer.release();
         if (detector != null) detector.release();
-        if (languages != null) languages.release();
+        if (languages != null) SentenceModel.keep(languagesKey, languages);
         recognizer = null;
         languages = null;
         detector = null;

@@ -21,7 +21,7 @@ function copySources(root) {
     }
     const recognition = path.join(root, 'android/app/src/main/java/com/translater/recognition');
     fs.mkdirSync(recognition, { recursive: true });
-    for (const filename of ['RecognitionModel.java', 'RecognitionMetrics.java', 'SherpaRecognizerModule.java', 'SpeakerEmbeddingModule.java', 'ModelInstaller.java', 'RecognitionInstallerModule.java', 'InputGain.java', 'SessionRecorder.java', 'WavSource.java', 'RollingCommit.java', 'DecodeWindow.java', 'OnceDecoder.java', 'RollingRecognizer.java', 'SentenceModel.java', 'ReplyHold.java', 'ReplyEnd.java', 'ReplyWords.java', 'ReplyPhrases.java', 'ReplyLevels.java', 'ReplyEar.java', 'ReplyRecognizer.java', 'ReplyHeadphones.java', 'HeadsetMicrophone.java', 'HeadsetMicPolicy.java', 'HeadsetQueue.java', 'MediaTap.java', 'TapControls.java', 'RecognitionEvents.java', 'LanguageGuard.java', 'PitchGender.java', 'EchoCanceller.java', 'ReferenceQueue.java', 'ReferenceTrack.java', 'PhoneMicrophone.java', 'RoomActivity.java', 'ListeningService.java', 'VerifiedStamp.java', 'EnduranceLog.java', 'KeptLogFile.java', 'KeptLogModule.java']) {
+    for (const filename of ['RecognitionModel.java', 'RecognitionMetrics.java', 'SherpaRecognizerModule.java', 'SpeakerEmbeddingModule.java', 'ModelInstaller.java', 'RecognitionInstallerModule.java', 'InputGain.java', 'SessionRecorder.java', 'WavSource.java', 'RollingCommit.java', 'DecodeWindow.java', 'OnceDecoder.java', 'RollingRecognizer.java', 'SentenceModel.java', 'ReplyHold.java', 'ReplyEnd.java', 'ReplyWords.java', 'ReplyPhrases.java', 'ReplyLevels.java', 'ReplyEar.java', 'ReplyRecognizer.java', 'ReplyHeadphones.java', 'HeadsetMicrophone.java', 'HeadsetMicPolicy.java', 'HeadsetQueue.java', 'MediaTap.java', 'TapControls.java', 'RecognitionEvents.java', 'LanguageGuard.java', 'PitchGender.java', 'EchoCanceller.java', 'ReferenceQueue.java', 'ReferenceTrack.java', 'PhoneMicrophone.java', 'RoomActivity.java', 'ListeningService.java', 'VerifiedStamp.java', 'ModelShelf.java', 'EnduranceLog.java', 'KeptLogFile.java', 'KeptLogModule.java']) {
         fs.copyFileSync(path.join(root, 'native/recognition', filename), path.join(recognition, filename));
     }
     // WebRTC AEC3 with a JNI bridge, built from pinned source by scripts/build-echo-canceller.ps1.
@@ -35,6 +35,7 @@ function copySources(root) {
     fs.mkdirSync(translate, { recursive: true });
     fs.copyFileSync(path.join(root, 'native/translate/LlmTranslatorModule.java'), path.join(translate, 'LlmTranslatorModule.java'));
     fs.copyFileSync(path.join(root, 'native/translate/TranslationPrompt.java'), path.join(translate, 'TranslationPrompt.java'));
+    fs.copyFileSync(path.join(root, 'native/translate/ReadAhead.java'), path.join(translate, 'ReadAhead.java'));
     // The app ships the Hexagon NPU library (scripts/build-translator-hexagon.ps1), which also runs on the CPU;
     // TRANSLATER_LLM=cpu builds with the CPU-only library (scripts/build-translator.ps1) instead.
     const variant = process.env.TRANSLATER_LLM === 'cpu' ? 'arm64-v8a' : 'hexagon';

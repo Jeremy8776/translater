@@ -9,16 +9,18 @@ import java.io.File;
 
 /**
  * The sentence recogniser RollingRecognizer decodes with, kept between runs. Loading FireRed measured 3.8 to 4.0 s of
- * every start on the S24, 83% of a second start, so a run hands it back to a one-slot cache and the next load() or
- * warm() with the same model takes it from there. It holds no state between decodes (each has its own stream), and at
- * most one owner has it at a time.
- * shortcut: the kept recogniser is only freed by loading a different one or the process ending, so it holds its memory
- * while the app idles. Upgrade to freeing it under memory pressure if Android is seen killing the app in the
- * background more often.
+ * every start on the S24, 83% of a second start, so a run hands it back to a shelf and the next load() or warm() with
+ * the same model takes it from there. It holds no state between decodes (each has its own stream), and at most one
+ * owner has it at a time.
+ *
+ * The shelf keeps Listen's recogniser and Face to face's, because switching modes used to drop one and load the other:
+ * 1.6 s one way and 4.3 s back on the S24. With too little memory free the unused one is freed before a load, as before.
+ * ReplyEar shares Face to face's, which is the model it needs to tell languages apart.
+ * shortcut: memory is only looked at when something is loaded, so kept recognisers hold theirs while the app idles.
+ * Upgrade to freeing them under memory pressure if Android is seen killing the app in the background more often.
  */
 final class SentenceModel {
-    private static OfflineRecognizer kept;
-    private static String keptKey = "";
+    private static final ModelShelf<OfflineRecognizer> SHELF = new ModelShelf<>(OfflineRecognizer::release);
 
     private SentenceModel() { }
 
@@ -34,7 +36,7 @@ final class SentenceModel {
      */
     static boolean warm(File directory, File qwen3, File fireRed, String language) {
         String key = key(directory, qwen3, fireRed, language);
-        synchronized (SentenceModel.class) { if (kept != null && key.equals(keptKey)) return false; }
+        if (SHELF.has(key)) return false;
         keep(key, load(key, directory, qwen3, fireRed, language));
         return true;
     }
@@ -46,25 +48,26 @@ final class SentenceModel {
         return model.getPath() + "|" + model.length() + "|" + model.lastModified() + "|" + settings;
     }
 
-    private static synchronized OfflineRecognizer take(String key) {
-        if (kept == null) return null;
-        OfflineRecognizer found = kept;
-        kept = null;
-        if (key.equals(keptKey)) return found;
-        // A different model is wanted: free this one first, so two are never in memory together.
-        found.release();
-        return null;
-    }
+    static void keep(String key, OfflineRecognizer recognizer) { SHELF.put(key, recognizer); }
 
-    static synchronized void keep(String key, OfflineRecognizer recognizer) {
-        if (kept != null) kept.release();
-        kept = recognizer;
-        keptKey = key;
+    /** Free the recognisers not in use when the phone has too little memory for this one beside them. */
+    private static void makeRoom(File... files) {
+        long bytes = 0;
+        for (File file : files) bytes += file.length();
+        long available = 0;
+        try { available = ModelShelf.available(new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get("/proc/meminfo")), java.nio.charset.StandardCharsets.US_ASCII)); }
+        catch (java.io.IOException | RuntimeException unreadable) { /* Unknown counts as none, so nothing extra is kept. */ }
+        boolean room = ModelShelf.roomFor(bytes, available);
+        android.util.Log.i("TranslaterTiming", "rolling recogniser: " + (available >> 20) + " MB free for " + (bytes >> 20) + " MB, others " + (room ? "kept" : "freed"));
+        if (!room) SHELF.clear();
     }
 
     static OfflineRecognizer load(String key, File directory, File qwen3, File fireRed, String language) {
-        OfflineRecognizer ready = take(key);
+        OfflineRecognizer ready = SHELF.take(key);
         if (ready != null) { android.util.Log.i("TranslaterTiming", "rolling recogniser: already loaded, reused"); return ready; }
+        if (qwen3 != null) makeRoom(new File(qwen3, "encoder.int8.onnx"), new File(qwen3, "decoder.int8.onnx"));
+        else if (fireRed != null) makeRoom(new File(fireRed, "encoder.int8.onnx"), new File(fireRed, "decoder.int8.onnx"));
+        else makeRoom(new File(directory, "model.int8.onnx"));
         {
             OfflineModelConfig model = new OfflineModelConfig();
             if (qwen3 != null) {

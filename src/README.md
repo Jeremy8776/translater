@@ -52,7 +52,7 @@ plan](../docs/IMPROVEMENT_PLAN.md).
   Headphones add their microphone and their tap: `ReplyHeadphones.java` joins `HeadsetMicrophone.java` (the call link and
   recording, with `HeadsetQueue.java` choosing headphone or phone audio per chunk) and `TapControls.java` (media buttons).
   What an open microphone hears of the other person goes to `RollingRecognizer.java`, and headphone lines meanwhile play over
-  the call link (`native/speech/PlaybackPath.java`). `SentenceModel.java` loads the recogniser and keeps it between runs.
+  the call link (`native/speech/PlaybackPath.java`). `SentenceModel.java` loads the recogniser and keeps it between runs, and `ModelShelf.java` keeps both modes' while memory allows.
 - `services/recognitionService.ts` is the bridge to the native sherpa-onnx recogniser in
   `native/recognition`. `recognitionInstallService.ts` installs and checks the model packs.
 - `services/sttService.ts` adapts the Android speech bridge in `native/speech`.

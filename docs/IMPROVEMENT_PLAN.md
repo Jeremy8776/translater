@@ -410,6 +410,25 @@ cause, but that start was not logged step by step, so it is not confirmed. Press
 about 4 s of opening the app still waits for the load to finish. The kept recogniser holds its
 memory while the app idles; that cost is not measured.
 
+**Opening the app and switching modes, 30 December 2026 on the S24** (build of `f2ca45d`, read from
+the phone's log, one run): the translator loaded in 5728 ms and FireRed in 5187 ms, side by side.
+Going to Face to face loaded SenseVoice in 1649 ms and coming back loaded FireRed again in 4274 ms,
+because only one recogniser was kept. Two changes since, **neither timed in the app yet**:
+
+- `ModelShelf` keeps both modes' recognisers, and frees the unused one before a load when
+  `MemAvailable` is short. The log line `rolling recogniser: <a> MB free for <b> MB, others kept |
+  freed` shows which happened.
+- `ReadAhead` reads the translator's file on its own thread while it loads. With the translator bench
+  on the phone and the model file dropped from memory first, three runs each: 3360 to 3960 ms without
+  it, 2156 to 2269 ms with it. Beside a second model being read and two busy threads, as when the app
+  opens, the gain was smaller: 3886 and 4119 ms without, 3227 and 4007 ms with. Four reading threads
+  were no better alone.
+
+Tried and dropped: converting the translator's weights for the NPU on four threads. A test on ordinary
+memory promised a gain, but in the real library the load rose from about 1.9 s to 4.5 s (file already in
+memory). Converting is only 0.7 to 1.1 s of the load. Running on the small cores took 9.0 s, so which
+cores Android gives the load matters; that is not measured in the app.
+
 Also in `f03fbff`, not yet measured: in Listen with the app not in front, the streaming model is
 paused, since it only draws a caption nobody can read. This is aimed at the delay growth in the
 endurance run below. The 20 minute run has not been repeated on this build.

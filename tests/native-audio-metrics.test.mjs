@@ -34,7 +34,9 @@ for (const [area, name, description, ...needs] of [
     ['recognition', 'WavSource', 'native test input reads 16 kHz PCM channel 0, skips extra chunks and rejects other formats'],
     ['recognition', 'ModelInstaller', 'native model installer resumes, verifies and never exposes a corrupt, partial or cancelled file'],
     ['recognition', 'VerifiedStamp', 'native start skips model hashing only while every checked file is exactly as it was when it passed'],
+    ['recognition', 'ModelShelf', 'native recognisers of both modes stay loaded, one owner each, unless memory is short'],
     ['recognition', 'EnduranceLog', 'native endurance log reports once a minute, keeps the worst values and words lost audio as time behind'],
+    ['translate', 'ReadAhead', 'native translation model is read ahead of its load whole, and a missing file is left for the loader'],
     ['translate', 'TranslationPrompt', 'native translation prompt rewrites dialect, labels context as reference only and refuses other pairs'],
 ]) test(description, context => {
     const extension = process.platform === 'win32' ? '.exe' : '';
